@@ -1,9 +1,14 @@
-StreamWindows  |  Graphical installer preview 0.6.2
+StreamWindows  |  Source package 0.6.2
 Bundled plugin 0.5.0  •  Vencord and Equicord
 
-Extract the entire ZIP to a writable folder. These are native app sources
-with local build launchers. The ZIP has no precompiled app or EXE.
-Neither native window has been tested on a physical machine yet.
+LOOKING FOR THE INSTALLER?
+Download the Windows EXE or the Mac ZIP for your processor at
+https://github.com/FrostByte404/StreamWindows/releases/latest
+
+BUILDING FROM SOURCE?
+Extract the entire source archive to a writable folder. The launchers
+below compile and open the graphical installer on your computer.
+See docs/development.md for command-line setup and testing.
 
 MAC  •  macOS 12 or later
 Open “Build Mac Installer.command” in Finder. The script builds the Swift
@@ -46,4 +51,4 @@ setting, quit and reopen the same installer. If the build succeeded,
 select its source and choose Repair connection to retry without rebuilding.
 Do not delete Discord's app.asar files or run the installer with sudo.
 
-See README.md for installation details and native/TESTING.md for checks.
+See docs/setup.md for troubleshooting and native/TESTING.md for checks.

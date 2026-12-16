@@ -1,0 +1,80 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="1080" height="264" viewBox="0 0 1080 264" role="img" aria-labelledby="title desc">
+  <title id="title">From one call to two displays</title>
+  <desc id="desc">Three screen shares in one call become three independent windows. One fills the left display and two are stacked on the right.</desc>
+  <defs>
+    <linearGradient id="bg" x2="1" y2=".5">
+      <stop stop-color="#171932"/><stop offset="1" stop-color="#0b152a"/>
+    </linearGradient>
+    <linearGradient id="sky" x2="0" y2="1">
+      <stop stop-color="#5543c2"/><stop offset=".54" stop-color="#fc86ad"/><stop offset="1" stop-color="#ffc887"/>
+    </linearGradient>
+    <linearGradient id="lake" x2="0" y2="1">
+      <stop stop-color="#ffd59e"/><stop offset=".32" stop-color="#c579ca"/><stop offset="1" stop-color="#6247bb"/>
+    </linearGradient>
+    <pattern id="dots" width="20" height="20" patternUnits="userSpaceOnUse">
+      <circle cx="10" cy="10" r="1" fill="#a4bfff" opacity=".12"/>
+    </pattern>
+    <g id="sunset">
+      <path fill="url(#sky)" d="M0 0H320V180H0z"/>
+      <circle cx="196" cy="83" r="39" fill="#ffdea3"/>
+      <path fill="#9a54a9" d="M0 70L24 64 58 85 111 65 159 94 181 88 204 98 245 81 266 87 320 60V125H0Z"/>
+      <path fill="#553785" d="M0 44L52 58 82 84 104 80 137 101 161 109 233 105 265 81 276 83 320 48V123H0Z"/>
+      <path fill="url(#lake)" d="M0 109H320V180H0z"/>
+      <path stroke="#ffdfad" stroke-linecap="round" stroke-width="3" d="M163 114h57m-49 5h33m-13 6h33m-54 7h18m7 9h11m-29 8h11"/>
+      <path fill="#30205e" d="M0 78L54 102 108 115 54 117 139 130 0 151ZM320 69L283 94 263 103 227 112 275 116 244 125 320 122Z"/>
+      <path fill="#17173e" d="M0 91L33 124 74 139 114 146 148 160 200 180H0ZM320 99L291 120 284 135 242 150 231 166 192 180H320Z"/>
+      <path fill="none" stroke="#ffe1da" stroke-width="2" d="M45 27l7 4 6-6m8 15 6 3 5-5"/>
+    </g>
+    <g id="code">
+      <path fill="#152a44" d="M0 0H320V180H0z"/>
+      <path fill="#213c58" d="M0 0H58V180H0z"/>
+      <path stroke="#558598" stroke-width="6" d="M12 25h26M16 44h30M16 63h21M12 82h31M16 101h22"/>
+      <g fill="none" stroke-width="8" stroke-linecap="round">
+        <path stroke="#57e3c8" d="M82 26h40m-20 40h22m18 0h49m-69 40h50m-69 20h64m-85 20h23"/>
+        <path stroke="#bda4ff" d="M140 26h77m-115 20h49m-29 40h72m-5 20h29m-88 40h24"/>
+        <path stroke="#73bfff" d="M166 46h86m-41 40h46m-66 40h37"/>
+      </g>
+    </g>
+    <g id="peaks">
+      <path fill="#6fe6d3" d="M0 0H320V180H0z"/>
+      <circle cx="80" cy="71" r="39" fill="#e0ffd1"/>
+      <path fill="#35afbb" d="M0 94L39 64 116 129 202 29 242 74 265 62 320 129V180H0Z"/>
+      <path fill="#cefff0" d="M155 84L202 29 233 64 206 53 194 72 187 62Z"/>
+      <path fill="#226187" d="M0 72L82 123 133 83 199 136 250 99 320 127V180H0Z"/>
+      <path fill="#15395e" d="M0 116L66 159 103 144 183 170 268 117 320 82V180H0Z"/>
+    </g>
+    <g id="bar">
+      <rect width="320" height="20" fill="#293252"/>
+      <path stroke="#939ec8" stroke-linecap="round" stroke-width="5" d="M12 10h1m10 0h1m10 0h1"/>
+      <path stroke="#dde4ff" stroke-width="2" d="M299 6l8 8m0-8-8 8"/>
+    </g>
+  </defs>
+  <rect width="1080" height="264" rx="20" fill="url(#bg)"/>
+  <rect width="1080" height="264" rx="20" fill="url(#dots)"/>
+  <g transform="translate(46 39)">
+    <rect width="292" height="186" rx="12" fill="#101426" stroke="#626e9e" stroke-width="2"/>
+    <rect x="8" y="8" width="32" height="170" rx="6" fill="#222847"/>
+    <circle cx="24" cy="28" r="10" fill="#8a85ff"/>
+    <path stroke="#596087" stroke-width="18" stroke-linecap="round" d="M24 57v1m0 27v1m0 27v1"/>
+    <rect x="12" y="147" width="24" height="24" rx="6" fill="#645cf6"/>
+    <path fill="none" stroke="white" stroke-width="1.6" d="M16 153h16v12H16zM25 153v12m0-6h7"/>
+    <use xlink:href="#sunset" transform="translate(52 16) scale(.35)"/>
+    <use xlink:href="#code" transform="translate(168 16) scale(.35)"/>
+    <use xlink:href="#peaks" transform="translate(110 83) scale(.35)"/>
+    <path stroke="#586180" stroke-width="15" stroke-linecap="round" d="M134 165h1m22 0h1"/>
+    <path stroke="#ee6283" stroke-width="15" stroke-linecap="round" d="M181 165h13"/>
+  </g>
+  <path d="M366 132h82m-18-18 18 18-18 18" fill="none" stroke="#a5a4ff" stroke-linecap="round" stroke-linejoin="round" stroke-width="6"/>
+  <path fill="#48547f" d="M627 216h40l6 20h-52zM922 216h38l6 20h-50z"/>
+  <path stroke="#94a4ca" stroke-width="6" stroke-linecap="round" d="M592 236h110m189 0h99"/>
+  <g fill="#0c1020" stroke="#8593ba" stroke-width="2.5">
+    <rect x="478" y="20" width="338" height="200" rx="10"/>
+    <rect x="836" y="20" width="210" height="200" rx="10"/>
+  </g>
+  <use xlink:href="#bar" transform="translate(487 28) scale(1 .8)"/>
+  <use xlink:href="#sunset" transform="translate(487 44) scale(1 .93)"/>
+  <use xlink:href="#bar" transform="translate(845 28) scale(.6 .5)"/>
+  <use xlink:href="#code" transform="translate(845 38) scale(.6 .44)"/>
+  <use xlink:href="#bar" transform="translate(845 122) scale(.6 .5)"/>
+  <use xlink:href="#peaks" transform="translate(845 132) scale(.6 .44)"/>
+</svg>
