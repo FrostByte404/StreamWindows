@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// StreamWindows 0.7.0 for Vencord and Equicord. Userplugin for the Electron Discord desktop client.
+// StreamWindows 0.8.0 for Vencord and Equicord. Userplugin for the Electron Discord desktop client.
 
 import { addServerListElement, removeServerListElement, ServerListRenderPosition } from "@api/ServerList";
 import { findGroupChildrenByChildId, type NavContextMenuPatchCallback } from "@api/ContextMenu";
@@ -10,7 +10,7 @@ import definePlugin, { OptionType } from "@utils/types";
 import { findByProps } from "@webpack";
 import { ApplicationStreamingStore, ChannelRTCStore, closeModal, FluxDispatcher, Menu, openModal, PopoutWindowStore, React, SelectedChannelStore, UserStore } from "@webpack/common";
 
-import { type Area, constrain, correctedSize, grid, matchSlots, type Slot, snapArea, type Tile, valid } from "./layout";
+import { type Area, constrain, correctedSize, displayFor, exportLayout, grid, importLayout, matchSlots, sameArea, scaleArea, type Slot, snapArea, template, type Tile, valid } from "./layout";
 import { Manager, StreamSurface } from "./ui";
 
 const isMac = typeof navigator !== "undefined" && /^Mac/i.test(navigator.platform);
@@ -185,7 +185,7 @@ function watchWindow(tile: Tile, w: Window) {
     let last = bounds(w);
     type Layout = Record<string, Area>;
     const save = (force = false) => {
-        if (!remember || !historyReady || w.closed || doc.fullscreenElement || doc.hidden || settings.store.autoTile) return;
+        if (displaced.has(w) || !remember || !historyReady || w.closed || doc.fullscreenElement || doc.hidden || settings.store.autoTile) return;
         const area = bounds(w);
         if (!valid(area) || area.left <= -30000 || area.top <= -30000) return;
         if (!force && area.left === last.left && area.top === last.top && area.width === last.width && area.height === last.height) return;
@@ -203,7 +203,10 @@ function watchWindow(tile: Tile, w: Window) {
             if (custom || !first) return;
             const area = layout?.[tile.key];
             if (!valid(area) || JSON.stringify(bounds(w)) !== JSON.stringify(original)) return;
-            place(w, area);
+            if (displaced.has(w)) return;
+            if (displays && !titleVisible(area, monitors()))
+                moveToDisplay(w, workArea(window.screen));
+            else place(w, area);
         }).catch(e => console.error("[StreamWindows] Restore failed", e)).finally(() => {
             if (!alive || w.closed) return;
             historyReady = true;
@@ -582,7 +585,7 @@ function workArea(s: Screen): Area {
 type ExtendedWindow = Window & { getScreenDetails?(): Promise<{ screens: Screen[]; }>; };
 let displays: { screens: Screen[]; } | undefined;
 function monitors() {
-    const sources = displays?.screens ?? [window.screen, ...watched().map(t => getWindow(t)?.screen).filter((s): s is Screen => !!s)];
+    const sources = displays?.screens.length ? displays.screens : [window.screen, ...watched().map(t => getWindow(t)?.screen).filter((s): s is Screen => !!s)];
     const areas = sources.map(workArea).filter(valid);
     return [...new Map(areas.map(a => [JSON.stringify(a), a])).values()];
 }
@@ -592,6 +595,8 @@ async function detectDisplays() {
         if (!enabled) return;
         if (details) {
             displays = details;
+            updateDisplays();
+            resetPulse();
             invalidate();
             return feedback("Detected " + monitors().length + " display(s).");
         }
@@ -604,10 +609,15 @@ function movable(w: Window) {
 const applied = new WeakMap<Window, Area>();
 function place(w: Window, a: Area) {
     if (!movable(w) || !valid(a)) return false;
+    displaced.delete(w);
     w.resizeTo(a.width, a.height);
     w.moveTo(a.left, a.top);
     applied.set(w, a);
     return true;
+}
+function titleVisible(area: Area, screens: Area[]) {
+    return screens.some(s => area.left < s.left + s.width - 40 && area.left + area.width > s.left + 40
+        && area.top >= s.top && area.top < s.top + s.height - 24);
 }
 function moveToDisplay(w: Window, screen: Area) {
     const { width, height } = bounds(w);
@@ -623,21 +633,72 @@ function putSlot(t: Tile, slot: Slot, position = true) {
     const w = getWindow(t);
     if (!w || !valid(slot.area)) return;
     if (position && movable(w)) {
-        const a = slot.area;
-        if (displays && !monitors().some(s => a.left < s.left + s.width - 40 && a.left + a.width > s.left + 40
-            && a.top >= s.top && a.top < s.top + s.height - 24)) moveToDisplay(w, workArea(window.screen));
-        else place(w, a);
+        if (valid(slot.screen)) positionOnDisplay(w, slot, monitors());
+        else place(w, slot.area);
     }
     setPin(t, slot.pin);
 }
-function savePreset(name: string, overwrite = false) {
+// Keep temporary fallback positions separate from the preferred display.
+type Placement = Pick<Slot, "screen" | "area">;
+const displaced = new WeakMap<Window, { original: Placement; fallback: Area; }>();
+const recent = new WeakMap<Window, Placement & { topology: string; }>();
+let topology = "";
+
+function positionOnDisplay(w: Window, original: Placement, screens: Area[]) {
+    const { area, screen } = original;
+    const target = displayFor(screen, screens);
+    if (target && sameArea(screen, target) && (!displays || titleVisible(area, screens))) place(w, area);
+    else if (target) place(w, scaleArea(area, screen, target));
+    else if (!displays || !screens.length) place(w, area); // Only screens in use are known without permission.
+    else {
+        const home = workArea(window.screen);
+        const fallback = scaleArea(area, screen, displayFor(home, screens) ?? screens[0]);
+        if (place(w, fallback)) displaced.set(w, { original, fallback });
+    }
+}
+
+// ScreenDetails is live. Sample it with the existing status timer so a Dock,
+// scaling or cable change is handled even while the manager is closed.
+function updateDisplays() {
+    if (!displays?.screens.length) return;
+    const screens = monitors();
+    if (!screens.length) return;
+    const next = JSON.stringify(screens);
+    const changed = topology !== next;
+    topology = next;
+    for (const { w } of tracked.values()) {
+        if (!movable(w)) continue;
+        const last = recent.get(w), missing = displaced.get(w);
+        const area = bounds(w), screen = workArea(w.screen);
+        if (!valid(area) || !valid(screen)) continue;
+        const changedWhileOpen = last && last.topology !== next;
+        if (missing) {
+            if (changedWhileOpen || displayFor(missing.original.screen, screens)) positionOnDisplay(w, missing.original, screens);
+            else if (!sameArea(area, missing.fallback)) displaced.delete(w);
+        } else if (changedWhileOpen || !displayFor(screen, screens)) {
+            const previous = last ?? { screen, area };
+            const target = displayFor(previous.screen, screens);
+            if (!target || !sameArea(target, previous.screen)) positionOnDisplay(w, previous, screens);
+        }
+        recent.set(w, { screen: workArea(w.screen), area: bounds(w), topology: next });
+    }
+    if (changed) invalidate();
+}
+
+function currentSlots() {
+    return watched().map(snapshot).filter((x): x is Slot => !!x);
+}
+function savePreset(name: string, overwrite = false, slots = currentSlots(), editing?: Preset) {
     name = name.trim().slice(0, 36);
-    const slots = watched().map(snapshot).filter((x): x is Slot => !!x);
     if (!name) return "Enter a layout name.";
     if (!slots.length) return "Open a window and leave fullscreen first.";
+    if (slots.length > 50 || slots.some(s => !valid(s.area) || !valid(s.screen))) return "Use up to 50 windows at least 180 × 100 pixels each.";
     const existing = profile.presets.find(p => p.name.toLowerCase() === name.toLowerCase());
-    if (existing && !overwrite) return "That layout exists. Choose Update to replace it.";
-    if (existing) existing.slots = slots;
+    if (editing && !profile.presets.includes(editing)) return "Layout no longer exists.";
+    if (editing && existing && editing !== existing) return "That name is in use.";
+    if (existing && !overwrite && existing !== editing) return "That layout exists. Choose Update to replace it.";
+    if (editing) Object.assign(editing, { name, slots });
+    else if (existing) existing.slots = slots;
     else if (profile.presets.length >= 24) return "Remove a layout before adding another.";
     else profile.presets.push({ name, slots });
     persist();
@@ -772,6 +833,7 @@ function reconcile() {
     const tiles = watched();
     recover(tiles, Date.now());
     syncWindows(tiles);
+    updateDisplays();
     if (profile.options.snap || profile.options.aspect) {
         const windows = tiles.map(getWindow).filter((w): w is Window => !!w);
         for (const w of windows) adjust(w, windows.filter(other => w !== other && movable(other)).map(bounds));
@@ -783,7 +845,7 @@ function reconcile() {
 function resetPulse() {
     const moving = profile.options.snap || profile.options.aspect;
     const needed = enabled && account && IS_DISCORD_DESKTOP
-        && (waitingForMount || moving && tracked.size || recovery.size || pending.size || managerKey || profile.options.restore && tracked.size);
+        && (waitingForMount || (moving || displays) && tracked.size || recovery.size || pending.size || managerKey || profile.options.restore && tracked.size);
     const ms = needed ? profile.options.eco ? 1500 : moving && tracked.size ? 260 : 750 : 0;
     if (ms === period) return;
     if (tickId != null) window.clearInterval(tickId);
@@ -904,7 +966,7 @@ function saveDefault(t: Tile) {
     if (!slot) return feedback("Restore this window and leave fullscreen first.");
     profile.friends = [slot, ...profile.friends.filter(s => s.owner !== t.ownerId)].slice(0, 50);
     persist();
-    feedback("Saved position, size and pin for this streamer.");
+    feedback("Saved display, position, size and pin for this streamer.");
 }
 
 const model = {
@@ -924,7 +986,7 @@ const model = {
     labels, defaults, keyLabel, binding, changeSetting, notify: feedback, openManager,
     watched, detached, getWindow, titleFor, movable, isPinned, setPin, fullscreen,
     borderlessCSS, grip, monitors, detectDisplays, moveToDisplay, changeLevel, mute, audioFor,
-    saveDefault, savePreset, applyPreset, run,
+    saveDefault, savePreset, applyPreset, run, currentSlots, template, sameArea, scaleArea, displayFor, exportLayout, importLayout,
     act(action: () => void) {
         if (!enabled || currentAccount() !== account) return;
         safely(action);
@@ -994,6 +1056,7 @@ export default definePlugin({
         ChannelRTCStore.removeChangeListener?.(onChange);
         invalidate();
         displays = undefined;
+        topology = "";
         ready = false;
         recovery.clear(); planned.clear(); pinned.clear(); levels.clear(); log.length = 0;
         ApplicationStreamingStore.removeChangeListener?.(onChange);

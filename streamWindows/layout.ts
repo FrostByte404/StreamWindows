@@ -68,3 +68,78 @@ export function correctedSize(a: Area, old: Area, ratio: number, chrome: number)
     return { ...a, width: Math.round((a.height - chrome) * ratio) };
 }
 
+
+// Use shared boundaries so odd pixel counts never leave seams.
+export function template(screen: Area, name: string): Area[] {
+    const designs: Record<string, number[][]> = {
+        "Side by side": [[0, 0, .5, 1], [.5, 0, 1, 1]],
+        "Vertical stack": [[0, 0, 1, .5], [0, .5, 1, 1]],
+        "Four-grid": [[0, 0, .5, .5], [.5, 0, 1, .5], [0, .5, .5, 1], [.5, .5, 1, 1]],
+        "One large + two small": [[0, 0, 2/3, 1], [2/3, 0, 1, .5], [2/3, .5, 1, 1]],
+        "Ultrawide": [[.25, 0, .75, 1], [0, 0, .25, 1], [.75, 0, 1, 1]],
+        "Single": [[0, 0, 1, 1]]
+    };
+    return (designs[name] ?? []).map(([x, y, right, bottom]) => {
+        const left = Math.round(x * screen.width), top = Math.round(y * screen.height);
+        return { left: screen.left + left, top: screen.top + top,
+            width: Math.round(right * screen.width) - left, height: Math.round(bottom * screen.height) - top };
+    });
+}
+
+export function sameArea(a: Area, b: Area) {
+    return a.left === b.left && a.top === b.top && a.width === b.width && a.height === b.height;
+}
+
+// A display to the left or above the primary may change origin when scaled.
+// Prefer an exact match, then an unchanged anchor edge. Never guess a tie.
+export function displayFor(saved: Area, screens: Area[]) {
+    const exact = screens.find(s => sameArea(s, saved));
+    if (exact) return exact;
+    const near = (a: number, b: number) => Math.abs(a - b) <= 96;
+    const matches = screens.filter(s =>
+        (near(s.left, saved.left) || near(s.left + s.width, saved.left + saved.width))
+        && (near(s.top, saved.top) || near(s.top + s.height, saved.top + saved.height)));
+    return matches.length === 1 ? matches[0] : undefined;
+}
+
+export function scaleArea(a: Area, from: Area, to: Area) {
+    const x = (n: number) => Math.round((n - from.left) * to.width / from.width);
+    const y = (n: number) => Math.round((n - from.top) * to.height / from.height);
+    return constrain({ left: to.left + x(a.left), top: to.top + y(a.top),
+        width: Math.max(180, x(a.left + a.width) - x(a.left)),
+        height: Math.max(100, y(a.top + a.height) - y(a.top)) }, to);
+}
+
+// The portable format deliberately omits account IDs and desktop coordinates.
+export function exportLayout(slots: Slot[]) {
+    const screens: Area[] = [];
+    const windows = slots.map(({ area: original, screen, pin }) => {
+        const area = constrain(original, screen);
+        if (!screens.some(s => sameArea(s, screen))) screens.push(screen);
+        return { display: screens.findIndex(s => sameArea(s, screen)), pin,
+            x: (area.left - screen.left) / screen.width, y: (area.top - screen.top) / screen.height,
+            width: area.width / screen.width, height: area.height / screen.height };
+    });
+    return JSON.stringify({ format: "StreamWindows/1", windows });
+}
+
+export function importLayout(text: string, screens: Area[]): Slot[] {
+    if (text.length > 32768) throw Error("Layout is too large.");
+    const data = JSON.parse(text);
+    if (data?.format !== "StreamWindows/1" || !Array.isArray(data.windows)
+        || !data.windows.length || data.windows.length > 50) throw Error("Invalid layout.");
+    return data.windows.map((item: Record<string, unknown>) => {
+        const { display, pin, x, y, width, height } = item;
+        if (typeof display !== "number" || !Number.isInteger(display) || display < 0 || display >= 50
+            || typeof pin !== "boolean" || typeof x !== "number" || typeof y !== "number"
+            || typeof width !== "number" || typeof height !== "number"
+            || ![x, y, width, height].every(Number.isFinite)
+            || width <= 0 || height <= 0 || x < 0 || y < 0 || x + width > 1.000001 || y + height > 1.000001)
+            throw Error("Invalid window.");
+        const screen = screens[display];
+        if (!screen) throw Error("Missing display.");
+        const unit = { left: 0, top: 0, width: 1, height: 1 };
+        const area = scaleArea({ left: x, top: y, width, height }, unit, screen);
+        return { area, screen, pin, owner: "" };
+    });
+}

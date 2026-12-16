@@ -597,13 +597,14 @@ const componentTest = compiled ? test : (name, fn) => test(name, {skip:"Set STRE
 // Simulate JSX and hooks so controls exercise the controller without editing Discord.
 function renderHarness(f) {
     const state=new Map();
-    let path, idx;
+    let path, idx, mounted;
     const jsx=(type,props,key)=>({type,props,key});
     const runtime={jsx,jsxs:jsx,Fragment:"fragment"};
     const hooks={
         useSyncExternalStore(_subscribe,read){return read();},
         useState(initial) {
             const id=path+"/"+idx++;
+            mounted.add(id);
             if(!state.has(id))state.set(id,initial);
             return [state.get(id),value=>state.set(id,value)];
         }
@@ -631,7 +632,9 @@ function renderHarness(f) {
             all.push(el);
             visit(props.children,location+"/"+type);
         }
+        mounted=new Set();
         visit(root,"root");
+        for(const id of state.keys()) if(!mounted.has(id)) state.delete(id);
         return all;
     }
     const manager=()=>render(f.ctx.modal);
@@ -677,5 +680,116 @@ componentTest("React portals isolate each popout and preserve drag, pin and retu
     f.flush();
     assert.equal(surface().filter(n=>n.type==="portal").length,1);
     assert.equal(f.windows.size,1);
+    f.plugin.stop();
+});
+
+test("template boundaries cover an odd-sized display above and left of the primary", async () => {
+    const f=fixture(); await settled();
+    const m=f.ctx.rail().props.model;
+    const screen={left:-1921,top:-1081,width:1921,height:1081};
+    for (const [name,count] of Object.entries({"Side by side":2,"Vertical stack":2,"Four-grid":4,
+        "One large + two small":3,Ultrawide:3,Single:1})) {
+        const rectangles=m.template(screen,name);
+        assert.equal(rectangles.length,count);
+        assert.equal(rectangles.reduce((n,a)=>n+a.width*a.height,0),1921*1081);
+        rectangles.forEach((a,i)=>{
+            assert.ok(a.left>=screen.left && a.top>=screen.top && a.left+a.width<=0 && a.top+a.height<=0);
+            for(const b of rectangles.slice(i+1)) assert.ok(a.left+a.width<=b.left || b.left+b.width<=a.left
+                || a.top+a.height<=b.top || b.top+b.height<=a.top);
+        });
+    }
+    f.plugin.stop();
+});
+
+test("portable layouts omit identity, remap sizes, and reject invalid inputs",async()=>{
+    const f=fixture(); await settled();
+    const m=f.ctx.rail().props.model;
+    const screen={left:-1920,top:0,width:1920,height:1080};
+    const text=m.exportLayout(m.template(screen,"Side by side").map(area=>({screen,area,pin:true,owner:"private-id"})));
+    assert.doesNotMatch(text,/private-id|owner|-1920/);
+    const target={left:0,top:50,width:1280,height:720};
+    const slots=m.importLayout(text,[target]);
+    assert.deepEqual({...slots[1].area},{left:640,top:50,width:640,height:720});
+    assert.equal(slots[0].owner,"");assert.equal(slots[1].pin,true);
+    const data=JSON.parse(text);
+    for (const bad of [{display:2},{display:-1},{width:0},{x:1},{pin:1},{height:"1"},{y:-1}]) {
+        const windows=[{...data.windows[0],...bad}];
+        assert.throws(()=>m.importLayout(JSON.stringify({...data,windows}),[target]));
+    }
+    for(const bad of ["{}", "null", "x".repeat(32769),JSON.stringify({...data,windows:Array(51).fill(data.windows[0])})])
+        assert.throws(()=>m.importLayout(bad,[target]));
+    assert.equal(f.windows.size,0); assert.equal(m.profile.presets.length,0);
+    f.plugin.stop();
+});
+
+test("moving to the remaining display preserves the original slot through reconnect and scale changes",async()=>{
+    const f=fixture();await settled();f.press("KeyP");f.flush();
+    const m=f.ctx.rail().props.model,w=f.windows.get(handle("11"));
+    const home=f.ctx.window.screen,left=w.screen;
+    const details={screens:[home,left]};
+    f.ctx.window.getScreenDetails=async()=>details;
+    w.moveTo(-1440,270);w.resizeTo(960,540);
+    await m.detectDisplays();
+    assert.equal(m.savePreset("Desk"),"");
+    const before=JSON.stringify(m.profile.presets);
+    const tick=()=>inside(f,"reconcile()");
+    details.screens=[home];w.screen=home;w.moveTo(20,20);tick();
+    assert.deepEqual(w.xy,[480,270]);
+    const scaled={...left,availLeft:-1280,availWidth:1280,availHeight:720};
+    details.screens=[home,scaled];w.screen=scaled;tick();
+    assert.deepEqual(w.xy,[-960,180]);assert.deepEqual(w.size,[640,360]);
+    details.screens=[home,left];w.screen=left;tick();
+    assert.deepEqual(w.xy,[-1440,270]);assert.deepEqual(w.size,[960,540]);
+    details.screens=[home];w.screen=home;tick();w.moveTo(85,125);tick();
+    details.screens=[home,left];tick();
+    assert.deepEqual(w.xy,[85,125]);
+    assert.equal(JSON.stringify(m.profile.presets),before);
+    f.plugin.stop();assert.equal(f.intervals.size,0);
+});
+
+test("layouts and streamer defaults use the resized preferred screen and skip fullscreen",async()=>{
+    const f=fixture();await settled();
+    const m=f.ctx.rail().props.model;
+    const screen={left:-1920,top:0,width:1920,height:1080};
+    const slots=m.template(screen,"Side by side").map((area,i)=>({screen,area,pin:false,owner:String(11+i)}));
+    f.ctx.window.getScreenDetails=async()=>({screens:[f.ctx.window.screen,
+        {availLeft:-1280,availTop:0,availWidth:1280,availHeight:720}]});
+    await m.detectDisplays();
+    m.profile.friends.push(slots[1]);
+    f.press("KeyP");f.flush();
+    const w=f.windows.get(handle("12"));
+    assert.deepEqual(w.xy,[-640,0]);assert.deepEqual(w.size,[640,720]);
+    w.document.fullscreenElement={};w.moveTo(-500,15);
+    m.applyPreset({name:"desk",slots});
+    assert.deepEqual(w.xy,[-500,15]);
+    assert.deepEqual(f.windows.get(handle("11")).xy,[-1280,0]);
+    f.plugin.stop();
+});
+
+componentTest("editor swaps streams, saves a draft, applies it, duplicates, renames and imports without moving live windows",async()=>{
+    const f=fixture();await settled();
+    const {model,manager,click}=renderHarness(f);
+    model.openManager();click("Layouts");click("Design layout");
+    const find=label=>manager().find(e=>e.props["aria-label"]===label).props;
+    const change=(label,value)=>find(label).onChange({currentTarget:{value}});
+    change("Template for display 1","Side by side");
+    const drag=new Map(), event={preventDefault(){},dataTransfer:{setData:(k,v)=>drag.set(k,v),getData:k=>drag.get(k)}};
+    find("Slot 1 · Stream 11").onDragStart(event);
+    find("Slot 2 · Stream 12").onDrop(event);
+    change("Design name","Desk");click("Save layout");
+    assert.equal(f.windows.size,0);
+    assert.equal(model.profile.presets[0].slots[0].owner,"12");
+    click("Apply");f.flush();
+    assert.deepEqual(f.windows.get(handle("12")).xy,[0,0]);
+    assert.deepEqual(f.windows.get(handle("11")).xy,[960,0]);
+    click("Duplicate");click("Pin");click("Save layout");
+    assert.equal(model.profile.presets.length,2);
+    assert.equal(model.profile.presets[0].slots[0].pin,false);
+    click("Edit / rename");change("Design name","Games");click("Save changes");
+    assert.equal(model.profile.presets[0].name,"Games");
+    click("Export");const code=find("Layout JSON").value;click("Back");
+    click("Import");change("Layout JSON",code);click("Preview import");
+    change("Design name","Shared");click("Save layout");
+    assert.equal(model.profile.presets[2].slots[0].owner,"");
     f.plugin.stop();
 });

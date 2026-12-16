@@ -1,5 +1,5 @@
 #!/bin/bash
-# StreamWindows 0.7.0 | macOS desktop
+# StreamWindows 0.8.0 | macOS desktop
 # Compatible with the Bash shipped with macOS. Run as your own user.
 set -eu
 umask 077
@@ -17,7 +17,7 @@ esac
 if [ "$mode" = desktop ]; then
     case "${SW_CLIENT:-}" in Vencord|Equicord) client="$SW_CLIENT" ;; *) fail "Select a client." ;; esac
 else
-printf '\nStreamWindows 0.7.0   /   macOS desktop\n\n  1. Vencord\n  2. Equicord\n  Q. Quit\n\n'
+printf '\nStreamWindows 0.8.0   /   macOS desktop\n\n  1. Vencord\n  2. Equicord\n  Q. Quit\n\n'
 echo "Setup checks Git, Node.js, npm and pnpm. A separate prompt controls applying the build."
 read -r -p "Select a client [1/2/Q] " choice
 case "$choice" in

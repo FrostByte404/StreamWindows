@@ -9,7 +9,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Threading.Tasks;
 
-[assembly: System.Reflection.AssemblyVersion("0.7.0.0")]
+[assembly: System.Reflection.AssemblyVersion("0.8.0.0")]
 [assembly: System.Reflection.AssemblyProduct("StreamWindows Installer")]
 [assembly: System.Reflection.AssemblyDescription("StreamWindows for Vencord and Equicord")]
 
@@ -47,7 +47,7 @@ sealed class Installer : Form
         "Connect a verified existing build without reinstalling dependencies or rebuilding.",
         "Rebuild without applying to Discord. An already connected build will update.",
         "Remove StreamWindows from this build. Other plugins and the client mod stay in place.",
-        "Rebuild from a verified 0.3.0 backup. Requires an existing 0.7.0 installation."
+        "Rebuild from a verified 0.3.0 backup. Requires an existing 0.8.0 installation."
     };
     readonly ComboBox mod, task, source, discord;
     readonly Label status, hint;
@@ -100,7 +100,7 @@ sealed class Installer : Form
         viewMode.Items.AddRange(new object[]{"Standard","Advanced"}); viewMode.SelectedIndex=0;
         inputs.Add(viewMode);
         TextLine("StreamWindows",95,13,395,43,true).Font=new Font("Segoe UI",21,FontStyle.Bold);
-        TextLine("Installer and plugin   /   v0.7.0",98,56,393,25);
+        TextLine("Installer and plugin   /   v0.8.0",98,56,393,25);
         Add(new Panel{BackColor=Color.FromArgb(78,76,204)},30,94,644,3);
         mod=SelectBox("Client",117,240); mod.Items.AddRange(new object[]{"Vencord","Equicord"}); mod.SelectedIndex=0;
         Btn("Rescan",565,113,109,delegate { Scan(); });
@@ -187,7 +187,7 @@ sealed class Installer : Form
         if(Advanced) start.Text=task.Text+"...";
         else switch(plan) {
             case "install": start.Text="Install StreamWindows"; break;
-            case "update": start.Text="Update to 0.7.0"; break;
+            case "update": start.Text="Update to 0.8.0"; break;
             case "link": start.Text="Repair connection"; break;
             case "rebuild": start.Text="Rebuild and repair"; break;
             case "prepare": start.Text="Prepare and install"; break;
@@ -228,7 +228,7 @@ sealed class Installer : Form
             if(Path.GetFileName(path)==fields[3]) {source.SelectedItem=path;break;}
         }
         plan=fields[1];
-        summary.Text="Discord     "+discord.Text+"\r\nPlugin        "+fields[4]+"   /   0.7.0 included\r\nSource      "+
+        summary.Text="Discord     "+discord.Text+"\r\nPlugin        "+fields[4]+"   /   0.8.0 included\r\nSource      "+
             (plan=="blocked"?"Review in Advanced":SourcePath.Length==0?"New managed copy":Path.GetFileName(SourcePath));
         advice.Text=fields[5];
         status.Text=plan=="ready"?"Connected and up to date.":
@@ -348,7 +348,7 @@ sealed class Installer : Form
                 task.SelectedIndex=1; plan="link";
                 advice.Text="Build saved. Check the log, quit Discord and repair without rebuilding.";
             } else if(!Advanced && code==0) {
-                plan="ready"; summary.Text=mod.Text+"   /   StreamWindows 0.7.0 installed\r\n"+discord.Text;
+                plan="ready"; summary.Text=mod.Text+"   /   StreamWindows 0.8.0 installed\r\n"+discord.Text;
                 advice.Text="Open Discord and enable StreamWindows in the client's Plugins settings.";
             } else if(!Advanced) {
                 plan="blocked"; advice.Text="Review the log below, correct the issue and rescan.";

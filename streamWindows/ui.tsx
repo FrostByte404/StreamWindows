@@ -8,7 +8,7 @@ import { Modal, React, ReactDOM, useState } from "@webpack/common";
 import type { ReactNode } from "react";
 
 import type { Action, Model, Preset } from "./index";
-import type { Tile } from "./layout";
+import type { Area, Slot, Tile } from "./layout";
 
 type Props = { model: Model; };
 type StreamProps = Props & { tile: Tile; };
@@ -120,7 +120,162 @@ function Streams({ model: m }: Props) {
     );
 }
 
-function LayoutRow({ model: m, preset }: Props & { preset: Preset; }) {
+type Draft = { slots: Slot[]; name: string; editing?: Preset; };
+
+function Editor({ model: m, draft, close }: Props & { draft: Draft; close(): void; }) {
+    const [slots, setSlots] = useState(draft.slots);
+    const [name, setName] = useState(draft.name);
+    const [selected, select] = useState(0);
+    const tiles = m.watched();
+    const screens = m.monitors();
+    const active = slots[selected];
+    const watched = tiles.map(t => t.ownerId);
+    const owners = [...new Set([...watched, ...slots.map(s => s.owner).filter(Boolean)])];
+    const missing = slots.some(s => !m.displayFor(s.screen, screens));
+    function update(i: number, change: Partial<Slot>) {
+        setSlots(slots.map((s, j) => i === j ? { ...s, ...change } : s));
+    }
+    function assign(i: number, owner: string) {
+        if (owner && !owners.includes(owner)) return;
+        setSlots(slots.map((s, j) => i === j ? { ...s, owner }
+            : owner && s.owner === owner ? { ...s, owner: slots[i].owner } : s));
+        select(i);
+    }
+    function arrange(screen: Area, design: string) {
+        const here = (s: Slot) => m.displayFor(s.screen, screens) === screen;
+        const keep = slots.filter(s => !here(s)), prior = slots.filter(here);
+        const areas = m.template(screen, design);
+        if (areas.some(a => a.width < 180 || a.height < 100)) return m.notify("This display is too small for that template.");
+        const free = watched.filter(id => !keep.some(s => s.owner === id) && !prior.slice(0, areas.length).some(s => s.owner === id));
+        if (areas.length + keep.length > 50) return m.notify("Remove a slot first. Layouts hold up to 50 windows.");
+        const next = areas.map((area, i) => ({
+            area, screen, pin: prior[i]?.pin ?? false, owner: prior[i]?.owner || free.shift() || ""
+        }));
+        setSlots([...keep, ...next]);
+        select(next.length ? keep.length : 0);
+    }
+    function save() {
+        const error = m.savePreset(name, false, slots, draft.editing);
+        if (error) return m.notify(error);
+        m.notify("Layout saved.");
+        close();
+    }
+    function adjust(key: keyof Area, value: number) {
+        if (!Number.isFinite(value)) return;
+        const { screen, area } = active;
+        const next = { ...area, [key]: Math.round(value) + (key === "left" || key === "top" ? screen[key] : 0) };
+        next.width = Math.max(180, Math.min(screen.width, next.width));
+        next.height = Math.max(100, Math.min(screen.height, next.height));
+        update(selected, { area: m.scaleArea(next, screen, screen) });
+    }
+    return <>
+        <div className="vc-sw-actions">
+            <input type="text" aria-label="Design name" maxLength={36} placeholder="Layout name"
+                value={name} onChange={e => setName(e.currentTarget.value)} />
+            <button className="vc-sw-primary" disabled={!slots.length} onClick={save}>{draft.editing ? "Save changes" : "Save layout"}</button>
+            <button onClick={close}>Cancel</button>
+        </div>
+        <p>Choose a template on each display. Drag a stream onto a slot, or select a slot to edit it. Saving keeps your windows in place.</p>
+        <div className="vc-sw-actions">
+            <button onClick={() => void m.detectDisplays()}>Find displays</button>
+            {tiles.map(t => (
+                <button key={t.key} draggable disabled={!active} aria-pressed={active?.owner === t.ownerId}
+                    onDragStart={e => e.dataTransfer.setData("application/x-streamwindows", t.ownerId)}
+                    onClick={() => assign(selected, t.ownerId)}>{m.titleFor(t.ownerId)}</button>
+            ))}
+        </div>
+        {missing && <p>Some slots use missing displays. Select them below to move them to another display.</p>}
+        <div className="vc-sw-displays">
+            {screens.map((screen, index) => (
+                <div key={index}>
+                    <strong>Display {index + 1}</strong>
+                    <small>{screen.width} × {screen.height} · {screen.left}, {screen.top}</small>
+                    <select aria-label={"Template for display " + (index + 1)} value=""
+                        onChange={e => arrange(screen, e.currentTarget.value)}>
+                        <option value="" disabled>Choose template…</option>
+                        {["Single", "Side by side", "Vertical stack", "Four-grid", "One large + two small", "Ultrawide", "Clear display"]
+                            .map(label => <option key={label}>{label}</option>)}
+                    </select>
+                    <div className="vc-sw-preview" style={{ aspectRatio: screen.width / screen.height }}>
+                        {slots.map((s, i) => {
+                            if (m.displayFor(s.screen, screens) !== screen) return null;
+                            const a = m.scaleArea(s.area, s.screen, screen);
+                            const label = s.owner ? m.titleFor(s.owner) : "Any stream";
+                            return <button key={i} aria-pressed={i === selected} title={label}
+                                aria-label={"Slot " + (i + 1) + " · " + label}
+                                draggable={!!s.owner}
+                                onDragStart={e => e.dataTransfer.setData("application/x-streamwindows", s.owner)}
+                                onDragOver={e => e.preventDefault()}
+                                onDrop={e => {
+                                    e.preventDefault();
+                                    const id = e.dataTransfer.getData("application/x-streamwindows");
+                                    if (id) assign(i, id);
+                                }}
+                                onClick={() => select(i)}
+                                style={{ left: (a.left - screen.left) * 100 / screen.width + "%",
+                                    top: (a.top - screen.top) * 100 / screen.height + "%",
+                                    width: a.width * 100 / screen.width + "%", height: a.height * 100 / screen.height + "%" }}>
+                                {i + 1} · {label}{s.pin && " · Pinned"}
+                            </button>;
+                        })}
+                    </div>
+                </div>
+            ))}
+        </div>
+        <div className="vc-sw-actions">
+            {active && <select aria-label="Selected slot" value={selected} onChange={e => select(Number(e.currentTarget.value))}>
+                {slots.map((s, i) => <option key={i} value={i}>Slot {i + 1}{!m.displayFor(s.screen, screens) && " · Missing display"}</option>)}
+            </select>}
+            <button disabled={!screens.length || slots.length >= 50} onClick={() => {
+                const screen = (active && m.displayFor(active.screen, screens)) || screens[0];
+                const area = m.scaleArea(m.template(screen, "Four-grid")[0], screen, screen);
+                select(slots.length);
+                setSlots([...slots, { screen, area, pin: false, owner: "" }]);
+            }}>Add custom slot</button>
+            {active && <button onClick={() => {
+                setSlots(slots.filter((_, i) => selected !== i));
+                select(0);
+            }}>Remove slot</button>}
+        </div>
+        {active && <div className="vc-sw-card">
+            <div className="vc-sw-actions">
+                <select aria-label="Assign stream" value={active.owner} onChange={e => assign(selected, e.currentTarget.value)}>
+                    <option value="">Any stream</option>
+                    {owners.map(id => <option key={id} value={id}>{m.titleFor(id)}</option>)}
+                </select>
+                <select aria-label="Slot display" value={screens.indexOf(m.displayFor(active.screen, screens)!)}
+                    onChange={e => {
+                        const screen = screens[Number(e.currentTarget.value)];
+                        update(selected, { screen, area: m.scaleArea(active.area, active.screen, screen) });
+                    }}>
+                    <option value={-1} disabled>Missing display</option>
+                    {screens.map((_, i) => <option key={i} value={i}>Display {i + 1}</option>)}
+                </select>
+                <button aria-pressed={active.pin} onClick={() => update(selected, { pin: !active.pin })}>Pin</button>
+            </div>
+            <div className="vc-sw-actions vc-sw-dimensions">
+                {(["left", "top", "width", "height"] as const).map(key => {
+                    const value = active.area[key] - (key === "left" || key === "top" ? active.screen[key] : 0);
+                    return <label key={key}>{key}
+                        <input type="number" key={selected + "/" + value} defaultValue={value}
+                            onKeyDown={e => { if (e.key === "Enter") e.currentTarget.blur(); }}
+                            onBlur={e => {
+                                const n = e.currentTarget.valueAsNumber;
+                                e.currentTarget.value = String(value);
+                                adjust(key, n);
+                            }} />
+                    </label>;
+                })}
+            </div>
+            <small>Pixels relative to this display. Press Enter to preview a change.</small>
+        </div>}
+        <button className="vc-sw-primary vc-sw-try" disabled={!slots.length || !tiles.length}
+            onClick={() => m.act(() => m.applyPreset({ name: name.trim() || "preview", slots }))}>Apply now</button>
+        <small>Moves watched streams and turns off auto-tile. Cancel discards edits only.</small>
+    </>;
+}
+
+function LayoutRow({ model: m, preset, edit, share }: Props & { preset: Preset; edit(draft: Draft): void; share(text: string): void; }) {
     const [confirm, setConfirm] = useState<"update" | "delete" | null>(null);
     function commit() {
         if (confirm === "update") m.notify(m.savePreset(preset.name, true) || "Layout updated.");
@@ -134,6 +289,9 @@ function LayoutRow({ model: m, preset }: Props & { preset: Preset; }) {
                 <button onClick={() => setConfirm(null)}>Cancel</button>
             </> : <>
                 <button onClick={() => m.act(() => m.applyPreset(preset))}>Apply</button>
+                <button onClick={() => edit({ ...preset, editing: preset })}>Edit / rename</button>
+                <button onClick={() => edit({ slots: preset.slots, name: preset.name.slice(0, 31) + " copy" })}>Duplicate</button>
+                <button onClick={() => share(m.exportLayout(preset.slots))}>Export</button>
                 <button onClick={() => setConfirm("update")}>Update</button>
                 <button onClick={() => setConfirm("delete")}>Delete</button>
             </>}
@@ -143,6 +301,37 @@ function LayoutRow({ model: m, preset }: Props & { preset: Preset; }) {
 
 function Layouts({ model: m }: Props) {
     const [name, setName] = useState("");
+    const screens = m.monitors();
+    function preferred(s: Slot) {
+        const display = s.screen && m.displayFor(s.screen, screens);
+        return (display ? "Display " + (screens.indexOf(display) + 1) : "Display unavailable")
+            + " · " + s.area.width + " × " + s.area.height + (s.pin ? " · Pinned" : "");
+    }
+    const [draft, edit] = useState<Draft | null>(null);
+    const [transfer, setTransfer] = useState<string | null>(null);
+    const [code, setCode] = useState("");
+    if (draft) return <Editor model={m} draft={draft} close={() => edit(null)} />;
+    if (transfer !== null) return <>
+        <h3>{transfer ? "Export layout" : "Import layout"}</h3>
+        <p>{transfer ? "Copy this text to share sizes, positions and pins. Streamer IDs and the layout name are omitted."
+            : "Paste an exported layout. Displays are assigned in order. Review the preview before saving."}</p>
+        <textarea aria-label="Layout JSON" value={transfer || code} readOnly={!!transfer}
+            maxLength={32768} onChange={e => setCode(e.currentTarget.value)}
+            onFocus={e => { if (transfer) e.currentTarget.select(); }} />
+        <div className="vc-sw-actions">
+            {!transfer && <button className="vc-sw-primary" onClick={() => {
+                try {
+                    edit({ slots: m.importLayout(code, m.monitors()), name: "" });
+                    setTransfer(null);
+                    setCode("");
+                } catch (error) {
+                    m.notify(error instanceof Error && error.message === "Missing display."
+                        ? "This layout needs more displays. Use Find displays first." : "Check the exported layout text and try again.");
+                }
+            }}>Preview import</button>}
+            <button onClick={() => setTransfer(null)}>Back</button>
+        </div>
+    </>;
     function save() {
         const error = m.savePreset(name);
         if (!error) setName("");
@@ -150,18 +339,23 @@ function Layouts({ model: m }: Props) {
     }
     return (
         <>
-            <p>Save visible windows and pins. Applying a layout turns off auto-tile and matches streamers before filling spare slots.</p>
+            <div className="vc-sw-actions">
+                <button className="vc-sw-primary" onClick={() => edit({ slots: [], name: "" })}>Design layout</button>
+                <button onClick={() => setTransfer("")}>Import</button>
+                <button onClick={() => void m.detectDisplays()}>Find displays</button>
+            </div>
+            <p>Save open windows and pins, or design a layout from a template. Apply turns off auto-tile and fills spare slots with watched streams.</p>
             <div className="vc-sw-actions">
                 <input type="text" maxLength={36} value={name} placeholder="Layout name" aria-label="Layout name"
                     onChange={e => setName(e.currentTarget.value)}
                     onKeyDown={e => { if (e.key === "Enter" && !e.nativeEvent.isComposing) save(); }} />
                 <button className="vc-sw-primary" onClick={save}>Save current</button>
             </div>
-            {m.profile.presets.map(p => <LayoutRow key={p.name} model={m} preset={p} />)}
+            {m.profile.presets.map(p => <LayoutRow key={p.name} model={m} preset={p} edit={edit} share={setTransfer} />)}
             <h3>Streamer defaults</h3>
-            {!m.profile.friends.length && <p>Use Set default on an open stream to remember its position and pin across calls.</p>}
+            {!m.profile.friends.length && <p>Use Set default on an open stream to remember its display, position and pin across calls.</p>}
             {m.profile.friends.map(s => (
-                <Row key={s.owner} title={m.titleFor(s.owner)} hint={s.area.width + " × " + s.area.height + (s.pin ? " · Pinned" : "")}>
+                <Row key={s.owner} title={m.titleFor(s.owner)} hint={preferred(s)}>
                     <button onClick={() => m.forget(s.owner)}>Forget</button>
                 </Row>
             ))}
@@ -266,7 +460,7 @@ export function Manager({ model, modalProps }: Props & { modalProps: RenderModal
                         {model.ready ? <PageContent model={model} page={page} /> : <p>Loading settings…</p>}
                     </ErrorBoundary>
                 </section>
-                <footer role="status">{model.status || "StreamWindows 0.7.0 · Settings are saved locally"}</footer>
+                <footer role="status">{model.status || "StreamWindows 0.8.0 · Settings are saved locally"}</footer>
             </div>
         </Modal>
     );

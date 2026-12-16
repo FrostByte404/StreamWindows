@@ -8,7 +8,7 @@ StreamWindows is an independent plugin for **[Vencord](https://github.com/Vendic
 
 ## Download
 
-**Testing v0.7.0 from this branch?** The installer and plugin now share a version number. [Standard setup](docs/setup.md#standard-setup-in-v070) recommends an action after checking your existing build. Use **Advanced** to choose paths and tasks manually. The downloads below are the previous published release.
+**Testing v0.8.0 from this branch?** Open **Stream Manager → Layouts → Design layout** to try the [visual editor](docs/manager.md#design-a-layout-in-v080). Upgrade from an unchanged v0.7.0 build using the matching v0.8.0 installer. [Standard setup](docs/setup.md#standard-setup-in-v080) recommends an action after checking your existing build. Use **Advanced** to choose paths and tasks manually. The downloads below are the previous published release.
 
 Choose **one** graphical installer. [Release v0.6.2](https://github.com/FrostByte404/StreamWindows/releases/tag/v0.6.2) bundles **plugin v0.5.0**. If that plugin already works for you, you can keep using it.
 

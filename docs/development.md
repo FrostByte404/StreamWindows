@@ -29,7 +29,7 @@ Run these commands from the project root as your normal user. The command-line s
 4. If Discord already uses this checkout, answer **N** at the final installer prompt and restart Discord completely. Otherwise, quit Discord and answer **Y** to apply the build. Use only one client modification per Discord installation.
 5. Reopen Discord and enable **StreamWindows** on the client’s **Plugins** page. Keep the active checkout in place.
 
-Use a separate checkout when testing. Existing checkouts retain other user plugins and their current upstream revision. For upgrades from older releases, see [backups and recovery](setup.md#update-repair-or-remove). If a verified 0.3.0 backup is available for the selected client and plugin 0.7.0 is installed, choose **R** when offered to rebuild the older plugin.
+Use a separate checkout when testing. Existing checkouts retain other user plugins and their current upstream revision. For upgrades from older releases, see [backups and recovery](setup.md#update-repair-or-remove). If a verified 0.3.0 backup is available for the selected client and plugin 0.8.0 is installed, choose **R** when offered to rebuild the older plugin.
 
 ## Project map
 
@@ -51,7 +51,7 @@ Run the offline suite from the project root with Node.js 24.
 node --test test.mjs native/test.mjs
 ```
 
-To include the two optional UI tests, set `STREAMWINDOWS_TEST_ROOT` to the absolute path of a client checkout with esbuild installed. Tests simulate Discord stores, windows, React hooks, button presses and portals. They cannot verify compatibility with a live call.
+To check the v0.5.0 and v0.7.0 upgrades, set `STREAMWINDOWS_LEGACY` to the `streamWindows` folder from commit `2a10208`. CI uses that checkout for both builds. To include the optional UI tests, set `STREAMWINDOWS_TEST_ROOT` to the absolute path of a client checkout with esbuild installed. Tests simulate Discord stores, windows, React hooks, button presses and portals. They cannot verify compatibility with a live call.
 
 ### Live call checklist
 
@@ -59,6 +59,7 @@ Test both clients on macOS and Windows. Record client versions and operating sys
 
 - [ ] Join a call and check that the server-list icon appears. Watch two shares, move one to another display, resize each edge, pin it and save a layout.
 - [ ] Return both shares, apply the layout and check their positions. Test fullscreen and Escape, the taskbar or Dock, both drag handles, and macOS Spaces. Check the controls with Discord minimized and with the server list hidden.
+- [ ] Design a two-display layout. Swap streams, edit a custom slot, save and apply. Disconnect one screen and reconnect it at a different scale. Check the restored positions, then export and reimport the layout.
 - [ ] Enable recovery, interrupt a stream and resume watching. Confirm that manually returning a stream keeps its popout closed.
 - [ ] If isolated audio is available, adjust one share’s volume and verify the other share and voice chat are unaffected.
 - [ ] Disable the plugin while popouts are open. Confirm shortcuts, drag handles and floating controls disappear. Re-enable it and check that each control appears once. Leave the call and verify that the icon disappears.

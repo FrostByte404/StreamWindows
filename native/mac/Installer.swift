@@ -12,7 +12,7 @@ let help = [
     "Connect a previously built copy without downloading dependencies or rebuilding.",
     "Build the plugin without applying it to Discord. An already connected build will update.",
     "Remove only StreamWindows from this build. Keep the client and other plugins.",
-    "Rebuild using a verified 0.3.0 backup for this client. Requires an installed 0.7.0 copy."
+    "Rebuild using a verified 0.3.0 backup for this client. Requires an installed 0.8.0 copy."
 ]
 
 func locate() -> [URL] {
@@ -100,7 +100,7 @@ final class Installer: NSObject, NSApplicationDelegate, NSWindowDelegate {
         icon.imageScaling = .scaleProportionallyUpOrDown
         put(icon,30,26,48,46)
         label("StreamWindows",92,18,480,25)
-        label("Installer and plugin  •  v0.7.0",93,53,278,13,secondary:true)
+        label("Installer and plugin  •  v0.8.0",93,53,278,13,secondary:true)
         viewMode.selectedSegment = 0
         viewMode.target = self; viewMode.action = #selector(switchMode)
         put(viewMode,418,31,225,32)
@@ -186,7 +186,7 @@ final class Installer: NSObject, NSApplicationDelegate, NSWindowDelegate {
     @objc func changed() {
         hint.stringValue = help[task.indexOfSelectedItem]
         discord.isEnabled = connects && process == nil
-        let titles = ["install":"Install StreamWindows", "update":"Update to 0.7.0", "link":"Repair connection",
+        let titles = ["install":"Install StreamWindows", "update":"Update to 0.8.0", "link":"Repair connection",
                       "rebuild":"Rebuild and repair", "ready":"Open Discord", "blocked":"Rescan",
                       "git":"Install Tools", "prepare":"Prepare and install"]
         startButton.title = advanced ? tasks[task.indexOfSelectedItem] + "…" : titles[plan] ?? "Rescan"
@@ -220,7 +220,7 @@ final class Installer: NSObject, NSApplicationDelegate, NSWindowDelegate {
         plan = parts[1]
         summary.stringValue = "Discord    " + (app as NSString).lastPathComponent +
             "   •   " + ((app as NSString).deletingLastPathComponent as NSString).lastPathComponent +
-            "\nPlugin      " + parts[4] + "   /   0.7.0 included\nSource     " +
+            "\nPlugin      " + parts[4] + "   /   0.8.0 included\nSource     " +
             (plan == "blocked" ? "Review in Advanced" : (root.isEmpty ? "New managed copy" : (root as NSString).lastPathComponent))
         summary.toolTip = app + "\n" + root
         advice.stringValue = parts[5]
@@ -380,7 +380,7 @@ final class Installer: NSObject, NSApplicationDelegate, NSWindowDelegate {
             progress.doubleValue = 5
             if !advanced {
                 plan = "ready"
-                summary.stringValue = mod + "   •   StreamWindows 0.7.0 installed\n" + app
+                summary.stringValue = mod + "   •   StreamWindows 0.8.0 installed\n" + app
                 advice.stringValue = "Open Discord and enable StreamWindows in the client’s Plugins settings."
             }
         } else if !advanced {

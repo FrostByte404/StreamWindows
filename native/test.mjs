@@ -8,7 +8,10 @@ import { apply, targetAt, plan } from "./worker.mjs";
 import { installedVersion, replaceAndBuild, verifyRenderer, inspect, rendererPath } from "../installer.mjs";
 import { execFileSync } from "node:child_process";
 
-const bundle = "vc-stream-windows-grip vc-stream-windows-manager StreamWindows 0.7.0";
+// CI checks out the real v0.7.0 tree alongside this one. In a source ZIP
+// without that fixture we can still run all current-version checks.
+const legacy = process.env.STREAMWINDOWS_LEGACY;
+const bundle = "vc-stream-windows-grip vc-stream-windows-manager StreamWindows 0.8.0";
 function fixture(t, name="Vencord", windows=false) {
     const root = realpathSync(mkdtempSync(join(tmpdir(), "SW test & paths ")));
     t.after(() => rmSync(root, {recursive:true,force:true}));
@@ -125,11 +128,11 @@ function managedFixture(t,name,windows) {
     const plugin=join(root,"src/userplugins/streamWindows");
     const renderer=rendererPath(name,join(root,"dist"));
     const loader=join(root,"dist",name==="Vencord"?"patcher.js":"desktop");
-    const copy=(legacy=false)=>{
+    const copy=(version="")=>{
         mkdirSync(plugin,{recursive:true});
         for(const file of ["index.ts","ui.tsx","style.css","layout.ts"]) {
-            const data=readFileSync(new URL("../streamWindows/"+file,import.meta.url),"utf8");
-            writeFileSync(join(plugin,file),legacy?data.replace("StreamWindows 0.7.0","StreamWindows 0.5.0"):data);
+            const data=readFileSync(version ? join(legacy,file) : new URL("../streamWindows/"+file,import.meta.url),"utf8");
+            writeFileSync(join(plugin,file),version==="0.5.0"?data.replace("StreamWindows 0.7.0","StreamWindows 0.5.0"):data);
         }
     };
     const build=()=>{
@@ -144,15 +147,17 @@ for(const name of ["Vencord","Equicord"]) for(const windows of [false,true]) {
         const f=managedFixture(t,name,windows);
         assert.equal(f.check().name,name);
         assert.equal(f.check().action,"install");
-        f.copy(true);
-        assert.equal(f.check().version,"0.5.0");
-        assert.equal(f.check().action,"update");
+        if (legacy) for (const version of ["0.5.0","0.7.0"]) {
+            f.copy(version);
+            assert.equal(f.check().version,version);
+            assert.equal(f.check().action,"update");
+        }
         f.copy(); assert.equal(f.check().action,"rebuild");
         f.build(); assert.equal(f.check().action,"link");
         assert.equal(readFileSync(f.file,"utf8"),"original");
         f.point(f.loader);
         assert.equal(f.check().action,"ready");
-        assert.equal(f.check().version,"0.7.0");
+        assert.equal(f.check().version,"0.8.0");
         rmSync(f.renderer); assert.equal(f.check().action,"rebuild");
         if (name==="Equicord") {
             f.config.SW_DETECT="0";
@@ -160,20 +165,20 @@ for(const name of ["Vencord","Equicord"]) for(const windows of [false,true]) {
         }
     });
 }
-test("upgrade preserves an exact 0.5.0 backup and restores it on failure",t=>{
+for (const version of ["0.5.0","0.7.0"]) test("upgrade restores "+version+" on failure", {skip:!legacy}, t=>{
     const f=managedFixture(t,"Vencord",false);
-    f.copy(true); f.build();
+    f.copy(version); f.build();
     const backups=join(f.root,"backups");
     const run=fn=>replaceAndBuild(inspect(f.root,"Vencord"),fn,backups);
     assert.throws(()=>run(()=>{throw Error("broken build");}),/restored/);
-    assert.equal(f.check().version,"0.5.0");
+    assert.equal(f.check().version,version);
     run(f.build);
-    assert.equal(installedVersion(inspect(f.root,"Vencord").installed),"0.7.0");
+    assert.equal(installedVersion(inspect(f.root,"Vencord").installed),"0.8.0");
     assert.equal(f.check().action,"link");
 });
 test("modified plugin, ambiguous copies and external loaders require explicit review",t=>{
     const f=managedFixture(t,"Vencord",false);
-    f.copy(true);
+    f.copy(legacy ? "0.7.0" : "");
     writeFileSync(join(f.plugin,"ui.tsx"),"custom work");
     assert.throws(f.check,/Unrecognized edits/);
     const other=f.root+"-2";
