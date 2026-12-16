@@ -1,10 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Native launchers supply paths in the environment, never as shell fragments.
-import { accessSync, constants, existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, realpathSync, writeFileSync, unlinkSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { cpSync, mkdtempSync, renameSync, accessSync, constants, existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, realpathSync, writeFileSync, unlinkSync } from "node:fs";
 import { basename, dirname, join, resolve, isAbsolute } from "node:path";
 import { pathToFileURL } from "node:url";
 import { spawnSync } from "node:child_process";
-import { base, managed, clients, clone, inspect, buildDesktop, verifyRenderer, installedVersion } from "../installer.mjs";
+import { checkoutClient, clientRevision, latestClient, rendererPath, base, managed, clients, clone, inspect, buildDesktop, verifyRenderer, installedVersion } from "../installer.mjs";
 
 const win = process.platform === "win32";
 const denied = e => ["EPERM", "EACCES"].includes(e.code);
@@ -44,7 +45,7 @@ export function targetAt(path, client, windows = win) {
     try { size = regular(asar).size; }
     catch (e) {
         if (e.code !== "ENOENT") throw e;
-        throw Error("Missing app.asar. Open Discord once and rescan for the versioned app. If a previous patch failed, repair Discord first.");
+        throw Error("Missing app.asar. StreamWindows needs Electron Discord. Phoenix is unsupported. Open Discord once and rescan for the versioned app. If a previous patch failed, repair Discord first.");
     }
     if (size === 0 || existsSync(asar + ".tmp")) throw Error("Incomplete Discord files. Check Discord before applying a build.");
     const patched = lstatSync(original, { throwIfNoEntry: false });
@@ -98,7 +99,7 @@ function candidates(parent) {
     });
 }
 function readyBuild(project) {
-    if (installedVersion(project.installed) !== "1.0.0") return false;
+    if (installedVersion(project.installed) !== "1.1.0") return false;
     try {
         verifyRenderer(project.name, project.dist);
         regular(join(project.dist, ...(project.name === "Equicord" ? ["desktop"] : []), "patcher.js"));
@@ -141,12 +142,17 @@ export function plan(config, parent = dirname(managed("Vencord")), windows = win
         return result("link", "The build is ready. Reconnect it to Discord without rebuilding.");
     }
     if (project) accessSync(project.root, constants.W_OK);
-    if (version === "1.0.0") return result("rebuild", "The build is missing or incomplete. Rebuild it, then reconnect.");
+    if (version === "1.1.0") return result("rebuild", "The build is missing or incomplete. Rebuild it, then reconnect.");
     if (version !== "None") return result("update", "Back up and update the existing plugin. Your settings stay in place.");
     return result("install", found ? "Add StreamWindows to the selected build." : "Set up a new managed copy of " + name + " and connect it to Discord.");
 }
 function probe(config) {
     try {
+        if (config.SW_REVIEW === "1") {
+            const review = reviewClient(config.SW_SOURCE, config.SW_CLIENT);
+            console.log(["SWCLIENT", review.current, review.revision, review.tested ? "tested" : "unverified"].join("|"));
+            return;
+        }
         const { action, name, source, version, message } = plan(config);
         console.log(["SWPLAN", action, name, source, version, message].join("|"));
     } catch (error) {
@@ -154,6 +160,133 @@ function probe(config) {
         console.log("SWPLAN|blocked|" + config.SW_CLIENT + "||Unknown|" + message.replace(/[\r\n|]/g, " "));
     }
 }
+
+// Client updates never run git pull in a user's checkout. The loader continues
+// to reference the same path across the final two directory renames.
+function managedRoot(folder, name, parent) {
+    const dir = resolve(folder || "");
+    if (!folder || !Object.hasOwn(clients, name) || !isAbsolute(folder)
+        || !same(dirname(dir), resolve(parent)) || !new RegExp("^" + name + "(?:-[0-9]+)?$").test(basename(dir))
+        || !same(realpathSync(dir), dir) || !lstatSync(join(dir, ".git")).isDirectory())
+        throw Error("Client updates and restore require an existing StreamWindows-managed folder. Update custom checkouts separately.");
+    return dir;
+}
+
+function digestTree(root) {
+    const hash = createHash("sha256");
+    function visit(path, key) {
+        const stat = lstatSync(path);
+        if (stat.isDirectory()) {
+            for (const item of readdirSync(path).sort()) visit(join(path, item), key + "/" + item);
+        } else {
+            if (!stat.isFile() || stat.nlink !== 1) throw Error("Linked or special files are unsupported in managed builds.");
+            hash.update(JSON.stringify([key, stat.size])).update(readFileSync(path));
+        }
+    }
+    visit(root, "");
+    return hash.digest("hex");
+}
+
+function snapshotClient(root, name) {
+    if (!lstatSync(join(root, ".git")).isDirectory()) throw Error("Linked Git folders are unsupported.");
+    const project = inspect(root, name);
+    const plugin = installedVersion(project.installed);
+    if (!["0.5.0", "0.7.0", "0.8.0", "0.9.0", "1.0.0", "1.1.0"].includes(plugin))
+        throw Error("Install a complete StreamWindows build before updating the client.");
+    const pluginDir = join(root, "src", "userplugins", "streamWindows");
+    if (readdirSync(pluginDir).some(file => !project.installed.has(file)))
+        throw Error("Unexpected files in the StreamWindows plugin folder. Save local edits separately first.");
+    const renderer = rendererPath(name, project.dist);
+    const dist = digestTree(project.dist);
+    if (!regular(join(dirname(renderer), "patcher.js")).size || !regular(renderer).size
+        || !readFileSync(renderer, "utf8").includes("StreamWindows " + plugin))
+        throw Error("The existing build is incomplete. Rebuild it before updating the client.");
+    return { name, revision: clientRevision(root), plugin, dist, userplugins: digestTree(join(root, "src", "userplugins")) };
+}
+
+export function reviewClient(folder, name, parent = join(base, "clients"), latest = latestClient) {
+    const root = managedRoot(folder, name, parent);
+    const current = snapshotClient(root, name);
+    const revision = latest(name);
+    return { current: current.revision, revision, tested: clients[name].tested === revision };
+}
+
+function checkUnchanged(root, name, before) {
+    if (JSON.stringify(snapshotClient(root, name)) !== JSON.stringify(before))
+        throw Error("The client changed during setup. Review the selected build again.");
+}
+
+function swapClient(root, replacement, saved, verify, move = renameSync) {
+    move(root, saved);
+    let active = false;
+    try {
+        move(replacement, root);
+        active = true;
+        verify();
+    } catch (error) {
+        try {
+            if (active) move(root, replacement);
+            move(saved, root);
+        } catch {
+            throw Error("Could not move the previous build back. Quit Discord. Your preserved folder is " + saved);
+        }
+        throw Error("Previous client restored. " + error.message);
+    }
+}
+
+export function updateClient(folder, name, from, revision, options = {}) {
+    const parent = options.parent ?? join(base, "clients");
+    const root = managedRoot(folder, name, parent);
+    const before = snapshotClient(root, name);
+    if (before.revision !== from || !/^[0-9a-f]{40}$/.test(revision))
+        throw Error("The client changed. Review the update again.");
+    if (before.revision === revision && before.plugin === "1.1.0") {
+        console.log(name + " already uses this revision. No changes made.");
+        return;
+    }
+    const storage = mkdtempSync(join(parent, ".sw-" + basename(root) + "-" + Date.now() + "-"));
+    const next = join(storage, "candidate"), saved = join(storage, "previous");
+    console.log("Staging update in " + storage);
+    (options.checkout ?? checkoutClient)(name, next, revision);
+    const project = inspect(next, name);
+    if (clientRevision(next) !== revision) throw Error("Downloaded revision does not match the approved update.");
+    const extras = join(root, "src", "userplugins");
+    for (const item of readdirSync(extras)) {
+        if (item === "streamWindows") continue;
+        cpSync(join(extras, item), join(next, "src", "userplugins", item),
+            { recursive: true, force: false, errorOnExist: true });
+    }
+    (options.build ?? buildDesktop)(project, "build");
+    verifyRenderer(name, project.dist);
+    const after = snapshotClient(next, name);
+    if (after.revision !== revision || after.plugin !== "1.1.0") throw Error("Staged build verification failed.");
+    checkUnchanged(root, name, before);
+    writeFileSync(join(storage, "snapshot.json"), JSON.stringify(before), { flag: "wx", mode: 0o600 });
+    console.log("Verifying the new client and retaining the previous build…");
+    swapClient(root, next, saved, () => checkUnchanged(root, name, after), options.move);
+    console.log("Previous client: " + saved);
+    console.log(name + " updated to " + revision.slice(0, 10) + ". Restart Discord to try it.");
+}
+
+export function restoreClient(folder, name, parent = join(base, "clients")) {
+    const root = managedRoot(folder, name, parent);
+    const prefix = ".sw-" + basename(root) + "-";
+    const storage = readdirSync(parent).filter(item => item.startsWith(prefix)
+        && /^[0-9]{13}-[a-zA-Z0-9]{6}$/.test(item.slice(prefix.length)))
+        .sort().reverse().map(item => join(parent, item))
+        .find(dir => lstatSync(dir).isDirectory() && lstatSync(join(dir, "previous"), { throwIfNoEntry: false })?.isDirectory());
+    if (!storage) throw Error("No previous managed client build is available for this folder.");
+    const saved = join(storage, "previous"), manifest = join(storage, "snapshot.json");
+    regular(manifest);
+    const before = JSON.parse(readFileSync(manifest, "utf8"));
+    console.log("Verifying the saved client and plugin…");
+    checkUnchanged(saved, name, before);
+    // Retain the replaced tree too, including any edits made after updating.
+    swapClient(root, saved, join(storage, "replaced"), () => checkUnchanged(root, name, before));
+    console.log("Replaced files retained in " + storage);
+    console.log("Restored " + name + " " + before.revision.slice(0, 10) + " with StreamWindows " + before.plugin + ". Restart Discord.");
+}
+
 
 export function recoveryHint(error) {
     const reason = error.message || "";
@@ -169,10 +302,12 @@ export function recoveryHint(error) {
 export function main(config = process.env) {
     let action = config.SW_ACTION;
     const { SW_CLIENT: name, SW_SOURCE: requested, SW_DISCORD: path } = config;
-    if (!Object.hasOwn(clients, name) || !["auto","install","link","build","remove","rollback"].includes(action))
+    if (!Object.hasOwn(clients, name) || !["auto","install","link","build","remove","rollback","client","restore"].includes(action))
         throw Error("Choose a client and a task in StreamWindows Installer.");
     if (!["darwin", "win32"].includes(process.platform)) throw Error("Use Windows or macOS.");
     console.log("Checking the selected installation…");
+    if (action === "restore") return restoreClient(requested, name);
+    if (action === "client") return updateClient(requested, name, config.SW_FROM, config.SW_REVISION);
     if (action === "auto") {
         // Recheck after confirmation. Never silently turn repair into a rebuild.
         const next = plan({ ...config, SW_DETECT:"0" });

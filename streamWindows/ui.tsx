@@ -451,7 +451,7 @@ function Support({ model: m }: Props) {
     const [report, setReport] = useState("");
     return <>
         <div className="vc-sw-card">
-            <Row title="StreamWindows 1.0.0" hint={m.updateStatus || "Check GitHub for a newer stable version."}>
+            <Row title="StreamWindows 1.1.0" hint={m.updateStatus || "Check GitHub for a newer stable version."}>
                 <button disabled={m.checking} onClick={() => void m.checkUpdates()}>Check for updates</button>
                 <a href={m.releasePage} target="_blank" rel="noreferrer">Releases ↗</a>
             </Row>
@@ -542,10 +542,16 @@ export function Manager({ model, modalProps }: Props & { modalProps: RenderModal
                 <section key={page} aria-label={page}>
                     <h2>{page}</h2>
                     <ErrorBoundary>
-                        {model.ready ? <PageContent model={model} page={page} /> : <p>Loading settings…</p>}
+                        {model.health.length > 0 && <div role="alert">
+                            <strong>Stream controls paused</strong>
+                            <p>Discord functions unavailable · {model.health.join(", ")}</p>
+                            <p>Retry after Discord loads. If this continues, check for a compatible client or restore your previous build in the installer.</p>
+                            <button onClick={() => model.recheck()}>Check again</button>
+                        </div>}
+                        {model.ready ? <PageContent model={model} page={page} /> : !model.health.length && <p>Loading settings…</p>}
                     </ErrorBoundary>
                 </section>
-                <footer role="status">{model.status || "StreamWindows 1.0.0 · Settings are saved locally"}</footer>
+                <footer role="status">{model.status || "StreamWindows 1.1.0 · Settings are saved locally"}</footer>
             </div>
         </Modal>
     );

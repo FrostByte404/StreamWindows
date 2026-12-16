@@ -1,0 +1,59 @@
+name: Client compatibility
+on:
+  push:
+    branches: [main, feature/standalone-installers]
+  schedule:
+    - cron: "17 10 * * 1"
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        client: [Vencord, Equicord]
+    env:
+      CLIENT: ${{ matrix.client }}
+      GIT_TERMINAL_PROMPT: "0"
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Build the installer baseline and current upstream
+        run: |
+          node --input-type=module <<'NODE'
+          import { appendFileSync, statSync } from "node:fs";
+          import { dirname, join } from "node:path";
+          import { execFileSync } from "node:child_process";
+          import { clients, latestClient, checkoutClient, inspect, buildDesktop, rendererPath, verifyRenderer } from "./installer.mjs";
+          const { CLIENT: name, GITHUB_STEP_SUMMARY: report, RUNNER_TEMP: tmp } = process.env;
+          const summary = text => appendFileSync(report, text + "\n");
+          const baseline = clients[name].tested;
+          const latest = latestClient(name);
+          summary("## " + name + "\nInstaller commit `" + baseline + "`  \nLatest main `" + latest + "`\n");
+          for (const revision of new Set([baseline, latest])) {
+            const root = join(tmp, name + "-" + revision);
+            try {
+              checkoutClient(name, root, revision);
+              const project = inspect(root, name);
+              buildDesktop(project, "build");
+              verifyRenderer(name, project.dist);
+              const file = join(dirname(rendererPath(name, project.dist)), "patcher.js");
+              if (!statSync(file).size) throw Error("Empty desktop patcher");
+              execFileSync(process.execPath, ["--test", "test.mjs"], {
+                stdio: "inherit", env: { ...process.env, STREAMWINDOWS_TEST_ROOT: root }
+              });
+              summary("- Passed `" + revision + "`");
+            } catch (error) {
+              console.error(error);
+              summary("- Failed `" + revision + "`");
+              process.exitCode = 1;
+            }
+          }
+          NODE

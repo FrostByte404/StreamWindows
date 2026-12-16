@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// StreamWindows 1.0.0 for Vencord and Equicord. Userplugin for the Electron Discord desktop client.
+// StreamWindows 1.1.0 for Vencord and Equicord. Userplugin for the Electron Discord desktop client.
 
 import { addServerListElement, removeServerListElement, ServerListRenderPosition } from "@api/ServerList";
 import { findGroupChildrenByChildId, type NavContextMenuPatchCallback } from "@api/ContextMenu";
@@ -173,7 +173,7 @@ const historySaves = new Set<() => void>();
 function watchWindow(tile: Tile, w: Window) {
     const doc = w.document;
     const removeBorderless = settings.store.borderless ? attachBorderless(w) : undefined;
-    const db = "StreamWindows:v1:" + UserStore.getCurrentUser().id;
+    const db = "StreamWindows:v1:" + account;
     const custom = planned.get(tile.key);
     const first = !initialized.has(w);
     if (ready) initialized.add(w);
@@ -305,19 +305,54 @@ function later(fn: () => void, delay: number) {
 // These actions come from Discord's own call-tile menu. Never dispatch
 // STREAM_WATCH or request a second connection to a stream.
 function dispatch(type: string, data: Record<string, unknown>) {
-    return FluxDispatcher.dispatch({ type, ...data } as Parameters<typeof FluxDispatcher.dispatch>[0]);
+    if (typeof FluxDispatcher?.dispatch !== "function") return;
+    try { return FluxDispatcher.dispatch({ type, ...data } as Parameters<typeof FluxDispatcher.dispatch>[0]); }
+    catch (error) { fault("dispatch"); throw error; }
 }
 
 function participant(tile: Tile) {
     return { channelId: tile.channelId, participantId: tile.participantId };
 }
 
+// Report only fixed API names. Exception text can include account and channel data.
+const failures = new Set<string>();
+function fault(name: string) {
+    if (failures.has(name)) return;
+    failures.add(name);
+    scheduleSync();
+}
+function missing() {
+    const required = {
+        getCurrentUser: UserStore?.getCurrentUser,
+        getVoiceChannelId: SelectedChannelStore?.getVoiceChannelId,
+        getStreamParticipants: ChannelRTCStore?.getStreamParticipants,
+        isParticipantPoppedOut: ChannelRTCStore?.isParticipantPoppedOut,
+        getActiveStreamForStreamKey: ApplicationStreamingStore?.getActiveStreamForStreamKey,
+        getWindow: PopoutWindowStore?.getWindow,
+        dispatch: FluxDispatcher?.dispatch
+    };
+    return Object.entries(required).filter(([, fn]) => typeof fn !== "function").map(([name]) => name);
+}
+function health() {
+    return [...new Set([...missing(), ...failures])];
+}
+function voiceChannel() {
+    try { return SelectedChannelStore?.getVoiceChannelId?.(); }
+    catch { fault("getVoiceChannelId"); return undefined; }
+}
 function watched(): Tile[] {
-    const channelId = SelectedChannelStore.getVoiceChannelId();
-    const self = UserStore.getCurrentUser()?.id;
+    if (health().length) return [];
+    try { return readTiles(); }
+    catch { fault("stream data"); return []; }
+}
+function readTiles(): Tile[] {
+    const channelId = voiceChannel();
+    const self = currentAccount();
     if (!channelId || !self) return [];
     const result: Tile[] = [];
     for (const p of ChannelRTCStore.getStreamParticipants(channelId)) {
+        if (p.stream && (typeof p.id !== "string" || typeof p.stream.ownerId !== "string" || typeof p.stream.channelId !== "string"))
+            throw Error("Unexpected participant format");
         if (!p.stream || p.stream.channelId !== channelId || p.stream.ownerId === self) continue;
         const active = ApplicationStreamingStore.getActiveStreamForStreamKey(p.id);
         if (!active || !("state" in active) || typeof active.state !== "string"
@@ -331,24 +366,31 @@ function watched(): Tile[] {
 }
 
 function getWindow(tile: Tile) {
-    const w = PopoutWindowStore.getWindow(tile.key);
-    return w && !w.closed ? w : undefined;
+    try {
+        const w = PopoutWindowStore?.getWindow?.(tile.key);
+        return w && !w.closed ? w : undefined;
+    } catch { fault("getWindow"); return undefined; }
+}
+
+function poppedOut(tile: Tile) {
+    try { return ChannelRTCStore?.isParticipantPoppedOut?.(tile.channelId, tile.participantId); }
+    catch { fault("isParticipantPoppedOut"); return false; }
 }
 
 function detached(tile: Tile) {
     return pending.has(tile.key) || !!getWindow(tile)
-        || ChannelRTCStore.isParticipantPoppedOut(tile.channelId, tile.participantId);
+        || poppedOut(tile);
 }
 
 function undoPending(tile: Tile) {
     planned.delete(tile.key);
     if (!pending.delete(tile.key) || getWindow(tile)) return;
-    if (ChannelRTCStore.isParticipantPoppedOut(tile.channelId, tile.participantId))
+    if (poppedOut(tile))
         dispatch("CHANNEL_RTC_RETURN_PARTICIPANT", participant(tile));
 }
 
 function open(tile: Tile, pin: boolean) {
-    if (detached(tile)) return;
+    if (detached(tile) || health().length) return;
     pending.set(tile.key, tile);
     const failed = () => {
         if (pending.get(tile.key) !== tile) return;
@@ -536,7 +578,7 @@ function onKey(e: KeyboardEvent) {
     if (e.target instanceof HTMLElement && (e.target.isContentEditable || e.target.closest("input,textarea,select,[role=textbox]"))) return;
     const keys = chord(e);
     const command = (Object.keys(defaults) as Action[]).find(k => profile.keys[k] === keys);
-    if (!keys || !command || command === "fullscreen" || (command !== "manager" && !SelectedChannelStore.getVoiceChannelId())) return;
+    if (!keys || !command || command === "fullscreen" || (command !== "manager" && !voiceChannel())) return;
     e.preventDefault();
     e.stopPropagation();
     if (command === "manager") openManager();
@@ -586,7 +628,10 @@ function trace(text: string) {
     log.push(new Date().toLocaleTimeString() + "  " + text);
     if (log.length > 30) log.shift();
 }
-function currentAccount() { return UserStore.getCurrentUser()?.id ?? ""; }
+function currentAccount() {
+    try { return UserStore?.getCurrentUser?.()?.id ?? ""; }
+    catch { fault("getCurrentUser"); return ""; }
+}
 function loadProfile() {
     const id = account = currentAccount(), version = ++generation;
     ready = readOnly = false;
@@ -636,7 +681,7 @@ function binding(action: Action, e: KeyboardEvent) {
     return "";
 }
 function titleFor(id: string) {
-    const u = UserStore.getUser?.(id);
+    const u = UserStore?.getUser?.(id);
     return u?.globalName || u?.username || "Stream " + id.slice(-4);
 }
 function isPinned(t: Tile) {
@@ -840,8 +885,8 @@ function queueTile() {
 // Never initiate a stream subscription or follow someone to another call.
 const recovery = new Map<string, { slot: Slot; channel: string; last: number; interrupted: boolean; }>();
 function recover(tiles: Tile[], now: number) {
-    if (!profile.options.restore) return recovery.clear();
-    const channel = SelectedChannelStore.getVoiceChannelId();
+    if (!profile.options.restore || health().length) return recovery.clear();
+    const channel = voiceChannel();
     for (const [owner, item] of recovery) {
         if (item.channel !== channel || now - item.last > 120000) { recovery.delete(owner); continue; }
         const t = tiles.find(x => x.ownerId === owner);
@@ -880,7 +925,7 @@ function invalidate() {
 }
 
 function publish(tiles: Tile[], force = false) {
-    const next = JSON.stringify([SelectedChannelStore.getVoiceChannelId(), tiles.map(t => {
+    const next = JSON.stringify([health(), voiceChannel(), tiles.map(t => {
         const w = getWindow(t);
         return [t.key, !!w, !!w || detached(t), w && isPinned(t), !!w?.document.fullscreenElement,
             w?.outerWidth, w?.outerHeight, w?.screenX, w?.screenY];
@@ -1223,7 +1268,7 @@ function saveDefault(t: Tile) {
     feedback("Saved display, position, size and pin for this streamer.");
 }
 
-const version = "1.0.0";
+const version = "1.1.0";
 const releasePage = "https://github.com/FrostByte404/StreamWindows/releases/latest";
 let checking: AbortController | undefined;
 let updateStatus = "";
@@ -1266,6 +1311,7 @@ async function checkUpdates() {
 function diagnosticReport() {
     const tiles = watched();
     return JSON.stringify({
+        compatibility: { unavailable: health() },
         version, platform: isMac ? "macOS" : /^Win/.test(navigator.platform) ? "Windows" : "Other",
         displays: monitors().length, enumerated: !!displays,
         streams: tiles.length, windows: tiles.filter(t => getWindow(t)).length,
@@ -1280,12 +1326,18 @@ function diagnosticReport() {
 
 const model = {
     releasePage, checkUpdates, diagnosticReport,
+    get health() { return health(); },
+    recheck() {
+        failures.clear();
+        invalidate();
+        scheduleSync();
+    },
     get checking() { return !!checking; },
     get updateStatus() { return updateStatus; },
     subscribe, revision: () => revision,
     get active() { return enabled && IS_DISCORD_DESKTOP; },
     get ready() { return ready; },
-    get inCall() { return !!SelectedChannelStore.getVoiceChannelId(); },
+    get inCall() { return !!voiceChannel(); },
     get options() { return profile.options; },
     get config() {
         const { autoOpen, autoTile, borderless, compactBar, remember, shortcuts } = settings.store;
@@ -1360,13 +1412,15 @@ export default definePlugin({
     },
     start() {
         enabled = true;
+        failures.clear();
+        if (missing().length) notify("Discord functions are unavailable. Stream controls are paused. Open StreamWindows for details.");
         loadProfile();
         addServerListElement(ServerListRenderPosition.Above, Surface);
-        UserStore.addChangeListener?.(onChange);
-        ChannelRTCStore.addChangeListener?.(onChange);
-        ApplicationStreamingStore.addChangeListener?.(onChange);
-        SelectedChannelStore.addChangeListener?.(onChange);
-        PopoutWindowStore.addChangeListener(scheduleSync);
+        UserStore?.addChangeListener?.(onChange);
+        ChannelRTCStore?.addChangeListener?.(onChange);
+        ApplicationStreamingStore?.addChangeListener?.(onChange);
+        SelectedChannelStore?.addChangeListener?.(onChange);
+        PopoutWindowStore?.addChangeListener?.(scheduleSync);
         scheduleSync();
         window.addEventListener("keydown", onKey, true);
         window.addEventListener("online", resume);
@@ -1382,16 +1436,16 @@ export default definePlugin({
         resetPulse();
         closeManager();
         removeServerListElement(ServerListRenderPosition.Above, Surface);
-        UserStore.removeChangeListener?.(onChange);
-        ChannelRTCStore.removeChangeListener?.(onChange);
+        UserStore?.removeChangeListener?.(onChange);
+        ChannelRTCStore?.removeChangeListener?.(onChange);
         invalidate();
         displays = undefined;
         topology = "";
         ready = false;
         recovery.clear(); planned.clear(); pinned.clear(); levels.clear(); log.length = 0;
-        ApplicationStreamingStore.removeChangeListener?.(onChange);
-        SelectedChannelStore.removeChangeListener?.(onChange);
-        PopoutWindowStore.removeChangeListener(scheduleSync);
+        ApplicationStreamingStore?.removeChangeListener?.(onChange);
+        SelectedChannelStore?.removeChangeListener?.(onChange);
+        PopoutWindowStore?.removeChangeListener?.(scheduleSync);
         refreshTimer = undefined;
         releaseWindows();
         waitingForMount = false;

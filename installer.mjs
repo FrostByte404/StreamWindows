@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// StreamWindows 1.0.0 - run Setup.cmd on Windows or Setup.command on macOS.
+// StreamWindows 1.1.0 - run Setup.cmd on Windows or Setup.command on macOS.
 import { rmdirSync, copyFileSync, cpSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, unlinkSync } from "node:fs";
 import { createHash } from "node:crypto";
 import { spawnSync } from "node:child_process";
@@ -41,14 +41,22 @@ const shipped09 = new Map([
     ["layout.ts", "de280459c18160e7c6fd8ae5b27ec7e8ec7bba020398d02d9cc6e632e47b8693"],
     ["style.css", "4dfd7df5f7350d0faf55b80f3a6453be42c28b60e496213eb0b525a55cfd26e0"]
 ]);
+// v1.0.0, released from 4be2ea7. The layout module was unchanged.
+const shipped10 = new Map([
+    ...shipped09,
+    ["index.ts", "232edac99871c34aecc8a1b1eb41ec590827b259e2496ee2934c199f8d1a2961"],
+    ["ui.tsx", "0e25a2193f86125cd73e241cfa551d084809be1b893ecd81c51e0cc9c489d498"],
+    ["style.css", "5a1bd0fd37d487202f630cf8e71a004eaaddb3798126cd72f84ca0357439fc18"]
+]);
 export function installedVersion(current) {
     if (!current.size) return "None";
     const matches = ref => current.size === files.length && files.every(f => current.get(f) === ref.get(f));
+    if (matches(shipped10)) return "1.0.0";
     if (matches(shipped09)) return "0.9.0";
     if (matches(shipped08)) return "0.8.0";
     if (matches(shipped07)) return "0.7.0";
     if (matches(shipped05)) return "0.5.0";
-    if (matches(inventory(dirname(source)))) return "1.0.0";
+    if (matches(inventory(dirname(source)))) return "1.1.0";
     if (current.size === 1 && current.get("index.ts") === stableHash) return "0.3.0";
     return "Older or incomplete";
 }
@@ -62,8 +70,8 @@ const previous = new Set([
     "97af0cef5ecbbce9616dc185b78de4c44f3809f9d4d8841fe1bc81991c010767"
 ]);
 export const clients = {
-    Vencord: { repo: "Vendicated/Vencord", fallback: "12.15.0" },
-    Equicord: { repo: "Equicord/Equicord", fallback: "12.28.0" }
+    Vencord: { repo: "Vendicated/Vencord", tested: "a27255465f7c22389c6347a666dce4d70153e520", fallback: "12.15.0" },
+    Equicord: { repo: "Equicord/Equicord", tested: "3237f6c6ee13ee1bd836b38a003d9d58a26276f3", fallback: "12.28.0" }
 };
 const windows = process.platform === "win32";
 const launcher = windows ? "Setup.cmd" : "Setup.command";
@@ -116,7 +124,7 @@ function checkSource(dir) {
     const current = inventory(dir);
     const packaged = inventory(dirname(source));
     if (packaged.size !== files.length) throw Error("Extract the complete StreamWindows archive.");
-    if (["0.5.0", "0.7.0", "0.8.0", "0.9.0"].includes(installedVersion(current))) return current;
+    if (["0.5.0", "0.7.0", "0.8.0", "0.9.0", "1.0.0"].includes(installedVersion(current))) return current;
     for (const [file, hash] of current) {
         if (file === "index.ts" && previous.has(hash)) continue;
         if (packaged.get(file) !== hash) throw Error("Unrecognized edits in " + file + ". Choose a separate build.");
@@ -168,12 +176,33 @@ export function discover(name, home = homedir(), folder = here) {
     return [...found];
 }
 
+export function clientRevision(root) {
+    const revision = output(git, ["-C", root, "rev-parse", "--verify", "HEAD"], here);
+    if (!/^[a-f0-9]{40}$/.test(revision)) throw Error("Cannot verify the current client revision.");
+    return revision;
+}
+export function latestClient(name) {
+    const ref = output(git, ["ls-remote", "--exit-code", official(name), "refs/heads/main"], here,
+        { ...process.env, GIT_TERMINAL_PROMPT: "0" });
+    const match = /^([a-f0-9]{40})\s+refs\/heads\/main$/.exec(ref);
+    if (!match) throw Error("Could not check the latest client. Check GitHub access and try again.");
+    return match[1];
+}
+export function checkoutClient(name, root, revision) {
+    if (!/^[a-f0-9]{40}$/.test(revision) || existsSync(root)) throw Error("A new checkout and an exact revision are required.");
+    console.log("Downloading " + name + " " + revision.slice(0, 10) + "…");
+    run(git, ["clone", "--depth", "1", "--branch", "main", "--no-checkout", official(name), root], here);
+    if (clientRevision(root) !== revision)
+        run(git, ["fetch", "--depth", "1", "origin", revision], root);
+    // Only the new, empty checkout is changed. Leave the active branch alone.
+    run(git, ["checkout", "-B", "main", revision], root);
+    if (clientRevision(root) !== revision) throw Error("Client revision changed. Review the update again.");
+}
 export function clone(name) {
     const preferred = managed(name);
     const root = existsSync(preferred) ? preferred + "-" + Date.now() : preferred;
     mkdirSync(dirname(root), { recursive: true });
-    console.log("Downloading " + official(name) + " into " + root);
-    run(git, ["clone", "--depth", "1", official(name), root], here);
+    checkoutClient(name, root, clients[name].tested);
     return root;
 }
 
@@ -209,7 +238,7 @@ export function verifyRenderer(name, dist, action = "install") {
     const grip = bundle.includes("vc-stream-windows-grip");
     const manager = bundle.includes("vc-stream-windows-manager");
     if (!bundle.length || (action === "remove" ? (grip || manager) :
-        !grip || (action === "rollback" ? manager : !manager || !bundle.includes("StreamWindows 1.0.0"))))
+        !grip || (action === "rollback" ? manager : !manager || !bundle.includes("StreamWindows 1.1.0"))))
         throw Error("Unexpected StreamWindows version in " + renderer);
 }
 
@@ -236,7 +265,7 @@ export function stableSource(name, dir = join(base, "backups")) {
 export function replaceAndBuild(project, build, backupDir = join(base, "backups"), rollback = false, remove = false) {
     const input = rollback ? stableSource(project.name, backupDir) : source;
     if (!input || (rollback && project.oldHash !== sha(source)))
-        throw Error("Rollback requires this 1.0.0 build and an intact 0.3.0 source backup for this client.");
+        throw Error("Rollback requires this 1.1.0 build and an intact 0.3.0 source backup for this client.");
     const { name, target, dist } = project;
     const dir = dirname(target);
     const hadBuild = existsSync(dist);
@@ -322,13 +351,13 @@ export async function main(name, mode = "setup") {
         if (!root) throw Error("Invalid selection.");
         project = inspect(root, name);
         if (project.oldHash === sha(source) && stableSource(name)) {
-            console.log("This folder already has StreamWindows 1.0.0.");
-            const task = (await ask("Enter R to restore 0.3.0, Q to quit, or press Enter to rebuild 1.0.0: ")).toUpperCase();
+            console.log("This folder already has StreamWindows 1.1.0.");
+            const task = (await ask("Enter R to restore 0.3.0, Q to quit, or press Enter to rebuild 1.1.0: ")).toUpperCase();
             if (task === "Q") return;
             if (task && task !== "R") throw Error("Invalid choice.");
             rollback = task === "R";
         }
-        const version = rollback ? "0.3.0" : "1.0.0";
+        const version = rollback ? "0.3.0" : "1.1.0";
         const fresh = !existsSync(join(root, "node_modules", "esbuild", "package.json")) || !existsSync(rendererPath(name, project.dist));
         console.log("\nSelected: " + root + "\nPackage manager: pnpm " + project.version);
         console.log("Setup backs up the existing plugin and dist folder before rebuilding. Other plugins stay in place.");

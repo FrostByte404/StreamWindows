@@ -41,8 +41,15 @@ jobs:
           path: .recent
           persist-credentials: false
           sparse-checkout: streamWindows
+      - uses: actions/checkout@v4
+        with:
+          ref: 4be2ea76feb1756194790ad02c5df8edde32b3f0
+          path: .stable
+          persist-credentials: false
+          sparse-checkout: streamWindows
       - run: node --test test.mjs native/test.mjs
         env:
+          STREAMWINDOWS_STABLE: .stable/streamWindows
           STREAMWINDOWS_RECENT: .recent/streamWindows
           STREAMWINDOWS_PREVIOUS: .previous/streamWindows
           STREAMWINDOWS_LEGACY: .legacy/streamWindows
@@ -50,7 +57,7 @@ jobs:
         run: |
           test "$(uname -m)" = "${{ matrix.arch }}"
           bash native/mac/package.sh
-          ditto -x -k dist/StreamWindows-1.0.0-macOS-${{ matrix.arch }}.zip "$RUNNER_TEMP/verify"
+          ditto -x -k dist/StreamWindows-1.1.0-macOS-${{ matrix.arch }}.zip "$RUNNER_TEMP/verify"
           app="$RUNNER_TEMP/verify/StreamWindows Installer.app"
           codesign --verify --strict "$app"
           binary="$app/Contents/MacOS/StreamWindows"
@@ -63,7 +70,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: StreamWindows-macOS-${{ matrix.arch }}
-          path: dist/StreamWindows-1.0.0-macOS-${{ matrix.arch }}.zip
+          path: dist/StreamWindows-1.1.0-macOS-${{ matrix.arch }}.zip
           if-no-files-found: error
   windows:
     runs-on: windows-latest
@@ -93,8 +100,15 @@ jobs:
           path: .recent
           persist-credentials: false
           sparse-checkout: streamWindows
+      - uses: actions/checkout@v4
+        with:
+          ref: 4be2ea76feb1756194790ad02c5df8edde32b3f0
+          path: .stable
+          persist-credentials: false
+          sparse-checkout: streamWindows
       - run: node --test test.mjs native/test.mjs
         env:
+          STREAMWINDOWS_STABLE: .stable/streamWindows
           STREAMWINDOWS_RECENT: .recent/streamWindows
           STREAMWINDOWS_PREVIOUS: .previous/streamWindows
           STREAMWINDOWS_LEGACY: .legacy/streamWindows
@@ -105,12 +119,12 @@ jobs:
         run: |
           $ErrorActionPreference = 'Stop'
           $folder = New-Item -ItemType Directory -Path "$env:RUNNER_TEMP/Single application"
-          $exe = Copy-Item -PassThru dist/StreamWindows-1.0.0-Windows.exe $folder
+          $exe = Copy-Item -PassThru dist/StreamWindows-1.1.0-Windows.exe $folder
           $p = Start-Process $exe.FullName -WorkingDirectory $folder.FullName -ArgumentList '--smoke-test' -PassThru -Wait
           if ($p.ExitCode -ne 0) { throw "Embedded resource check failed" }
           Get-FileHash $exe.FullName
       - uses: actions/upload-artifact@v4
         with:
           name: StreamWindows-Windows
-          path: dist/StreamWindows-1.0.0-Windows.exe
+          path: dist/StreamWindows-1.1.0-Windows.exe
           if-no-files-found: error

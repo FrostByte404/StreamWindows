@@ -23,6 +23,10 @@ Choose **one** installer for your computer. Each includes the plugin and setup t
 > [!IMPORTANT]
 > Setup needs **Git and internet access** to build your chosen client and connect it to Discord. The Windows installer is unsigned. The Mac apps are ad hoc signed and have not been notarized. [Check the SHA-256 digests](https://github.com/FrostByte404/StreamWindows/releases/download/v1.0.0/SHA256SUMS.txt) before running the installer.
 
+## Testing v1.1.0
+
+The [compatibility guide](docs/compatibility.md) explains when to repair Discord, how to try a newer Vencord or Equicord build, and how to restore the previous one. The downloads above are the stable v1.0.0 release.
+
 ## Install or update
 
 1. Open the installer. **Standard** checks your current setup and recommends an action. Choose **Vencord** or **Equicord** if prompted. Use **Advanced** if you keep your own client source folder.

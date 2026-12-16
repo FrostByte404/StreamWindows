@@ -36,7 +36,7 @@ function fakeWindow(left = -1920) {
     };
     return w;
 }
-function fixture(block = false, db = new Map(), platform = "Win32") {
+function fixture(block = false, db = new Map(), platform = "Win32", beforeStart = () => {}) {
     const intervals = new Map();
     const actions = [], messages = [], timers = new Map(), windows = new Map(), popped = new Set();
     const states = new Map([["11", "ACTIVE"], ["12", "PAUSED"], ["13", "ENDED"], ["14", "FAILED"],
@@ -113,6 +113,7 @@ function fixture(block = false, db = new Map(), platform = "Win32") {
     };
     vm.runInNewContext(code, ctx);
     const { plugin } = ctx;
+    beforeStart(ctx);
     plugin.start();
     function menu(id, native = false) {
         const list = native ? [{ props: { id: "call-tile-popout" } }] : [];
@@ -1007,7 +1008,7 @@ test("update checks are opt-in, use numeric versions and safely handle offline G
     f.flush();m.openManager();assert.equal(calls,0);
     await Promise.all([m.checkUpdates(),m.checkUpdates()]);
     assert.equal(calls,1);assert.match(m.updateStatus,/Update available.*1.12.0/);
-    assert.match(inside(f,'releaseStatus("v1.0.0")'),/latest stable/);
+    assert.match(inside(f,'releaseStatus("v1.1.0")'),/latest stable/);
     assert.match(inside(f,'releaseStatus("v0.99.0")'),/Latest stable release/);
     assert.throws(()=>inside(f,'releaseStatus("v1.0.1-alpha")'));
     f.ctx.fetch=async()=>{throw Error("offline");};
@@ -1046,5 +1047,52 @@ test("rapid window events coalesce and shutdown clears listeners and timers acro
         assert.equal(f.intervals.size,1);
         f.plugin.stop();assert.equal(f.timers.size,0);assert.equal(f.intervals.size,0);
         assert.equal(f.events.size,0);assert.equal(f.ctx.PopoutWindowStore.listener,null);
+    }
+});
+
+test("missing Discord functions pause stream actions and recover on a local recheck",async()=>{
+    let original;
+    const f=fixture(false,new Map(),"Win32",ctx=>{
+        original=ctx.ChannelRTCStore.getStreamParticipants;
+        delete ctx.ChannelRTCStore.getStreamParticipants;
+    });
+    await settled();
+    const m=f.ctx.rail().props.model;
+    assert.ok(m.health.includes("getStreamParticipants"));
+    assert.equal(m.watched().length,0);
+    f.flush();
+    assert.equal(f.actions.length,0);
+    m.openManager();
+    assert.ok(f.ctx.modal);
+    assert.equal(JSON.parse(m.diagnosticReport()).compatibility.unavailable[0],"getStreamParticipants");
+    f.ctx.ChannelRTCStore.getStreamParticipants=original;
+    m.recheck();f.flush();
+    assert.equal(m.health.length,0);
+    assert.ok(m.watched().length);
+    f.plugin.stop();
+});
+
+test("changed stream formats and throwing Discord functions fail closed without leaking errors",async()=>{
+    const f=fixture();await settled();
+    const m=f.ctx.rail().props.model;
+    for(const read of [()=>[{} ,{stream:{}}],()=>{throw Error("private account information");}]){
+        f.ctx.ChannelRTCStore.getStreamParticipants=read;
+        m.recheck();f.flush();
+        assert.equal(m.watched().length,0);
+        assert.ok(m.health.includes("stream data"));
+        assert.doesNotMatch(m.diagnosticReport(),/private account information/);
+    }
+    f.plugin.stop();
+});
+
+test("missing popout store or account store does not crash startup or shutdown",async()=>{
+    for(const store of ["PopoutWindowStore","UserStore","SelectedChannelStore","FluxDispatcher"]){
+        const f=fixture(false,new Map(),"Win32",ctx=>{ctx[store]=undefined;});
+        await settled();f.flush();
+        const m=f.ctx.rail().props.model;
+        assert.ok(m.health.length);
+        assert.equal(m.watched().length,0);
+        assert.equal(f.actions.length,0);
+        f.plugin.stop();
     }
 });

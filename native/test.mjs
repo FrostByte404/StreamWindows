@@ -1,11 +1,11 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { realpathSync, mkdirSync, mkdtempSync, writeFileSync, readFileSync, existsSync, rmSync, copyFileSync } from "node:fs";
+import { cpSync, renameSync, readdirSync, realpathSync, mkdirSync, mkdtempSync, writeFileSync, readFileSync, existsSync, rmSync, copyFileSync } from "node:fs";
 import { join, dirname } from "node:path";
 import { tmpdir } from "node:os";
 import { fileURLToPath } from "node:url";
-import { apply, targetAt, plan, recoveryHint } from "./worker.mjs";
-import { installedVersion, replaceAndBuild, verifyRenderer, inspect, rendererPath } from "../installer.mjs";
+import { reviewClient, updateClient, restoreClient, apply, targetAt, plan, recoveryHint } from "./worker.mjs";
+import { clients, clientRevision, installedVersion, replaceAndBuild, verifyRenderer, inspect, rendererPath } from "../installer.mjs";
 import { execFileSync } from "node:child_process";
 
 // CI checks out the real v0.7.0 tree alongside this one. In a source ZIP
@@ -13,8 +13,9 @@ import { execFileSync } from "node:child_process";
 const legacy = process.env.STREAMWINDOWS_LEGACY;
 const previous = process.env.STREAMWINDOWS_PREVIOUS;
 const recent = process.env.STREAMWINDOWS_RECENT;
-const fixtureFor = version => version === "0.9.0" ? recent : version === "0.8.0" ? previous : legacy;
-const bundle = "vc-stream-windows-grip vc-stream-windows-manager StreamWindows 1.0.0";
+const stable = process.env.STREAMWINDOWS_STABLE;
+const fixtureFor = version => version === "1.0.0" ? stable : version === "0.9.0" ? recent : version === "0.8.0" ? previous : legacy;
+const bundle = "vc-stream-windows-grip vc-stream-windows-manager StreamWindows 1.1.0";
 function fixture(t, name="Vencord", windows=false) {
     const root = realpathSync(mkdtempSync(join(tmpdir(), "SW test & paths ")));
     t.after(() => rmSync(root, {recursive:true,force:true}));
@@ -150,7 +151,7 @@ for(const name of ["Vencord","Equicord"]) for(const windows of [false,true]) {
         const f=managedFixture(t,name,windows);
         assert.equal(f.check().name,name);
         assert.equal(f.check().action,"install");
-        for (const version of ["0.5.0","0.7.0","0.8.0","0.9.0"]) {
+        for (const version of ["0.5.0","0.7.0","0.8.0","0.9.0","1.0.0"]) {
             if (!fixtureFor(version)) continue;
             f.copy(version);
             assert.equal(f.check().version,version);
@@ -161,7 +162,7 @@ for(const name of ["Vencord","Equicord"]) for(const windows of [false,true]) {
         assert.equal(readFileSync(f.file,"utf8"),"original");
         f.point(f.loader);
         assert.equal(f.check().action,"ready");
-        assert.equal(f.check().version,"1.0.0");
+        assert.equal(f.check().version,"1.1.0");
         rmSync(f.renderer); assert.equal(f.check().action,"rebuild");
         if (name==="Equicord") {
             f.config.SW_DETECT="0";
@@ -169,7 +170,7 @@ for(const name of ["Vencord","Equicord"]) for(const windows of [false,true]) {
         }
     });
 }
-for (const version of ["0.5.0","0.7.0","0.8.0","0.9.0"]) test("upgrade restores "+version+" on failure", {skip:!fixtureFor(version)}, t=>{
+for (const version of ["0.5.0","0.7.0","0.8.0","0.9.0","1.0.0"]) test("upgrade restores "+version+" on failure", {skip:!fixtureFor(version)}, t=>{
     const f=managedFixture(t,"Vencord",false);
     f.copy(version); f.build();
     const backups=join(f.root,"backups");
@@ -177,12 +178,12 @@ for (const version of ["0.5.0","0.7.0","0.8.0","0.9.0"]) test("upgrade restores 
     assert.throws(()=>run(()=>{throw Error("broken build");}),/restored/);
     assert.equal(f.check().version,version);
     run(f.build);
-    assert.equal(installedVersion(inspect(f.root,"Vencord").installed),"1.0.0");
+    assert.equal(installedVersion(inspect(f.root,"Vencord").installed),"1.1.0");
     assert.equal(f.check().action,"link");
 });
 test("modified plugin, ambiguous copies and external loaders require explicit review",t=>{
     const f=managedFixture(t,"Vencord",false);
-    f.copy(recent ? "0.9.0" : "");
+    f.copy(stable ? "1.0.0" : "");
     writeFileSync(join(f.plugin,"ui.tsx"),"custom work");
     assert.throws(f.check,/Unrecognized edits/);
     const other=f.root+"-2";
@@ -226,3 +227,82 @@ test("setup errors give targeted next steps without disclosing paths",()=>{
         assert.doesNotMatch(result,/private/);
     }
 });
+
+function updateFixture(t, name) {
+    const f = managedFixture(t, name, process.platform === "win32");
+    const parent = dirname(f.root);
+    const fresh = join(dirname(parent), "upstream");
+    function commit(dir, title) {
+        execFileSync("git", ["-c", "user.name=Test", "-c", "user.email=test@example.org",
+            "-c", "commit.gpgsign=false", "commit", "--allow-empty", "-qm", title], { cwd: dir });
+        return clientRevision(dir);
+    }
+    const from = commit(f.root, "before");
+    cpSync(f.root, fresh, {recursive:true});
+    const revision = commit(fresh, "after");
+    f.copy(stable ? "1.0.0" : "");
+    f.build();
+    if (stable) writeFileSync(f.renderer, bundle.replace("1.1.0","1.0.0"));
+    const other = join(dirname(f.plugin), "extra.ts");
+    writeFileSync(other, "custom");
+    const options = {
+        parent,
+        checkout(client, next, sha) {
+            assert.equal(client,name);
+            assert.equal(sha,revision);
+            cpSync(fresh,next,{recursive:true});
+        },
+        build(p) {
+            assert.equal(readFileSync(join(p.root,"src/userplugins/extra.ts"),"utf8"), "custom");
+            replaceAndBuild(p, () => {
+                const file = rendererPath(name,p.dist);
+                mkdirSync(dirname(file),{recursive:true});
+                writeFileSync(join(dirname(file),"patcher.js"),"new patch");
+                writeFileSync(file,bundle);
+            },join(parent,"backups"));
+        }
+    };
+    const update = overrides => updateClient(f.root,name,from,revision,{...options,...overrides});
+    return {...f,update,parent,from,revision,options,other};
+}
+
+for (const name of ["Vencord","Equicord"]) {
+    test(name+" previews a revision, builds alongside the existing client and restores offline", t => {
+        const f = updateFixture(t,name);
+        const {root,from,parent,revision,renderer} = f;
+        const old = readFileSync(renderer,"utf8");
+        assert.deepEqual(reviewClient(root,name,parent,()=>revision),{current:from,revision,tested:false});
+        assert.equal(reviewClient(root,name,parent,()=>clients[name].tested).tested,true);
+        assert.throws(()=>reviewClient(root,name,dirname(parent)),/managed/);
+        assert.throws(()=>updateClient(root,name,revision,from,f.options),/changed/);
+        f.update();
+        assert.equal(clientRevision(root),revision);
+        assert.equal(readFileSync(renderer,"utf8"),bundle);
+        assert.equal(readFileSync(f.other,"utf8"),"custom");
+        restoreClient(root,name,parent);
+        assert.equal(clientRevision(root),from);
+        assert.equal(readFileSync(renderer,"utf8"),old);
+        assert.throws(()=>restoreClient(root,name,parent),/No previous/);
+    });
+    test(name+" protects the original after build failure, concurrent edits and failed activation", t => {
+        const f = updateFixture(t,name);
+        assert.throws(()=>f.update({build(){throw Error("failed build");}}),/failed build/);
+        assert.throws(()=>f.update({build(p){f.options.build(p);writeFileSync(f.other,"edited");}}),/changed/);
+        assert.equal(readFileSync(f.other,"utf8"),"edited");
+        writeFileSync(f.other,"custom");
+        assert.throws(()=>f.update({move(a,b){
+            if(a.endsWith("candidate")) throw Error("locked");
+            renameSync(a,b);
+        }}),/Previous client restored/);
+        assert.equal(clientRevision(f.root),f.from);
+        assert.throws(()=>restoreClient(f.root,name,f.parent),/No previous/);
+    });
+    test(name+" refuses a modified backup before touching the active client", t => {
+        const f = updateFixture(t,name);
+        f.update();
+        const dir = readdirSync(f.parent).find(x=>x.startsWith(".sw-"));
+        writeFileSync(rendererPath(name,join(f.parent,dir,"previous/dist")),bundle+" changed");
+        assert.throws(()=>restoreClient(f.root,name,f.parent),/incomplete|changed/);
+        assert.equal(clientRevision(f.root),f.revision);
+    });
+}
