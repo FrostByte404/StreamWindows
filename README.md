@@ -21,11 +21,13 @@ Choose **one** graphical installer. [Release v0.6.2](https://github.com/FrostByt
 **Which Mac?** Open the Apple menu and choose **About This Mac**. Choose Apple silicon if you see an Apple M-series chip, or Intel if you see an Intel processor.
 
 > [!IMPORTANT]
-> Setup needs **Git and internet access** to build your chosen client and connect it to Discord. The Windows installer is unsigned. The Mac apps are ad hoc signed and haven’t been notarized by Apple. All three passed [launch checks](https://github.com/FrostByte404/StreamWindows/actions/runs/49855166134). End-to-end installation with Discord still needs testing.
+> Setup needs **Git and internet access** to build your chosen client and connect it to Discord. The Windows installer is unsigned. The Mac apps are ad hoc signed and haven’t been notarized by Apple. All three passed [launch checks](https://github.com/FrostByte404/StreamWindows/actions/runs/49862659828). End-to-end installation with Discord still needs testing.
 
 ## Install and enable
 
-For the published **v0.6.2** installers, follow these steps.\n\n1. Open the installer and choose **Vencord** or **Equicord**. If you already use one, select that client. If Git is missing, click **Install Tools** on Mac or **Get Git** on Windows, finish setup and reopen the installer.
+For the published **v0.6.2** installers, follow these steps.
+
+1. Open the installer and choose **Vencord** or **Equicord**. If you already use one, select that client. If Git is missing, click **Install Tools** on Mac or **Get Git** on Windows, finish setup and reopen the installer.
 2. Under **Source**, keep **New managed copy** for a first install. For an update, select your existing client source folder. Under **Discord**, check that the installer found the copy you use.
 3. Quit Discord completely with **Command + Q** on Mac or **Quit Discord** in the Windows system tray. Choose **Install or update** and click **Continue**. Review the paths before confirming.
 4. Once the installer reports **Connected**, reopen Discord. In **User Settings**, open your client’s **Plugins** page and enable **StreamWindows**. Restart Discord if prompted.

@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { realpathSync, mkdirSync, mkdtempSync, writeFileSync, readFileSync, existsSync, rmSync, copyFileSync } from "node:fs";
 import { join, dirname } from "node:path";
 import { tmpdir } from "node:os";
+import { fileURLToPath } from "node:url";
 import { apply, targetAt, plan } from "./worker.mjs";
 import { installedVersion, replaceAndBuild, verifyRenderer, inspect, rendererPath } from "../installer.mjs";
 import { execFileSync } from "node:child_process";
@@ -182,3 +183,25 @@ test("modified plugin, ambiguous copies and external loaders require explicit re
     assert.throws(f.check,/different folder/);
     assert.equal(readFileSync(join(f.plugin,"ui.tsx"),"utf8"),"custom work");
 });
+
+// Exercise the real shell/batch entry point on the native build hosts. Use
+// isolated data directories and a fake, unmodified Discord installation.
+if (["win32","darwin"].includes(process.platform)) {
+    test("desktop launcher returns a read-only setup recommendation", t => {
+        const windows=process.platform==="win32";
+        const f=fixture(t,"Vencord",windows);
+        const home=join(f.root,"Test User");
+        mkdirSync(home);
+        const env={...process.env,HOME:home,LOCALAPPDATA:home,SW_CLIENT:"Vencord",
+            SW_ACTION:"probe",SW_DETECT:"1",SW_DISCORD:f.location,SW_SOURCE:""};
+        const cmd=windows ? process.env.ComSpec : "/bin/bash";
+        const args=windows ? ["/d","/c","Setup.cmd","--desktop"] : ["Setup.command","--desktop"];
+        const probe=()=>execFileSync(cmd,args,{cwd:fileURLToPath(new URL("../",import.meta.url)),env,encoding:"utf8",timeout:30000});
+        assert.match(probe(),/SWPLAN\|install\|Vencord\|\|None\|/);
+        assert.equal(readFileSync(f.file,"utf8"),"original");
+        assert.ok(!existsSync(join(home,"StreamWindows","clients")));
+        assert.ok(!existsSync(join(home,"Library/Application Support/StreamWindows/clients")));
+        writeFileSync(f.file+".tmp","incomplete");
+        assert.match(probe(),/SWPLAN\|blocked\|Vencord\|\|Unknown\|Incomplete Discord files/);
+    });
+}
