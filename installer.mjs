@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// StreamWindows 0.4.0 - run Setup.cmd to bootstrap Git and Node.js.
+// StreamWindows 0.4.1 - run Setup.cmd on Windows or Setup.command on macOS.
 import { copyFileSync, cpSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, unlinkSync } from "node:fs";
 import { createHash } from "node:crypto";
 import { spawnSync } from "node:child_process";
 import { homedir } from "node:os";
-import { dirname, join, resolve } from "node:path";
+import { delimiter, dirname, join, resolve } from "node:path";
 import { createInterface } from "node:readline/promises";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
@@ -15,6 +15,7 @@ const sha = path => createHash("sha256").update(readFileSync(path)).digest("hex"
 const stableHash = "0e36c04bf64a747bd14db2f1e592ea5130d6a5ea1c1392aa9868f1471494c3fb";
 const previous = new Set([
     stableHash,
+    "f604d4868c5b12768254a9f557903e07d435b2e4ea00b6ff2936058644fb76f4",
     "e05689826f91929406747a390364401bbdae3ab0eb8e21b27023526eda6255bd",
     "6f0613038185fce4a835a8b1dcd43e3e80c3a6d8f3fd3a0fb826570e5f3e40ee",
     "dbf2e7c478bf20980590d0ab53c91251794127189927cfb1dcdc9407429d7d9c",
@@ -24,11 +25,27 @@ export const clients = {
     Vencord: { repo: "Vendicated/Vencord", fallback: "12.15.0" },
     Equicord: { repo: "Equicord/Equicord", fallback: "12.28.0" }
 };
-const base = join(process.env.LOCALAPPDATA || homedir(), "StreamWindows");
+const windows = process.platform === "win32";
+const launcher = windows ? "Setup.cmd" : "Setup.command";
+const git = windows ? "git.exe" : "git";
+export function dataFolder(platform, home, local) {
+    if (platform === "darwin") return join(home, "Library", "Application Support", "StreamWindows");
+    return join(local || home, "StreamWindows");
+}
+const base = dataFolder(process.platform, homedir(), process.env.LOCALAPPDATA);
 const managed = name => join(base, "clients", name);
 const official = name => "https://github.com/" + clients[name].repo + ".git";
 const json = path => JSON.parse(readFileSync(path, "utf8"));
-const cmd = process.env.ComSpec || "cmd.exe";
+// Use argv on Unix, including for source paths with spaces. Windows needs cmd
+// for npm.cmd and pnpm.cmd. The arguments are fixed verbs and validated versions.
+export function toolArgs(tool, args, win = windows) {
+    if (!win) return [tool, args];
+    return [process.env.ComSpec || "cmd.exe", ["/d", "/c", tool === "npm" ? "npm.cmd" : tool, ...args]];
+}
+function packageTool(tool, args, cwd, env) {
+    const [file, argv] = toolArgs(tool, args);
+    run(file, argv, cwd, env);
+}
 
 function run(file, args, cwd, env = process.env) {
     const result = spawnSync(file, args, { cwd, env, stdio: "inherit" });
@@ -47,7 +64,7 @@ export function pin(value) {
 export function inspect(root, name) {
     if (!Object.hasOwn(clients, name)) throw Error("Unknown client");
     const manifest = json(join(root, "package.json"));
-    const remote = output(process.platform === "win32" ? "git.exe" : "git", ["-C", root, "config", "--get", "remote.origin.url"], here);
+    const remote = output(git, ["-C", root, "config", "--get", "remote.origin.url"], here);
     const clean = url => url.replace(/^git@github\.com:/i, "https://github.com/")
         .replace(/\/$/, "").replace(/\.git$/i, "").toLowerCase();
     if (manifest.name !== name.toLowerCase() || clean(remote) !== clean(official(name)) ||
@@ -95,22 +112,24 @@ function clone(name) {
     const root = existsSync(preferred) ? preferred + "-" + Date.now() : preferred;
     mkdirSync(dirname(root), { recursive: true });
     console.log("Downloading " + official(name) + " into " + root);
-    run("git.exe", ["clone", "--depth", "1", official(name), root], here);
+    run(git, ["clone", "--depth", "1", official(name), root], here);
     return root;
 }
 
 export function ensurePnpm(version, check = false) {
     if (!/^\d+\.\d+\.\d+$/.test(version)) throw Error("Invalid pnpm version.");
     const prefix = join(base, "tools", "pnpm-" + version + "-" + process.arch);
-    const env = { ...process.env, PATH: prefix + ";" + process.env.PATH };
+    const bin = windows ? prefix : join(prefix, "bin");
+    const env = { ...process.env, PATH: bin + delimiter + process.env.PATH };
     // Use a single spelling of PATH on Windows, where environment keys are case-insensitive.
     for (const key of Object.keys(env)) if (key !== "PATH" && key.toUpperCase() === "PATH") delete env[key];
-    const installed = () => output(cmd, ["/d", "/c", "pnpm", "--version"], here, { ...env, COREPACK_ENABLE_NETWORK: "0" });
+    const [file, argv] = toolArgs("pnpm", ["--version"]);
+    const installed = () => output(file, argv, here, { ...env, COREPACK_ENABLE_NETWORK: "0" });
     if (installed() !== version) {
-        if (check) throw Error("Missing pnpm " + version + ". Run Setup.cmd to install it.");
+        if (check) throw Error("Missing pnpm " + version + ". Run " + launcher + " to install it.");
         console.log("Installing pnpm " + version + " privately under " + prefix);
         mkdirSync(prefix, { recursive: true });
-        run(cmd, ["/d", "/c", "npm.cmd", "install", "--global", "--no-audit", "--no-fund",
+        packageTool("npm", ["install", "--global", "--no-audit", "--no-fund",
             "--registry=https://registry.npmjs.org/", "pnpm@" + version], here, { ...env, npm_config_prefix: prefix });
         if (installed() !== version) throw Error("Could not verify pnpm " + version + ". Check npm output and retry.");
     }
@@ -130,7 +149,7 @@ export function stableSource(name, dir = join(base, "backups")) {
 export function replaceAndBuild(project, build, backupDir = join(base, "backups"), rollback = false) {
     const input = rollback ? stableSource(project.name, backupDir) : source;
     if (!input || (rollback && project.oldHash !== sha(source)))
-        throw Error("Rollback requires this 0.4.0 build and an intact 0.3.0 source backup for this client.");
+        throw Error("Rollback requires this 0.4.1 build and an intact 0.3.0 source backup for this client.");
     const { name, target, oldHash, dist } = project;
     const hadBuild = existsSync(dist);
     if ((existsSync(target) ? sha(target) : null) !== oldHash) throw Error("Plugin changed during setup. Please retry.");
@@ -149,7 +168,8 @@ export function replaceAndBuild(project, build, backupDir = join(base, "backups"
         build();
         const renderer = join(dist, "renderer.js");
         const bundle = existsSync(renderer) ? readFileSync(renderer, "utf8") : "";
-        if (!bundle.includes("vc-stream-windows-grip") || bundle.includes("vc-stream-windows-manager") === rollback)
+        if (!bundle.includes("vc-stream-windows-grip") || bundle.includes("vc-stream-windows-manager") === rollback
+            || (!rollback && !bundle.includes("StreamWindows 0.4.1")))
             throw Error("The renderer does not contain StreamWindows.");
     } catch (error) {
         if (oldHash) copyFileSync(join(backup, "index.ts"), target);
@@ -163,7 +183,7 @@ export function replaceAndBuild(project, build, backupDir = join(base, "backups"
 }
 
 export async function main(name, mode = "setup") {
-    if (!Object.hasOwn(clients, name) || !["setup", "tools", "check"].includes(mode)) throw Error("Start Setup.cmd.");
+    if (!Object.hasOwn(clients, name) || !["setup", "tools", "check"].includes(mode)) throw Error("Start " + launcher + ".");
     const roots = discover(name);
     if (mode !== "setup") {
         const version = roots.length ? pin(json(join(roots[0], "package.json")).packageManager) : clients[name].fallback;
@@ -185,27 +205,28 @@ export async function main(name, mode = "setup") {
         let root;
         if (choice === "N") root = clone(name);
         else if (choice === "P") {
-            const path = (await ask("Existing " + name + " source folder: ")).replace(/^"|"$/g, "");
+            let path = (await ask("Existing " + name + " source folder: ")).replace(/^"|"$/g, "");
+            if (!windows && path.startsWith("~/")) path = join(homedir(), path.slice(2));
             if (!path) return;
             root = realpathSync(resolve(path));
         } else if (/^[1-9]\d*$/.test(choice)) root = roots[Number(choice) - 1];
         if (!root) throw Error("Invalid selection.");
         project = inspect(root, name);
         if (project.oldHash === sha(source) && stableSource(name)) {
-            console.log("This folder already has StreamWindows 0.4.0.");
-            const task = (await ask("Enter R to restore 0.3.0, Q to quit, or press Enter to rebuild 0.4.0: ")).toUpperCase();
+            console.log("This folder already has StreamWindows 0.4.1.");
+            const task = (await ask("Enter R to restore 0.3.0, Q to quit, or press Enter to rebuild 0.4.1: ")).toUpperCase();
             if (task === "Q") return;
             if (task && task !== "R") throw Error("Invalid choice.");
             rollback = task === "R";
         }
-        const version = rollback ? "0.3.0" : "0.4.0";
+        const version = rollback ? "0.3.0" : "0.4.1";
         const fresh = !existsSync(join(root, "node_modules", "esbuild", "package.json")) || !existsSync(join(project.dist, "renderer.js"));
         console.log("\nSelected: " + root + "\nPackage manager: pnpm " + project.version);
         console.log("Setup backs up the existing plugin and dist folder before rebuilding. Other plugins stay in place.");
         console.log("Only continue if you trust this checkout and its build scripts.");
         if (!await yes("Install the required tools and build StreamWindows " + version + " for " + name + "?")) return;
         env = ensurePnpm(project.version);
-        const pnpm = (...args) => run(cmd, ["/d", "/c", "pnpm", ...args], root, env);
+        const pnpm = (...args) => packageTool("pnpm", args, root, env);
         const install = fresh || await yes("Dependencies already exist. Refresh them from the lockfile?");
         if (install) pnpm("install", "--frozen-lockfile");
         replaceAndBuild(project, () => {
@@ -217,16 +238,16 @@ export async function main(name, mode = "setup") {
         }, undefined, rollback);
         console.log("\nBuilt StreamWindows " + version + " for " + name + ".");
         console.log("If Discord already uses this checkout, choose N and fully restart Discord.");
-        console.log("Otherwise, quit Discord from the system tray first. Switching mods can replace the current patch.");
+        console.log(windows ? "Otherwise, quit Discord from the system tray first." : "Otherwise, fully quit Discord with Command+Q first.");
         console.log("Use only one mod per Discord installation. Remove any other active mod with its own installer first.");
         if (!await yes("Open the " + name + " installer to apply this build now?")) {
-            console.log("No installer launched. To apply later, run Setup.cmd again and choose this checkout.");
+            console.log("No installer launched. To apply later, run " + launcher + " again and choose this checkout.");
             return;
         }
     } finally {
         rl.close();
     }
-    run(cmd, ["/d", "/c", "pnpm", "inject"], project.root, env);
+    packageTool("pnpm", ["inject"], project.root, env);
     console.log("After installation, reopen Discord and enable StreamWindows in " + name + " > Plugins.");
 }
 if (process.argv[1] && pathToFileURL(resolve(process.argv[1])).href === import.meta.url) {

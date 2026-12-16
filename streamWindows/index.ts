@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// StreamWindows 0.4.0 for Vencord and Equicord. Userplugin for the Electron Discord desktop client.
+// StreamWindows 0.4.1 for Vencord and Equicord. Userplugin for the Electron Discord desktop client.
 
 import { findGroupChildrenByChildId, type NavContextMenuPatchCallback } from "@api/ContextMenu";
 import * as DataStore from "@api/DataStore";
@@ -9,10 +9,14 @@ import definePlugin, { OptionType } from "@utils/types";
 import { findByProps } from "@webpack";
 import { ApplicationStreamingStore, ChannelRTCStore, FluxDispatcher, Menu, PopoutWindowStore, React, SelectedChannelStore, UserStore } from "@webpack/common";
 
+const isMac = typeof navigator !== "undefined" && /^Mac/i.test(navigator.platform);
+function keyLabel(value: string) {
+    return isMac ? value.replace("Ctrl+", "Control+").replace("Meta+", "Command+").replace("Alt+", "Option+").replace("Enter", "Return") : value;
+}
 const settings = definePluginSettings({
     borderless: {
         type: OptionType.BOOLEAN,
-        description: "Keep the title bar visible until fullscreen. Double-click the video or press F11 for borderless fullscreen.",
+        description: "Keep the title bar visible until fullscreen. Double-click the video or use the fullscreen shortcut.",
         default: false,
         onChange: refreshWindows
     },
@@ -30,7 +34,7 @@ const settings = definePluginSettings({
     },
     shortcuts: {
         type: OptionType.BOOLEAN,
-        description: "In Discord, use your configured shortcuts. Ctrl+Alt+M opens Stream Manager by default.",
+        description: "Use your configured shortcuts. The manager opens by default with " + (isMac ? "Control+Command+M." : "Ctrl+Alt+M."),
         default: true
     },
     autoOpen: {
@@ -55,7 +59,7 @@ let enabled = false;
 let layoutTimer: number | undefined;
 
 // Limit the stylesheet to a watched stream's own document. The outer
-// Windows frame, if supplied by the OS, is intentionally left alone.
+// native frame, if supplied by the OS, is intentionally left alone.
 const bar = '[data-popout-root] :is([class^="popout_"],[class*=" popout_"]) > :is([class^="titleBar_"],[class*=" titleBar_"])';
 const grip = "vc-stream-windows-grip";
 function borderlessCSS(compact: boolean) {
@@ -124,7 +128,7 @@ function attachBorderless(w: Window) {
             }
         } catch (error) {
             console.warn("[StreamWindows] Fullscreen unavailable", error);
-            if (active) notify("Fullscreen was blocked. Focus the stream window and press " + profile.keys.fullscreen + ".");
+            if (active) notify("Fullscreen was blocked. Focus the stream window and press " + keyLabel(profile.keys.fullscreen) + ".");
         } finally {
             changing = false;
         }
@@ -146,7 +150,7 @@ function attachBorderless(w: Window) {
         handleToggle(e);
     };
     const maximize = (e: MouseEvent) => {
-        if (e.button !== 0 || e.altKey) return;
+        if (isMac || e.button !== 0 || e.altKey) return;
         const target = e.target as Element | null;
         const button = target?.closest?.('[class*="winButtonMinMax_"]');
         if (!button?.closest(bar)) return;
@@ -161,7 +165,7 @@ function attachBorderless(w: Window) {
     doc.addEventListener("fullscreenchange", fullscreenChanged);
     w.addEventListener("keydown", keys, true);
     w.addEventListener("dblclick", doubleClick, true);
-    w.addEventListener("click", maximize, true);
+    if (!isMac) w.addEventListener("click", maximize, true);
     return () => {
         active = false;
         handle.remove();
@@ -169,7 +173,7 @@ function attachBorderless(w: Window) {
         doc.removeEventListener("fullscreenchange", fullscreenChanged);
         w.removeEventListener("keydown", keys, true);
         w.removeEventListener("dblclick", doubleClick, true);
-        w.removeEventListener("click", maximize, true);
+        if (!isMac) w.removeEventListener("click", maximize, true);
         if (!w.closed && ownsFullscreen && doc.fullscreenElement === mount)
             void doc.exitFullscreen().catch(() => {});
     };
@@ -510,7 +514,10 @@ function autoOpen(streamKey: string, tries = 0) {
 type Slot = { owner: string; area: Area; pin: boolean; screen: Area; };
 type Preset = { name: string; slots: Slot[]; };
 type Action = Exclude<Command, "pin"> | "manager" | "fullscreen";
-const defaults: Record<Action, string> = {
+const defaults: Record<Action, string> = isMac ? {
+    manager: "Ctrl+Meta+M", open: "Ctrl+Meta+P", grid: "Ctrl+Meta+G",
+    return: "Ctrl+Meta+R", home: "Ctrl+Meta+H", fullscreen: "Ctrl+Meta+Enter"
+} : {
     manager: "Ctrl+Alt+M", open: "Ctrl+Alt+P", grid: "Ctrl+Alt+G",
     return: "Ctrl+Alt+R", home: "Ctrl+Alt+H", fullscreen: "F11"
 };
@@ -571,14 +578,14 @@ function persist() {
 }
 function chord(e: KeyboardEvent) {
     const code = e.code || e.key;
-    if (!code || !/^(Key[A-Z]|Digit[0-9]|F([1-9]|1[0-9]|2[0-4]))$/.test(code)) return "";
+    if (!code || !/^(Key[A-Z]|Digit[0-9]|Enter|F([1-9]|1[0-9]|2[0-4]))$/.test(code)) return "";
     return [e.ctrlKey && "Ctrl", e.altKey && "Alt", e.shiftKey && "Shift", e.metaKey && "Meta",
         code.replace(/^(Key|Digit)/, "")].filter(Boolean).join("+");
 }
 function binding(action: Action, e: KeyboardEvent) {
     const value = chord(e);
     if (!value || (!e.ctrlKey && !e.altKey && !e.metaKey && !/^F\d+$/.test(value)))
-        return "Use Ctrl or Alt with a letter or number, or a function key.";
+        return isMac ? "Use Control, Command or Option with a letter, number or Return, or use a function key." : "Use Ctrl or Alt with a letter, number or Enter, or use a function key.";
     if (Object.entries(profile.keys).some(([key, v]) => key !== action && v === value))
         return "That shortcut is already assigned.";
     profile.keys[action] = value;
@@ -924,7 +931,7 @@ function updateLauncher() {
         launcher.setAttribute("aria-label", "Stream Manager");
         launcher.onclick = e => { e.stopPropagation(); openManager(); };
     }
-    launcher.title = "Stream Manager" + (settings.store.shortcuts ? "  " + profile.keys.manager : "");
+    launcher.title = "Stream Manager" + (settings.store.shortcuts ? "  " + keyLabel(profile.keys.manager) : "");
     if (launcher.parentElement === parent) return;
     launcher.style.cssText = "font:600 12px system-ui;padding:6px 10px;min-height:30px;border:1px solid #525971;background:#292f45;color:#eff1ff;border-radius:8px;cursor:pointer;-webkit-app-region:no-drag;" +
         (group ? "align-self:center;" : "position:fixed;left:14px;bottom:108px;z-index:100;box-shadow:0 3px 15px #0005;");
@@ -1010,7 +1017,7 @@ function openManager() {
     el(brand, "span", "Stream Manager");
     btn(header, "Close", () => dialog.close());
     const main = el(dialog, "main"), nav = el(main, "nav"), page = el(main, "section");
-    statusText = el(dialog, "footer", "StreamWindows 0.4.0   /   Settings are saved locally");
+    statusText = el(dialog, "footer", "StreamWindows 0.4.1   /   Settings are saved locally");
     statusText.setAttribute("role", "status");
     const tabs = ["Streams", "Layouts", "General", "Appearance", "Windows", "Automation", "Audio", "Shortcuts", "Advanced"];
     let tab = tabs[0], signature = "", capturing: Action | undefined;
@@ -1206,7 +1213,7 @@ function openManager() {
                 heading(tab, "Click a shortcut and press the new keys. Escape cancels. The fullscreen binding requires Borderless.");
                 toggle("shortcuts", "Main window shortcuts", "Only while Discord has focus, outside text fields.");
                 for (const action of Object.keys(defaults) as Action[]) {
-                    btn(row(labels[action], ""), capturing === action ? "Press keys…" : profile.keys[action], () => {
+                    btn(row(labels[action], ""), capturing === action ? "Press keys…" : keyLabel(profile.keys[action]), () => {
                         capturing = action; draw(); page.querySelector<HTMLButtonElement>("button.active")?.focus();
                     }, capturing === action ? "active" : "");
                 }
@@ -1215,7 +1222,7 @@ function openManager() {
                 });
                 break;
             case "Advanced":
-                heading(tab, "StreamWindows 0.4.0  /  " + monitors().length + " known display(s)");
+                heading(tab, "StreamWindows 0.4.1  /  " + monitors().length + " known display(s)");
                 toggle("eco", "Reduce background checks", "Check positions and stream state less often. Snap and reconnect take longer.");
                 toggle("debug", "Local diagnostics", "Keep up to 30 recent events in memory. Turning this off clears them.");
                 btn(page, "Refresh status", draw);

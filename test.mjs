@@ -37,7 +37,7 @@ function fakeWindow(left = -1920) {
     };
     return w;
 }
-function fixture(block = false, db = new Map()) {
+function fixture(block = false, db = new Map(), platform = "Win32") {
     const intervals = new Map();
     const actions = [], messages = [], timers = new Map(), windows = new Map(), popped = new Set();
     const states = new Map([["11", "ACTIVE"], ["12", "PAUSED"], ["13", "ENDED"], ["14", "FAILED"],
@@ -48,7 +48,7 @@ function fixture(block = false, db = new Map()) {
     let listener, next = 0;
     class HTMLElement { closest() { return false; } }
     const ctx = {
-        IS_DISCORD_DESKTOP: true, HTMLElement, console,
+        IS_DISCORD_DESKTOP: true, HTMLElement, console, navigator: { platform },
         window: {
             screen: fakeWindow(0).screen,
             setInterval(fn) { intervals.set(++next, fn); return next; },
@@ -538,4 +538,55 @@ test("floating controls attach to the fullscreen mount and are removed when stop
     assert.equal(mount.children.length,2);
     assert.ok(mount.all().some(e=>e.textContent==="Fullscreen"));
     f.plugin.stop();assert.equal(mount.children.length,0);
+});
+
+test("Mac shortcuts, native title buttons and popout fullscreen", async () => {
+    const f = fixture(false, new Map(), "MacIntel");
+    const modifiers = { altKey: false, metaKey: true };
+    f.plugin.settings.store.borderless = true;
+    assert.equal(inside(f, 'keyLabel(profile.keys.manager)'), "Control+Command+M");
+    assert.equal(f.press("KeyM", modifiers), true);
+    assert.equal(f.press("KeyM", { ...modifiers, ctrlKey: false }), false);
+    assert.equal(f.press("KeyP"), false);
+    assert.equal(f.press("KeyP", modifiers), true);
+    f.flush();
+    const w = f.windows.get(handle("11"));
+    assert.equal(w.hooks.has("click"), false);
+    assert.equal(trigger(w, "keydown", { code: "KeyF", ctrlKey: true, metaKey: true }), false);
+    assert.equal(trigger(w, "keydown", { code: "Enter", ctrlKey: true, metaKey: true }), true);
+    await settled();
+    assert.ok(w.document.fullscreenElement);
+    assert.equal(trigger(w, "keydown", { key: "Escape" }), true);
+    await settled();
+    assert.equal(w.document.fullscreenElement, null);
+    assert.equal(f.press("KeyG", modifiers), true);
+    assert.deepEqual(w.xy, [-1920, 0]);
+    assert.equal(f.press("KeyH", modifiers), true);
+    assert.deepEqual(w.xy, [16, 16]);
+    assert.equal(f.press("KeyR", modifiers), true);
+    assert.equal(f.windows.size, 0);
+    f.plugin.stop();
+});
+test("Mac shortcut recording preserves existing custom bindings", async () => {
+    const f = fixture(false, new Map(), "MacArm64");
+    await settled();
+    assert.equal(inside(f, 'binding("manager",{code:"KeyJ",altKey:true,metaKey:true})'), "");
+    assert.equal(inside(f, 'keyLabel(profile.keys.manager)'), "Option+Command+J");
+    const g = fixture(false, f.db, "MacIntel");
+    await settled();
+    assert.equal(g.press("KeyJ", { ctrlKey: false, metaKey: true }), true);
+    assert.equal(g.press("KeyM", { altKey: false, metaKey: true }), false);
+    f.plugin.stop(); g.plugin.stop();
+});
+test("installer separates macOS data and POSIX commands from Windows commands", async () => {
+    const { dataFolder, toolArgs } = await import("./installer.mjs");
+    const { join } = await import("node:path");
+    assert.equal(dataFolder("darwin", "/Users/Test User", "ignored"), join("/Users/Test User", "Library", "Application Support", "StreamWindows"));
+    assert.equal(dataFolder("win32", "user", "local"), join("local", "StreamWindows"));
+    for (const task of ["install", "build", "inject"]) {
+        assert.deepEqual(toolArgs("pnpm", [task], false), ["pnpm", [task]]);
+        assert.deepEqual(toolArgs("pnpm", [task], true)[1], ["/d", "/c", "pnpm", task]);
+    }
+    assert.deepEqual(toolArgs("npm", ["install"], true)[1], ["/d", "/c", "npm.cmd", "install"]);
+    assert.deepEqual(toolArgs("npm", ["install"], false), ["npm", ["install"]]);
 });

@@ -1,10 +1,27 @@
 # StreamWindows
 
-**0.4.0 preview · Windows desktop · Vencord and Equicord**
+**0.4.1 preview · Windows and macOS desktop · Vencord and Equicord**
 
-Pop out individual Discord screen shares and arrange them across displays. One plugin includes the Stream Manager, named layouts, per-streamer defaults, shortcuts, floating controls and optional window recovery. The Windows installer builds the selected client from source.
+Pop out individual Discord screen shares and arrange them across displays. One plugin includes the Stream Manager, named layouts, per-streamer defaults, shortcuts, floating controls and optional window recovery. Each platform has a launcher for the same source-build installer. This is an independent user plugin. It has not been accepted into either client's official catalog.
 
-## Update from 0.3.0
+## Install on macOS
+
+The Mac preview targets Apple Silicon and 64-bit Intel. It has been tested with simulations only. Keep your known working build until you have tried it in a live call.
+
+1. Extract the ZIP into a local folder. Open Terminal, type `cd ` with a trailing space, drag the extracted folder into Terminal and press Return.
+2. Run `bash Setup.command`. Choose **1** for Vencord or **2** for Equicord. Run the launcher as your usual user. To inspect tools first, use `bash Setup.command --check`.
+3. If Git is missing, setup offers to launch Apple's Command Line Tools installer. Finish the Apple installer and run setup again. Compatible Node.js and npm are reused. Otherwise, setup downloads the matching [Node.js 24.24.0 archive](https://nodejs.org/en/blog/release/v24.24.0) and verifies it against the pinned SHA-256 checksum before extraction. The installer uses the project's pinned pnpm version.
+4. Choose **N** for a fresh build or select a listed source checkout. With **P**, paste a plain folder path including spaces, without shell escapes. Setup uses `~/Library/Application Support/StreamWindows` for managed clients, tools and backups.
+5. Confirm the build. For an installation already using this checkout, skip applying again, quit Discord with **Command+Q** and reopen it. Otherwise quit Discord with **Command+Q**, remove any different active mod first, then answer **Y** to run the selected project's installer. You can answer **N** to build without applying.
+6. Open Discord, enable StreamWindows on the mod's Plugins page and press **Control+Command+M** outside chat. The right-click menu and plugin settings also open the manager.
+
+Use **Control+Command** with **P**, **G**, **H** or **R** for pop out, tile, bring here or return. With Borderless enabled, use **Control+Command+Return** inside a popout, double-click its video, or press Escape to exit video fullscreen. The plugin leaves macOS traffic-light controls alone. For tiling, exit native fullscreen and use windows on the same Space. The OS may limit positioning between Spaces or displays. Previously customized keys are preserved.
+
+For a portable prerequisite setup without building, run `bash Setup.command --tools-only`. Git and compatible Node.js must be usable on the Mac. No Homebrew dependency or global shell configuration change is required.
+
+## Windows
+
+### Update from 0.3.0 or 0.4.0
 
 1. Extract the whole ZIP and double-click **Setup.cmd**. Choose **1** for Vencord or **2** for Equicord.
 2. Choose the number beside your existing source folder. For a default Vencord setup, look for `%LOCALAPPDATA%\StreamWindows\clients\Vencord`. If missing, use **P** to paste the folder that contains package.json and src. **N** downloads another checkout.
@@ -14,7 +31,7 @@ Pop out individual Discord screen shares and arrange them across displays. One p
 
 Keep the active source checkout in place. The installer leaves other user plugins in the chosen checkout and does not automatically pull new upstream code. It refuses to overwrite an unrecognized version of StreamWindows.
 
-## First installation
+### First installation
 
 Use desktop Discord on Windows 10 or 11 x64 or ARM64. Fresh installations require internet access. Select **N** at the folder menu for a separate source build from [Vencord](https://github.com/Vendicated/Vencord) or [Equicord](https://github.com/Equicord/Equicord). Setup uses these locations under `%LOCALAPPDATA%\StreamWindows`.
 
@@ -32,7 +49,7 @@ To apply a new build, quit Discord completely and answer **Y** to the final prom
 
 Start watching screen shares in the same call. **Streams** lists watched shares, excluding your own. Use **Pop out**, **Focus**, **Pin**, **Fullscreen**, **Move to** or **Return** for individual windows. **Return all** brings watched streams back into the call. Commands also affect matching native Discord stream popouts.
 
-| Default shortcut | Action |
+| Windows default | Action |
 | --- | --- |
 | Ctrl+Alt+M | Open Stream Manager |
 | Ctrl+Alt+P | Pop out all watched shares |
@@ -47,7 +64,7 @@ Change bindings under **Shortcuts**. Click a binding and press a new combination
 - **Layouts** saves up to 24 named arrangements of visible, windowed streams. Applying a layout turns off auto-tile, matches streamers first and assigns remaining slots to other watched shares. Extra streams stay where they are. Applying never subscribes you to an unwatched share.
 - **Set default** on a popped-out stream saves its size, position and pin for that streamer across calls. Up to 50 defaults are stored. Forget individual defaults on the Layouts page. Use the manager pin for consistent saved pin states.
 - **General** controls the call button, pinning new windows and whether to apply streamer defaults. If Discord changes its call controls, the plugin can show a separate Streams button while watching.
-- **Appearance** controls borderless fullscreen, an optional compact drag handle, bottom-center floating controls and their opacity. Borderless keeps a draggable title bar visible in windowed mode. Double-click the picture or use the configured shortcut for video fullscreen. Alt-click Maximize to maximize normally. If fullscreen from the manager is blocked, focus the popout first.
+- **Appearance** controls borderless fullscreen, an optional compact drag handle, bottom-center floating controls and their opacity. Borderless keeps a draggable title bar visible in windowed mode. Double-click the picture or use the configured shortcut for video fullscreen. On Windows, Alt-click Maximize to maximize normally. If fullscreen from the manager is blocked, focus the popout first.
 - **Windows** enables edge snapping within 12 pixels and fits the video ratio after resizing settles. It uses 16:9 until video dimensions load. Remember stores up to 50 call-specific positions per account. Streamer defaults take priority. Auto-tile overrides saved positioning and sizing.
 - **Find displays** requests screen information when supported. If denied or unavailable, drag a popout onto the other monitor to make it appear in the picker. Windows can enforce minimum sizes and positioning limits. Exit fullscreen and use Bring here to recover windows after unplugging a monitor.
 - **Automation** can open streams as you start watching, tile on open and close, and restore interrupted popouts. Recovery waits up to two minutes for Discord to resume viewing in the same call. If the stream ended, you may need to click Watch again. The plugin does not join a call or start another viewer.
@@ -58,15 +75,17 @@ Preferences and layouts are stored locally using the client's settings and data 
 
 ## Testing and recovery
 
-Run `node --test test.mjs` with Node.js 24 for offline tests against simulated Discord stores, windows and UI elements. These tests cannot confirm live client compatibility. This version still needs a Windows call test on each mod.
+Run `node --test test.mjs` with Node.js 24 for offline tests against simulated Discord stores, windows and UI elements. These tests cannot confirm live client compatibility. This version needs live testing on both clients and operating systems. On a Mac, verify the title buttons, Dock, Spaces and cross-monitor moves while in a call.
 
 1. Open two watched streams, drag one to a second display, pin it, and save a layout.
 2. Return both, reapply the layout and check their positions. Try fullscreen and Escape. Verify the title bar returns.
 3. Enable recovery and have a stream restart. Resume viewing if necessary. Check that manual Return keeps it closed.
 4. If isolated audio is available, change one share's volume and verify the other share and voice chat are unaffected.
 
-A failed build attempts to restore the previous plugin and bundle. To return to version 0.3.0 after a successful upgrade, run this same setup again, select the same checkout and choose **R** when offered. This option requires an intact 0.3.0 source backup for the selected mod and an unchanged 0.4.0 plugin. It rebuilds the older plugin against the current checkout. It does not downgrade the client or change Discord settings.
+A failed build attempts to restore the previous plugin and bundle. To return to version 0.3.0 after a successful upgrade, run this same setup again, select the same checkout and choose **R** when offered. This option requires an intact 0.3.0 source backup for the selected mod and an unchanged 0.4.1 plugin. It rebuilds the older plugin against the current checkout. It does not downgrade the client or change Discord settings.
 
 ## Repository contents
 
 Keep the source in `streamWindows/index.ts`, the installer, tests, and documentation together. Keep client checkouts, builds, personal settings, logs and release archives outside version control. Preserve the specified line endings to allow installer version checks.
+
+For the project-specific requirements and known blockers to official inclusion, see [the submission checklist](SUBMISSION.md).

@@ -1,6 +1,6 @@
 @echo off
 setlocal EnableExtensions DisableDelayedExpansion
-title StreamWindows 0.4.0 - Unified installer
+title StreamWindows 0.4.1 - Unified installer
 set "NoDefaultCurrentDirectoryInExePath=1"
 if not defined LOCALAPPDATA exit /b 1
 pushd "%~dp0" || exit /b 1
@@ -11,7 +11,7 @@ if /i "%~1"=="--tools-only" set "SW_MODE=tools"
 if /i "%~1"=="--check" set "SW_MODE=check"
 set "SW_TARGET="
 echo.
-echo  StreamWindows 0.4.0    /    Windows desktop
+echo  StreamWindows 0.4.1    /    Windows desktop
 echo  -------------------------------------------
 echo  1. Vencord
 echo  2. Equicord
