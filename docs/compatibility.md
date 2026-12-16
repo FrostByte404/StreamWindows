@@ -20,7 +20,7 @@ Each update uses a hidden `.sw-<client>-…` folder under the StreamWindows clie
 
 ## What the checks cover
 
-The [client compatibility workflow](https://github.com/FrostByte404/StreamWindows/actions/workflows/compatibility.yml) builds against each baseline and the current upstream main commit, deduplicating identical commits. It uses each project's pinned pnpm, a frozen lockfile, the desktop build and plugin tests. It verifies the renderer and patcher and records the revision in the job summary. It runs on branch pushes and can run weekly once present on the default branch. Passing a run does not automatically change the installer baseline.
+The [client compatibility workflow](https://github.com/FrostByte404/StreamWindows/actions/workflows/compatibility.yml) builds against each baseline and the current upstream main commit, deduplicating identical commits. It uses each project's pinned pnpm, a frozen lockfile, the desktop build and plugin tests. It verifies the renderer and patcher and records the revision in the job summary. It runs on pushes to main and the installer development branch, and every Monday at 10:17 UTC. Passing a run does not automatically change the installer baseline.
 
 | Client | Baseline for new managed installs |
 | --- | --- |

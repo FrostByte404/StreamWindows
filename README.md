@@ -2,7 +2,7 @@
 
 Watch Discord screen shares in separate windows. Keep one stream large, tile the others on a second monitor, and save the arrangement for your next call.
 
-**[Download v1.0.0](#download)** · [Setup help](docs/setup.md) · [Stream Manager guide](docs/manager.md) · [Release notes](https://github.com/FrostByte404/StreamWindows/releases/tag/v1.0.0)
+**[Download v1.1.0](#download)** · [Setup help](docs/setup.md) · [Stream Manager guide](docs/manager.md) · [Release notes](https://github.com/FrostByte404/StreamWindows/releases/tag/v1.1.0)
 
 ![Stream Manager showing two popped-out streams with separate window and audio controls](docs/streams.png)
 
@@ -14,18 +14,14 @@ Choose **one** installer for your computer. Each includes the plugin and setup t
 
 | Platform | Download | How to open |
 | --- | --- | --- |
-| Windows 10 or 11 | [Windows EXE](https://github.com/FrostByte404/StreamWindows/releases/download/v1.0.0/StreamWindows-1.0.0-Windows.exe) | Run the EXE with .NET Framework 4.8 installed. |
-| macOS 12+ · Apple silicon | [Apple silicon ZIP](https://github.com/FrostByte404/StreamWindows/releases/download/v1.0.0/StreamWindows-1.0.0-macOS-arm64.zip) | Unzip and open **StreamWindows Installer.app**. |
-| macOS 12+ · Intel | [Intel ZIP](https://github.com/FrostByte404/StreamWindows/releases/download/v1.0.0/StreamWindows-1.0.0-macOS-x86_64.zip) | Unzip and open **StreamWindows Installer.app**. |
+| Windows 10 or 11 | [Windows EXE](https://github.com/FrostByte404/StreamWindows/releases/download/v1.1.0/StreamWindows-1.1.0-Windows.exe) | Run the EXE with .NET Framework 4.8 installed. |
+| macOS 12+ · Apple silicon | [Apple silicon ZIP](https://github.com/FrostByte404/StreamWindows/releases/download/v1.1.0/StreamWindows-1.1.0-macOS-arm64.zip) | Unzip and open **StreamWindows Installer.app**. |
+| macOS 12+ · Intel | [Intel ZIP](https://github.com/FrostByte404/StreamWindows/releases/download/v1.1.0/StreamWindows-1.1.0-macOS-x86_64.zip) | Unzip and open **StreamWindows Installer.app**. |
 
 **Which Mac?** Open the Apple menu and select **About This Mac**. Choose Apple silicon for an Apple M-series chip or Intel for an Intel processor.
 
 > [!IMPORTANT]
-> Setup needs **Git and internet access** to build your chosen client and connect it to Discord. The Windows installer is unsigned. The Mac apps are ad hoc signed and have not been notarized. [Check the SHA-256 digests](https://github.com/FrostByte404/StreamWindows/releases/download/v1.0.0/SHA256SUMS.txt) before running the installer.
-
-## Testing v1.1.0
-
-The [compatibility guide](docs/compatibility.md) explains when to repair Discord, how to try a newer Vencord or Equicord build, and how to restore the previous one. The downloads above are the stable v1.0.0 release.
+> Setup needs **Git and internet access** to build your chosen client and connect it to Discord. The Windows installer is unsigned. The Mac apps are ad hoc signed and have not been notarized. [Check the SHA-256 digests](https://github.com/FrostByte404/StreamWindows/releases/download/v1.1.0/SHA256SUMS.txt) before running the installer.
 
 ## Install or update
 
@@ -34,6 +30,12 @@ The [compatibility guide](docs/compatibility.md) explains when to repair Discord
 3. Reopen Discord, go to **User Settings → Plugins** for your client and enable **StreamWindows**. Restart if prompted.
 
 If a Discord update disconnects the plugin, reopen the installer and choose **Repair connection**. [Missing Git, invalid Discord install or macOS permission error?](docs/setup.md)
+
+### Update Vencord or Equicord
+
+In **Advanced**, choose **Update client** to review the latest client revision. Setup warns you if that revision hasn't been verified for this installer. It builds a separate copy and keeps the previous one. If something breaks, quit Discord and choose **Restore previous** for the same managed folder.
+
+[When to repair, update or restore](docs/compatibility.md) · [Client build checks](https://github.com/FrostByte404/StreamWindows/actions/workflows/compatibility.yml)
 
 ## Try it in a call
 
