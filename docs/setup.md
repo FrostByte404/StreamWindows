@@ -38,7 +38,7 @@ Use **Advanced** for a custom source, multiple matching builds, manual Discord s
 
 **Invalid Discord install or empty list?** Start Discord, click **Rescan** while it’s running, then select the detected copy and quit Discord completely. Use **Locate** for a manual selection. On a Mac, press **Command + Shift + G** in the file picker and enter `~/Library/Application Support/discord/`. Open the current version folder and choose **Discord.app**. Version numbers change after updates.
 
-Follow the [installation steps](../README.md#install-and-enable). Keep the selected client folder in place afterward. Discord loads your build from there.
+Follow the [installation steps](../README.md#install-or-update). Keep the selected client folder in place afterward. Discord loads your build from there.
 
 ## macOS says “Operation not permitted”
 
