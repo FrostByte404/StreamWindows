@@ -4,6 +4,26 @@
 
 Pop out individual Discord screen shares and arrange them across displays. One plugin includes the Stream Manager, named layouts, per-streamer defaults, shortcuts, floating controls and optional window recovery. Each platform has a launcher for the same source-build installer. This is an independent user plugin. It has not been accepted into either client's official catalog.
 
+## Graphical installer preview 0.6.2
+
+For a packaged build, open the Windows EXE or extract the Mac ZIP and open StreamWindows Installer.app. Choose arm64 for Apple Silicon or x86_64 for Intel. Each installer includes the plugin and support files. Git and internet access are needed to build the selected client.
+
+To build from source, start with [START-HERE.txt](START-HERE.txt). Extract the entire package and open **Build Mac Installer.command** or **Build Windows Installer.cmd**. Each launcher compiles and opens a native graphical installer on that computer. The source kit includes the existing command-line setup as a fallback. The GUI uses the same version of the plugin as the 0.5.0 release.
+
+| Action | What changes |
+| --- | --- |
+| Install or update | Builds the selected client and verifies the active Discord loader. Skips applying it again if the paths match. |
+| Repair connection | Verifies an existing build and reconnects it if needed, without rebuilding. |
+| Build only | Rebuilds in the selected source folder. Discord’s own files stay unchanged. A connected build will pick up changes when restarted. |
+| Remove plugin | Removes recognized StreamWindows files from the selected build and rebuilds. Leaves Vencord or Equicord in place. |
+| Restore 0.3.0 | Restores the known 0.3.0 plugin from a matching client backup and rebuilds. |
+
+Use a separate trusted checkout for isolation. The installer verifies the Git remote and expected project structure, but cannot determine whether every local build script is trustworthy. Setup runs those scripts with your user permissions. Existing plugin and dist backups are stored in the StreamWindows backups folder. Logs are in the adjacent logs folder. Review logs for personal paths before sharing.
+
+If a client application update breaks the connection, rescan for the current Discord app, quit Discord and use **Repair connection**. If another client mod is detected, remove it using its own installer first. Loader verification checks which source Discord references. It does not verify live Discord behavior.
+
+See [native test and packaging notes](native/TESTING.md) for the platform build steps and outstanding checks.
+
 ## What changed in 0.5.0
 
 Open the manager from the split-window icon in the left server list while connected to a call. The keyboard shortcut, watched-stream menu and plugin settings still work. Restart Discord fully after enabling the plugin if prompted to load ServerListAPI.
@@ -12,7 +32,7 @@ React renders the manager as a Discord modal. Portals display floating controls 
 
 Keep the complete extracted folder together. This preview uses four source files. To try it separately from your working build, use a separate source checkout. If you use the existing checkout, the installer backs up its previous source and build when available. The automatic downgrade option only targets 0.3.0.
 
-## Install on macOS
+## Command-line fallback on macOS
 
 The Mac preview targets Apple Silicon and 64-bit Intel. It has been tested with simulations only. Keep your known working build until you have tried it in a live call.
 
@@ -27,7 +47,7 @@ Use **Control+Command** with **P**, **G**, **H** or **R** for pop out, tile, bri
 
 For a portable prerequisite setup without building, run `bash Setup.command --tools-only`. Git and compatible Node.js must be usable on the Mac. No Homebrew dependency or global shell configuration change is required.
 
-## Windows
+## Command-line fallback on Windows
 
 ### Update from 0.3.0, 0.4.0 or 0.4.1
 

@@ -10,6 +10,11 @@ set "SW_MODE=setup"
 if /i "%~1"=="--tools-only" set "SW_MODE=tools"
 if /i "%~1"=="--check" set "SW_MODE=check"
 set "SW_TARGET="
+if /i "%~1"=="--desktop" (
+    set "SW_MODE=desktop"
+    set "SW_TARGET=Desktop"
+    goto cache
+)
 echo.
 echo  StreamWindows 0.5.0    /    Windows desktop
 echo  -------------------------------------------
@@ -23,6 +28,7 @@ echo.
 choice.exe /c 12Q /n /m "Choose a client [1/2/Q] "
 if errorlevel 3 goto success
 if errorlevel 2 (set "SW_TARGET=Equicord") else if errorlevel 1 (set "SW_TARGET=Vencord") else goto success
+:cache
 set "SW_CACHE=%LOCALAPPDATA%\StreamWindows\tools"
 set "SW_NODE=24.24.0"
 
@@ -55,6 +61,7 @@ if not errorlevel 1 goto node
 call :gitpath
 git.exe --version 2>nul
 if not errorlevel 1 goto node
+if /i "%SW_MODE%"=="desktop" goto giterror
 echo Git is missing. Setup uses Windows Package Manager to install Git.Git.
 set "SW_MISSING=1"
 if /i "%SW_MODE%"=="check" goto node
@@ -94,9 +101,14 @@ if errorlevel 1 goto nodeerror
 echo.
 echo [3/3] Project-specific pnpm
 if "%SW_MODE%"=="check" if defined SW_MISSING goto incomplete
+if /i "%SW_MODE%"=="desktop" goto desktop
 node.exe "%~dp0installer.mjs" "%SW_TARGET%" "%SW_MODE%"
 if errorlevel 1 goto failed
 pause
+goto success
+:desktop
+node.exe "%~dp0native\worker.mjs"
+if errorlevel 1 goto failed
 :success
 popd
 exit /b 0
@@ -134,5 +146,5 @@ goto failed
 :failed
 echo Setup stopped. Correct the reported issue and try again.
 popd
-pause
+if not "%SW_MODE%"=="desktop" pause
 exit /b 1

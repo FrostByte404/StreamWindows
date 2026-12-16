@@ -1,0 +1,231 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+using System;
+using System.IO;
+using System.Drawing;
+using System.Diagnostics;
+using System.Text;
+using System.Windows.Forms;
+using System.Collections.Generic;
+using System.Linq;
+using System.Threading.Tasks;
+
+[assembly: System.Reflection.AssemblyVersion("0.6.2.0")]
+[assembly: System.Reflection.AssemblyProduct("StreamWindows Installer")]
+[assembly: System.Reflection.AssemblyDescription("StreamWindows for Vencord and Equicord")]
+
+sealed class Installer : Form
+{
+    static readonly string Local = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+    static readonly string Home = Path.Combine(Local, "StreamWindows");
+    // Ship a single executable. Only unpack the fixed resources this build needs.
+    static readonly string[] Assets = {
+        "Setup.cmd", "installer.mjs", "native/worker.mjs",
+        "streamWindows/index.ts", "streamWindows/layout.ts", "streamWindows/ui.tsx", "streamWindows/style.css"
+    };
+    static readonly string RuntimeDir = Path.Combine(Home, "runtime", Guid.NewGuid().ToString("N"));
+    static void PrepareFiles() {
+        var assembly=typeof(Installer).Assembly;
+        foreach(string file in Assets) {
+            string dest=Path.Combine(RuntimeDir,file.Replace('/','\\'));
+            Directory.CreateDirectory(Path.GetDirectoryName(dest));
+            using(var src=assembly.GetManifestResourceStream("SW."+Path.GetFileName(file))) {
+                if(src==null || src.Length==0) throw new InvalidDataException("Missing installer resource: "+file);
+                using(var output=new FileStream(dest,FileMode.CreateNew,FileAccess.Write,FileShare.None))
+                    src.CopyTo(output);
+            }
+        }
+    }
+    static void Cleanup() {
+        try {
+            if(Directory.Exists(RuntimeDir)) Directory.Delete(RuntimeDir,true);
+        } catch(IOException) {} catch(UnauthorizedAccessException) {}
+    }
+    static readonly string[] Modes = { "install", "link", "build", "remove", "rollback" };
+    static readonly string[] Tasks = { "Install or update", "Repair connection", "Build only", "Remove plugin", "Restore 0.3.0" };
+    static readonly string[] Hints = {
+        "Build from source. Connect Discord only if it isn't already using this build.",
+        "Connect a verified existing build without reinstalling dependencies or rebuilding.",
+        "Rebuild without applying to Discord. An already connected build will update.",
+        "Remove StreamWindows from this build. Other plugins and the client mod stay in place.",
+        "Rebuild from a verified 0.3.0 backup. Requires an existing 0.5.0 installation."
+    };
+    readonly ComboBox mod, task, source, discord;
+    readonly Label status, hint;
+    readonly TextBox log;
+    readonly Button start;
+    readonly ProgressBar progress;
+    readonly List<Control> inputs = new List<Control>();
+    string logFile;
+    bool busy;
+    string Mode { get { return Modes[task.SelectedIndex]; } }
+    bool Connect { get { return Mode == "install" || Mode == "link"; } }
+    string SourcePath { get { return source.Text.StartsWith("New managed copy") ? "" : source.Text; } }
+
+    T Add<T>(T c,int x,int y,int w,int h) where T:Control {
+        c.SetBounds(x,y,w,h); Controls.Add(c); return c;
+    }
+    Label TextLine(string title,int x,int y,int w,int h,bool strong=false) {
+        return Add(new Label {Text=title,TextAlign=ContentAlignment.MiddleLeft,
+            ForeColor=strong? Color.FromArgb(28,43,66): Color.FromArgb(65,79,99),
+            Font=new Font("Segoe UI",10,strong? FontStyle.Bold:FontStyle.Regular)},x,y,w,h);
+    }
+    ComboBox SelectBox(string name,int y,int width) {
+        TextLine(name,28,y,98,30,true);
+        var c=Add(new ComboBox {DropDownStyle=ComboBoxStyle.DropDownList,AccessibleName=name,
+            DropDownWidth=605},130,y,width,30);
+        inputs.Add(c); return c;
+    }
+    Button Btn(string name,int x,int y,int w,EventHandler click,bool disable=true) {
+        var b=Add(new Button {Text=name,UseVisualStyleBackColor=true},x,y,w,34);
+        b.Click+=click;
+        if(disable) inputs.Add(b);
+        return b;
+    }
+    Installer(bool smoke) {
+        Text="StreamWindows Installer"; StartPosition=FormStartPosition.CenterScreen;
+        FormBorderStyle=FormBorderStyle.FixedSingle; MaximizeBox=false;
+        Font=new Font("Segoe UI",10); BackColor=Color.White;
+        AutoScaleDimensions=new SizeF(96,96); AutoScaleMode=AutoScaleMode.Dpi;
+        ClientSize=new Size(704,663);
+        TextLine("StreamWindows",27,13,450,43,true).Font=new Font("Segoe UI",21,FontStyle.Bold);
+        TextLine("Installer 0.6.2   /   Plugin 0.5.0",30,59,490,25);
+        Add(new Panel{BackColor=Color.FromArgb(78,76,204)},30,94,644,3);
+        mod=SelectBox("Client",117,240); mod.Items.AddRange(new object[]{"Vencord","Equicord"}); mod.SelectedIndex=0;
+        task=SelectBox("Action",162,240); task.Items.AddRange(Tasks); task.SelectedIndex=0;
+        hint=TextLine("",130,194,545,43);
+        source=SelectBox("Source",248,427);
+        Btn("Choose...",565,244,109,delegate { Pick(source,"Choose a trusted source folder containing package.json."); });
+        discord=SelectBox("Discord",293,427);
+        Btn("Locate...",565,289,109,delegate { Pick(discord,"Choose the Discord folder containing app-<version> folders."); });
+        Btn("Rescan",130,337,111,delegate { Scan(); });
+        Btn("Get Git",248,337,112,delegate { Open("https://git-scm.com/install/windows"); },false);
+        Btn("Show log",562,337,112,delegate {
+            if(logFile!=null) Open(logFile); else MessageBox.Show("The first log is created when setup starts.");
+        },false);
+        status=TextLine("",28,380,646,44,true);
+        progress=Add(new ProgressBar{Minimum=0,Maximum=100},30,428,644,7);
+        log=Add(new TextBox{Multiline=true,ReadOnly=true,ScrollBars=ScrollBars.Vertical,BackColor=Color.FromArgb(245,247,251),
+            ForeColor=Color.FromArgb(34,49,72),Font=new Font("Consolas",9),AccessibleName="Setup log",
+            Text="Setup logs stay on this PC. If Git is missing, use Get Git and reopen the installer after setup."},30,450,644,132);
+        TextLine("Exit Discord from the system tray before applying.",28,597,413,42);
+        start=Btn("Continue",453,600,221,Run);
+        start.FlatStyle=FlatStyle.Flat; start.FlatAppearance.BorderSize=0;
+        start.UseVisualStyleBackColor=false; start.BackColor=Color.FromArgb(67,59,185); start.ForeColor=Color.White;
+        AcceptButton=start;
+        mod.SelectedIndexChanged+=delegate { Sources(); };
+        task.SelectedIndexChanged+=delegate { Changed(); };
+        FormClosing+=delegate(object sender,FormClosingEventArgs e) { if(busy) {e.Cancel=true; status.Text="Wait for the current operation to finish."; } };
+        Sources(); Changed(); if (!smoke) Scan();
+    }
+    void Open(string path) {
+        try { Process.Start(new ProcessStartInfo(path){ UseShellExecute=true }); }
+        catch(Exception ex) { status.Text=ex.Message; }
+    }
+    void Changed() {
+        hint.Text=Hints[task.SelectedIndex]; start.Text=task.Text+"...";
+        discord.Enabled=Connect && !busy;
+    }
+    void Sources() {
+        source.Items.Clear();
+        string clients=Path.Combine(Home,"clients");
+        try {
+            if(Directory.Exists(clients)) foreach(string dir in Directory.GetDirectories(clients).OrderBy(x=>x)) {
+                string name=Path.GetFileName(dir);
+                if((name==mod.Text || name.StartsWith(mod.Text+"-")) && File.Exists(Path.Combine(dir,"package.json")))
+                    source.Items.Add(dir);
+            }
+        } catch(Exception ex) { status.Text=ex.Message; }
+        if(source.Items.Count==0) source.Items.Add("New managed copy of "+mod.Text);
+        source.SelectedIndex=0;
+    }
+    void Scan() {
+        discord.Items.Clear();
+        foreach(string channel in new []{"Discord","DiscordPTB","DiscordCanary","DiscordDevelopment"}) {
+            var dir=Path.Combine(Local,channel);
+            try {
+                if(Directory.Exists(dir) && Directory.GetDirectories(dir,"app-*").Any(x=>File.Exists(Path.Combine(x,"resources","app.asar"))))
+                    discord.Items.Add(dir);
+            } catch(UnauthorizedAccessException) { continue; }
+        }
+        if(discord.Items.Count>0) discord.SelectedIndex=0;
+        status.Text=discord.Items.Count>0 ? "Ready. Review the selected client and Discord installation." :
+            "No Discord installation found. Locate the Discord folder or choose Build only.";
+    }
+    void Pick(ComboBox box,string message) {
+        using(var panel=new FolderBrowserDialog { Description=message,ShowNewFolderButton=false,SelectedPath=box==discord?Local:Home }) {
+            if(panel.ShowDialog()!=DialogResult.OK) return;
+            string path=panel.SelectedPath;
+            if(box==discord && Path.GetFileName(path).StartsWith("app-")) path=Path.GetDirectoryName(path);
+            if(!box.Items.Contains(path)) box.Items.Add(path);
+            box.SelectedItem=path; status.Text="Selected "+path;
+        }
+    }
+    void Line(string line) {
+        if(line==null) return;
+        BeginInvoke(new Action(delegate {
+            if(busy && new []{"Checking ","Installing ","Building ","Applying ","Downloading "}.Any(x=>line.StartsWith(x))) status.Text=line;
+            if(log.TextLength>56000) log.Text=log.Text.Substring(log.TextLength-32000);
+            log.AppendText(line+Environment.NewLine);
+            try { File.AppendAllText(logFile,line+Environment.NewLine); } catch(IOException) {} catch(UnauthorizedAccessException) {}
+        }));
+    }
+    async void Run(object sender, EventArgs e) {
+        if(busy) return;
+        if(Connect && discord.Text.Length==0) { status.Text="Choose a Discord folder or rescan.";return; }
+        if(Mode!="install" && Mode!="build" && SourcePath=="") { status.Text="Choose an existing source folder.";return; }
+        if(Connect && Process.GetProcessesByName(Path.GetFileName(discord.Text)).Length>0) {
+            status.Text="Exit Discord completely from its system tray icon, then retry."; return;
+        }
+        string path=SourcePath=="" ? Path.Combine(Home,"clients",mod.Text) : SourcePath;
+        string detail=hint.Text+"\n\n"+path+(Connect?"\n\nDiscord may be modified at\n"+discord.Text:"")+
+            "\n\nSetup may download tools and run the selected project's scripts. Only continue with trusted source.";
+        if(MessageBox.Show(detail,task.Text+" - "+mod.Text,MessageBoxButtons.OKCancel,MessageBoxIcon.Information)!=DialogResult.OK)return;
+        busy=true; foreach(var c in inputs)c.Enabled=false;
+        progress.Style=ProgressBarStyle.Marquee; log.Clear(); status.Text="Working...";
+        int code=-1;
+        try {
+            string dir=Path.Combine(Home,"logs"); Directory.CreateDirectory(dir);
+            logFile=Path.Combine(dir,"setup-"+Guid.NewGuid().ToString()+".log");
+            File.WriteAllText(logFile,"");
+            var info=new ProcessStartInfo(Path.Combine(Environment.SystemDirectory,"cmd.exe"),"/d /c Setup.cmd --desktop") {
+                WorkingDirectory=RuntimeDir, UseShellExecute=false,CreateNoWindow=true,
+                RedirectStandardOutput=true,RedirectStandardError=true,RedirectStandardInput=true,
+                StandardOutputEncoding=Encoding.UTF8, StandardErrorEncoding=Encoding.UTF8
+            };
+            info.EnvironmentVariables["SW_CLIENT"]=mod.Text;
+            info.EnvironmentVariables["SW_ACTION"]=Mode;
+            info.EnvironmentVariables["SW_SOURCE"]=SourcePath;
+            info.EnvironmentVariables["SW_DISCORD"]=discord.Text;
+            using(var p=new Process{StartInfo=info}) {
+                p.OutputDataReceived+=(s,a)=>Line(a.Data); p.ErrorDataReceived+=(s,a)=>Line(a.Data);
+                p.Start(); p.StandardInput.Close(); p.BeginOutputReadLine(); p.BeginErrorReadLine();
+                await System.Threading.Tasks.Task.Run(()=>p.WaitForExit());
+                code=p.ExitCode;
+            }
+            if(SourcePath=="") Sources();
+            if(code!=0 && log.Text.Contains("Connection failed.")) task.SelectedIndex=1;
+            status.Text=code==0 ? log.Lines.LastOrDefault(x=>x.Trim().Length>0) ?? "Finished." :
+                (log.Text.Contains("Connection failed.")?"Build saved. Review the log and retry Repair connection.":"Setup stopped. Check the log below, then retry.");
+        } catch(Exception ex) { status.Text="Could not start setup.";log.AppendText(ex.Message); }
+        finally {
+            busy=false;foreach(var c in inputs)c.Enabled=true;
+            progress.Style=ProgressBarStyle.Continuous; progress.Value=code==0?100:0; Changed();
+        }
+    }
+    [STAThread] static int Main(string[] args) {
+        bool smoke=args.Contains("--smoke-test");
+        try {
+            PrepareFiles();
+            Application.EnableVisualStyles();
+            Application.SetCompatibleTextRenderingDefault(false);
+            using(var form=new Installer(smoke)) {
+                if(smoke) return form.task.Items.Count==5 && form.source.Items.Count>0 ? 0 : 1;
+                Application.Run(form);
+            }
+            return 0;
+        } catch(Exception ex) {
+            if(!smoke) MessageBox.Show(ex.Message,"StreamWindows Installer", MessageBoxButtons.OK, MessageBoxIcon.Error);
+            return 1;
+        } finally { Cleanup(); }
+    }
+}

@@ -1,0 +1,49 @@
+StreamWindows  |  Graphical installer preview 0.6.2
+Bundled plugin 0.5.0  •  Vencord and Equicord
+
+Extract the entire ZIP to a writable folder. These are native app sources
+with local build launchers. The ZIP has no precompiled app or EXE.
+Neither native window has been tested on a physical machine yet.
+
+MAC  •  macOS 12 or later
+Open “Build Mac Installer.command” in Finder. The script builds the Swift
+app for this Mac’s processor, checks it, then opens the installer.
+On Apple Silicon the first build line should say arm64, even under Rosetta.
+If macOS asks for Apple Command Line Tools, complete that installation
+and open the launcher again. The build also writes a reusable app archive
+to dist/StreamWindows-0.6.2-macOS-<arch>.zip. No Apple Developer ID or notarization is
+included. If macOS blocks the launcher, review the source before running
+it. Leave system protections enabled.
+
+WINDOWS  •  Windows 10 or 11, x64 or ARM64
+Open “Build Windows Installer.cmd”. It uses the .NET Framework C# compiler
+and launches dist/StreamWindows-0.6.2-Windows.exe. The EXE works alone. If the compiler
+is missing, install or repair .NET Framework 4.8. Install Git for Windows
+if needed. The executable is unsigned.
+
+FIRST RUN
+1. Choose a client and review Source. Only choose source code you trust.
+   For a new setup the installer downloads the upstream client. A custom
+   source must be a source checkout, not the Discord application.
+2. Confirm the selected Discord copy. If missing on a Mac, launch Discord,
+   click Rescan, then fully quit Discord. On Windows quit from the tray.
+3. Choose Install or update. Accept the confirmation only if the client,
+   source and Discord paths are correct. The build may download tools.
+4. After a verified connection, reopen Discord and enable StreamWindows in
+   your client's Plugins settings.
+
+ALREADY WORKING?
+You can open the window and review the detected paths without starting
+an install. An existing 0.5.0 plugin does not need to be reinstalled.
+Build only still changes the selected source and output. Use a separate
+source checkout to test without changing an active build.
+
+IF MACOS BLOCKS CHANGES
+Click Privacy Settings and review App Management for the app named in
+the macOS prompt. If the blocked operation was reading a folder, review
+Files & Folders. Restrict access to what is needed. After changing a
+setting, quit and reopen the same installer. If the build succeeded,
+select its source and choose Repair connection to retry without rebuilding.
+Do not delete Discord's app.asar files or run the installer with sudo.
+
+See README.md for installation details and native/TESTING.md for checks.

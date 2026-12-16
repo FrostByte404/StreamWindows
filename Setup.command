@@ -9,10 +9,14 @@ fail() { printf '\n%s\n' "$*" >&2; exit 1; }
 [ -f installer.mjs ] && [ -f streamWindows/index.ts ] || fail "Extract the entire archive before running setup."
 case "${1:-}" in
     "") mode=setup ;;
+    --desktop) mode=desktop ;;
     --check) mode=check ;;
     --tools-only) mode=tools ;;
     *) fail "Usage: bash Setup.command [--check | --tools-only]" ;;
 esac
+if [ "$mode" = desktop ]; then
+    case "${SW_CLIENT:-}" in Vencord|Equicord) client="$SW_CLIENT" ;; *) fail "Select a client." ;; esac
+else
 printf '\nStreamWindows 0.5.0   /   macOS preview\n\n  1. Vencord\n  2. Equicord\n  Q. Quit\n\n'
 echo "Setup checks Git, Node.js, npm and pnpm. A separate prompt controls applying the build."
 read -r -p "Select a client [1/2/Q] " choice
@@ -22,6 +26,7 @@ case "$choice" in
     q|Q|"") exit 0 ;;
     *) fail "Choose 1 or 2." ;;
 esac
+fi
 
 version=24.24.0
 case "$(uname -m)" in
@@ -41,7 +46,9 @@ export PATH="$cache/$folder/bin:/opt/homebrew/bin:/usr/local/bin:$PATH"
 echo "Checking Git..."
 git_path=$(command -v git || true)
 if [ -z "$git_path" ] || { [ "$git_path" = /usr/bin/git ] && ! xcode-select -p >/dev/null 2>&1; }; then
-    if [ "$mode" != check ]; then
+    if [ "$mode" = desktop ]; then
+        fail "Git is missing. Choose Install Tools, finish Apple’s setup, then retry."
+    elif [ "$mode" != check ]; then
         read -r -p "Launch Apple's Command Line Tools installer for Git? [y/N] " confirm
         case "$confirm" in y|Y|yes|YES) xcode-select --install || true ;; esac
     fi
@@ -72,4 +79,5 @@ if ! node_ok; then
     node_ok || fail "Node.js did not start. Check your macOS version and CPU architecture."
 fi
 echo "Node $(node --version) / npm $(npm --version)"
+if [ "$mode" = desktop ]; then exec node "$PWD/native/worker.mjs"; fi
 exec node "$PWD/installer.mjs" "$client" "$mode"

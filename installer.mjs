@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // StreamWindows 0.5.0 - run Setup.cmd on Windows or Setup.command on macOS.
-import { copyFileSync, cpSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, unlinkSync } from "node:fs";
+import { rmdirSync, copyFileSync, cpSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, unlinkSync } from "node:fs";
 import { createHash } from "node:crypto";
 import { spawnSync } from "node:child_process";
 import { homedir } from "node:os";
@@ -34,8 +34,8 @@ export function dataFolder(platform, home, local) {
     if (platform === "darwin") return join(home, "Library", "Application Support", "StreamWindows");
     return join(local || home, "StreamWindows");
 }
-const base = dataFolder(process.platform, homedir(), process.env.LOCALAPPDATA);
-const managed = name => join(base, "clients", name);
+export const base = dataFolder(process.platform, homedir(), process.env.LOCALAPPDATA);
+export const managed = name => join(base, "clients", name);
 const official = name => "https://github.com/" + clients[name].repo + ".git";
 const json = path => JSON.parse(readFileSync(path, "utf8"));
 // Use argv on Unix, including for source paths with spaces. Windows needs cmd
@@ -129,7 +129,7 @@ export function discover(name, home = homedir(), folder = here) {
     return [...found];
 }
 
-function clone(name) {
+export function clone(name) {
     const preferred = managed(name);
     const root = existsSync(preferred) ? preferred + "-" + Date.now() : preferred;
     mkdirSync(dirname(root), { recursive: true });
@@ -159,6 +159,32 @@ export function ensurePnpm(version, check = false) {
     return env;
 }
 
+export function rendererPath(name, dist) {
+    return name === "Equicord" ? join(dist, "desktop", "renderer.js") : join(dist, "renderer.js");
+}
+
+export function verifyRenderer(name, dist, action = "install") {
+    const renderer = rendererPath(name, dist);
+    if (!existsSync(renderer)) throw Error("Missing desktop build at " + renderer);
+    const bundle = readFileSync(renderer, "utf8");
+    const grip = bundle.includes("vc-stream-windows-grip");
+    const manager = bundle.includes("vc-stream-windows-manager");
+    if (!bundle.length || (action === "remove" ? (grip || manager) :
+        !grip || (action === "rollback" ? manager : !manager || !bundle.includes("StreamWindows 0.5.0"))))
+        throw Error("Unexpected StreamWindows version in " + renderer);
+}
+
+export function buildDesktop(project, action) {
+    const env = ensurePnpm(project.version);
+    const pnpm = (...args) => packageTool("pnpm", args, project.root, env);
+    console.log("Installing dependencies from the lockfile…");
+    pnpm("install", "--frozen-lockfile");
+    replaceAndBuild(project, () => {
+        console.log("Building " + project.name + "…");
+        pnpm("build");
+    }, undefined, action === "rollback", action === "remove");
+}
+
 // Restore only the exact previous release. Never run files from a backup.
 export function stableSource(name, dir = join(base, "backups")) {
     if (!existsSync(dir)) return;
@@ -168,7 +194,7 @@ export function stableSource(name, dir = join(base, "backups")) {
         if (existsSync(path) && sha(path) === stableHash) return path;
     }
 }
-export function replaceAndBuild(project, build, backupDir = join(base, "backups"), rollback = false) {
+export function replaceAndBuild(project, build, backupDir = join(base, "backups"), rollback = false, remove = false) {
     const input = rollback ? stableSource(project.name, backupDir) : source;
     if (!input || (rollback && project.oldHash !== sha(source)))
         throw Error("Rollback requires this 0.5.0 build and an intact 0.3.0 source backup for this client.");
@@ -179,6 +205,8 @@ export function replaceAndBuild(project, build, backupDir = join(base, "backups"
     if (JSON.stringify([...before]) !== JSON.stringify([...project.installed]))
         throw Error("The plugin changed during setup. Please retry.");
 
+    if (remove && (!before.size || readdirSync(dir).some(file => !before.has(file))))
+        throw Error("Removal requires a recognized StreamWindows folder with no extra files.");
     const backup = join(backupDir, name + "-" + Date.now());
     if (before.size || hadBuild) {
         mkdirSync(backupDir, { recursive: true });
@@ -188,8 +216,9 @@ export function replaceAndBuild(project, build, backupDir = join(base, "backups"
         console.log("Backup: " + backup);
     }
     mkdirSync(dir, { recursive: true });
-    const desired = rollback ? new Map([["index.ts", stableHash]]) : inventory(dirname(source));
+    const desired = remove ? new Map() : rollback ? new Map([["index.ts", stableHash]]) : inventory(dirname(source));
     const touched = [];
+    let moved = false;
     try {
         for (const file of files) {
             const dest = join(dir, file);
@@ -200,13 +229,16 @@ export function replaceAndBuild(project, build, backupDir = join(base, "backups"
         }
         if (JSON.stringify([...inventory(dir)]) !== JSON.stringify([...desired]))
             throw Error("StreamWindows file verification failed.");
+        // Empty userplugin directories are imported by both clients. Remove only
+        // a verified empty directory and recreate it if the build fails.
+        if (remove) {
+            rmdirSync(dir);
+            moved = true;
+        }
         build();
-        const renderer = join(dist, "renderer.js");
-        const bundle = existsSync(renderer) ? readFileSync(renderer, "utf8") : "";
-        if (!bundle.includes("vc-stream-windows-grip") || bundle.includes("vc-stream-windows-manager") === rollback
-            || (!rollback && !bundle.includes("StreamWindows 0.5.0")))
-            throw Error("The renderer does not contain the selected StreamWindows version.");
+        verifyRenderer(name, dist, remove ? "remove" : rollback ? "rollback" : "install");
     } catch (error) {
+        if (moved) mkdirSync(dir);
         for (const file of touched.reverse()) {
             const dest = join(dir, file);
             if (before.has(file)) copyFileSync(join(backup, file), dest);
@@ -258,7 +290,7 @@ export async function main(name, mode = "setup") {
             rollback = task === "R";
         }
         const version = rollback ? "0.3.0" : "0.5.0";
-        const fresh = !existsSync(join(root, "node_modules", "esbuild", "package.json")) || !existsSync(join(project.dist, "renderer.js"));
+        const fresh = !existsSync(join(root, "node_modules", "esbuild", "package.json")) || !existsSync(rendererPath(name, project.dist));
         console.log("\nSelected: " + root + "\nPackage manager: pnpm " + project.version);
         console.log("Setup backs up the existing plugin and dist folder before rebuilding. Other plugins stay in place.");
         console.log("Only continue if you trust this checkout and its build scripts.");
