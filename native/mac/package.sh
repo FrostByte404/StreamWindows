@@ -34,6 +34,7 @@ cp Setup.command installer.mjs "$res"
 mkdir -p "$res/streamWindows"
 cp streamWindows/{index.ts,layout.ts,ui.tsx,style.css} "$res/streamWindows/"
 cp native/worker.mjs "$res/native"
+cp native/icons/StreamWindows.icns "$res/"
 cp native/mac/Info.plist "$app/Contents/"
 sdk=$(xcrun --sdk macosx --show-sdk-path)
 compile_installer() {

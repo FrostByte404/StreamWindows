@@ -218,7 +218,10 @@ sealed class Installer : Form
             PrepareFiles();
             Application.EnableVisualStyles();
             Application.SetCompatibleTextRenderingDefault(false);
+            using(var icon=System.Drawing.Icon.ExtractAssociatedIcon(Application.ExecutablePath))
             using(var form=new Installer(smoke)) {
+                if(icon==null) throw new InvalidDataException("Missing installer icon");
+                form.Icon=icon;
                 if(smoke) return form.task.Items.Count==5 && form.source.Items.Count>0 ? 0 : 1;
                 Application.Run(form);
             }

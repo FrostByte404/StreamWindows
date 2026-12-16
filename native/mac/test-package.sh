@@ -15,7 +15,10 @@ set -eu
 case "${0##*/}" in
     xcode-select|plutil|codesign) exit 0 ;;
     open) test -x "$1/Contents/MacOS/StreamWindows"; echo opened >> "$TRACE" ;;
-    ditto) test -x "$4/Contents/MacOS/StreamWindows"; touch "$5" ;;
+    ditto)
+        test -x "$4/Contents/MacOS/StreamWindows"
+        cmp native/icons/StreamWindows.icns "$4/Contents/Resources/StreamWindows.icns"
+        touch "$5" ;;
     uname) echo "$MACHINE" ;;
     sysctl)
         case "$2" in

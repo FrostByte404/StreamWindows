@@ -11,6 +11,12 @@ Installer 0.6.2 includes plugin 0.5.0. The [release builds](https://github.com/F
 - The included GitHub Actions workflow builds both platforms on the feature/standalone-installers branch or by manual dispatch once installed in the repository. It has read-only repository permissions and does not publish a release.
 - Run `node --test test.mjs native/test.mjs` under Node 24. Set STREAMWINDOWS_TEST_ROOT to a client source checkout containing esbuild for both optional plugin component tests. On Linux, run `python3 native/simulate.py` from the root for a simulated Mac launcher and worker run with stub tools, fake Discord files and an isolated home. No real Discord files are used.
 
+## Installer icons
+
+The macOS bundle includes [StreamWindows.icns](icons/StreamWindows.icns) in Resources before code signing. Its launch check loads the file named in Info.plist. Both architectures share the same icon. The Windows compiler embeds [StreamWindows.ico](icons/StreamWindows.ico) in the EXE, and the installer uses that icon for its window. Neither package needs a separate icon download.
+
+Check Finder and the Dock on macOS, and Explorer, the title bar and the taskbar on Windows. Test at small and large icon sizes on light and dark backgrounds.
+
 ## Manual checks on both systems
 
 1. Launch from an extracted directory with spaces. Verify the native window displays both clients and all five tasks. Close it before clicking Continue and confirm the existing setup has not changed.

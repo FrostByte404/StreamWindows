@@ -132,6 +132,11 @@ final class Installer: NSObject, NSApplicationDelegate, NSWindowDelegate {
         refreshSources(); changed()
         if !CommandLine.arguments.contains("--smoke-test") { scan() } else { targets = [""] }
         if CommandLine.arguments.contains("--smoke-test") {
+            guard let file = Bundle.main.object(forInfoDictionaryKey: "CFBundleIconFile") as? String,
+                  let url = Bundle.main.resourceURL?.appendingPathComponent(file),
+                  let icon = NSImage(contentsOf: url), icon.isValid else {
+                fatalError("Missing or invalid installer icon")
+            }
             precondition(task.numberOfItems == 5 && !sources.isEmpty && source.numberOfItems > 0)
             exit(0)
         }

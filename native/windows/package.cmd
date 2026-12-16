@@ -9,7 +9,7 @@ if not exist "%CSC%" (
 )
 if not exist dist mkdir dist
 set "TARGET=dist\StreamWindows-0.6.2-Windows.exe"
-"%CSC%" /nologo /optimize+ /target:winexe /platform:anycpu /reference:System.Windows.Forms.dll /reference:System.Drawing.dll ^
+"%CSC%" /nologo /optimize+ /target:winexe /win32icon:native\icons\StreamWindows.ico /platform:anycpu /reference:System.Windows.Forms.dll /reference:System.Drawing.dll ^
  /resource:Setup.cmd,SW.Setup.cmd /resource:installer.mjs,SW.installer.mjs /resource:native\worker.mjs,SW.worker.mjs ^
  /resource:streamWindows\index.ts,SW.index.ts /resource:streamWindows\layout.ts,SW.layout.ts ^
  /resource:streamWindows\ui.tsx,SW.ui.tsx /resource:streamWindows\style.css,SW.style.css ^
