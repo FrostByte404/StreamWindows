@@ -98,7 +98,7 @@ function candidates(parent) {
     });
 }
 function readyBuild(project) {
-    if (installedVersion(project.installed) !== "0.9.0") return false;
+    if (installedVersion(project.installed) !== "1.0.0") return false;
     try {
         verifyRenderer(project.name, project.dist);
         regular(join(project.dist, ...(project.name === "Equicord" ? ["desktop"] : []), "patcher.js"));
@@ -141,7 +141,7 @@ export function plan(config, parent = dirname(managed("Vencord")), windows = win
         return result("link", "The build is ready. Reconnect it to Discord without rebuilding.");
     }
     if (project) accessSync(project.root, constants.W_OK);
-    if (version === "0.9.0") return result("rebuild", "The build is missing or incomplete. Rebuild it, then reconnect.");
+    if (version === "1.0.0") return result("rebuild", "The build is missing or incomplete. Rebuild it, then reconnect.");
     if (version !== "None") return result("update", "Back up and update the existing plugin. Your settings stay in place.");
     return result("install", found ? "Add StreamWindows to the selected build." : "Set up a new managed copy of " + name + " and connect it to Discord.");
 }
@@ -153,6 +153,17 @@ function probe(config) {
         const message = denied(error) ? permissionHint : error.message;
         console.log("SWPLAN|blocked|" + config.SW_CLIENT + "||Unknown|" + message.replace(/[\r\n|]/g, " "));
     }
+}
+
+export function recoveryHint(error) {
+    const reason = error.message || "";
+    if (denied(error) || /permission denied|operation not permitted|EACCES|EPERM/i.test(reason)) return permissionHint;
+    if (error.code === "ENOSPC" || /no space left|ENOSPC/i.test(reason)) return "Free disk space on the build drive, then rescan.";
+    if (/unrecognized edits|duplicate plugin/i.test(reason)) return "Keep the edited files. Choose a separate source folder under Advanced.";
+    if (/clone|download|ETIMEDOUT|ENOTFOUND|ECONNRESET/i.test(reason)) return "Check your connection and GitHub access. Rescan before retrying.";
+    if (/previous plugin and build files restored/i.test(reason)) return "The previous build was restored. Check the first build error above before retrying.";
+    if (/installation changed/i.test(reason)) return "Click Rescan and confirm the new Discord and source selections.";
+    return "Review the first error in the log, correct it and rescan.";
 }
 
 export function main(config = process.env) {
@@ -223,6 +234,7 @@ if (process.argv[1] && pathToFileURL(resolve(process.argv[1])).href === import.m
             }
             main();
         } catch (e) {
+            console.error("Next step: " + recoveryHint(e));
             console.error("Setup stopped. " + e.message + (denied(e) ? " " + permissionHint : ""));
             process.exitCode = 1;
         } finally {

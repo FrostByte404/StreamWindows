@@ -20,7 +20,7 @@
     --sw-border: var(--border-subtle, #81849940);
     --sw-quiet: var(--background-mod-subtle, #81849919);
     display: grid;
-    grid-template-columns: 140px minmax(0, 1fr);
+    grid-template-columns: 155px minmax(0, 1fr);
     color: var(--text-default, inherit);
     font: 14px/1.5 var(--font-primary, system-ui);
     gap: 14px;
@@ -85,7 +85,21 @@
     }
 
     & option { background: var(--background-base-low, #222); }
-    & nav button { text-align: left; border-color: transparent; background: none; }
+    & nav button {
+        display: flex;
+        align-items: center;
+        gap: 9px;
+        text-align: left;
+        white-space: nowrap;
+        padding: 10px 9px;
+        border-color: transparent;
+        background: none;
+    }
+    & nav button svg { flex-shrink: 0; }
+    & a { color: var(--text-link, #839fff); font-weight: 600; padding: 6px; }
+    & .vc-sw-count { margin: -4px 0 14px; font-variant-numeric: tabular-nums; }
+    & textarea[aria-label="Diagnostics report"] { margin-top: 12px; }
+    & button, & select { transition: background-color 120ms ease, border-color 120ms ease; }
     & button:disabled { opacity: 0.5; cursor: default; }
     & button:hover:enabled { background: var(--background-mod-normal, #808aa833); }
     & button.vc-sw-primary:enabled,
@@ -199,4 +213,15 @@
     flex: 1 1 100%;
     & input { flex: 1 1 120px; min-width: 70px; }
     & span { min-width: 42px; text-align: right; font-variant-numeric: tabular-nums; }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+    #vc-stream-windows-manager section { animation: vc-sw-enter 140ms ease-out; }
+}
+@keyframes vc-sw-enter {
+    from { opacity: 0.4; transform: translateY(3px); }
+    to { opacity: 1; transform: none; }
+}
+@media (prefers-reduced-motion: reduce) {
+    #vc-stream-windows-manager button, #vc-stream-windows-manager select { transition: none; }
 }

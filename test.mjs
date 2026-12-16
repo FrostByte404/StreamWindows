@@ -48,7 +48,7 @@ function fixture(block = false, db = new Map(), platform = "Win32") {
     let listener, next = 0;
     class HTMLElement { closest() { return false; } }
     const ctx = {
-        IS_DISCORD_DESKTOP: true, HTMLElement, console, navigator: { platform },
+        IS_DISCORD_DESKTOP: true, HTMLElement, console, AbortController, navigator: { platform },
         window: {
             screen: fakeWindow(0).screen,
             setInterval(fn) { intervals.set(++next, fn); return next; },
@@ -640,7 +640,8 @@ function renderHarness(f) {
     }
     const manager=()=>render(f.ctx.modal);
     const surface=()=>render(f.ctx.rail());
-    const button=name=>manager().find(el=>el.type==="button"&&el.props.children===name);
+    const button=name=>manager().find(el=>el.type==="button"&&(el.props.children===name ||
+        (Array.isArray(el.props.children) && el.props.children.includes(name))));
     const click=name=>{const b=button(name);assert.ok(b,"Missing "+name);b.props.onClick();};
     return {model,manager,surface,click,button};
 }
@@ -992,4 +993,58 @@ test("leaving focus waits for a fullscreen window before restoring its bounds",a
     for(const tick of f.intervals.values())tick();
     assert.equal(w.outerWidth,854);assert.deepEqual(w.xy,[-1530,160]);
     assert.equal(f.intervals.size,0);f.plugin.stop();
+});
+
+test("update checks are opt-in, use numeric versions and safely handle offline GitHub",async()=>{
+    const f=fixture();await settled();const m=f.ctx.rail().props.model;
+    let calls=0;
+    f.ctx.fetch=async(url,options)=>{
+        calls++;
+        assert.equal(url,"https://api.github.com/repos/FrostByte404/StreamWindows/releases/latest");
+        assert.equal(options.credentials,"omit");
+        return {ok:true,json:async()=>({tag_name:"v1.12.0"})};
+    };
+    f.flush();m.openManager();assert.equal(calls,0);
+    await Promise.all([m.checkUpdates(),m.checkUpdates()]);
+    assert.equal(calls,1);assert.match(m.updateStatus,/Update available.*1.12.0/);
+    assert.match(inside(f,'releaseStatus("v1.0.0")'),/latest stable/);
+    assert.match(inside(f,'releaseStatus("v0.99.0")'),/Latest stable release/);
+    assert.throws(()=>inside(f,'releaseStatus("v1.0.1-alpha")'));
+    f.ctx.fetch=async()=>{throw Error("offline");};
+    await m.checkUpdates();assert.match(m.updateStatus,/manually/);
+    assert.equal(m.checking,false);assert.equal(f.timers.size,0);f.plugin.stop();
+});
+
+test("stopping a plugin during an update check aborts the request",async()=>{
+    const f=fixture();await settled();const m=f.ctx.rail().props.model;
+    f.ctx.fetch=(_url,{signal})=>new Promise((_,reject)=>signal.addEventListener("abort",()=>reject(Error("cancelled"))));
+    const pending=m.checkUpdates();assert.equal(m.checking,true);
+    f.plugin.stop();await pending;assert.equal(m.updateStatus,"");assert.equal(f.timers.size,0);
+});
+
+componentTest("diagnostic export contains counts without user IDs, names or layout coordinates",async()=>{
+    const f=fixture();await settled();const {model,click,manager}=renderHarness(f);
+    model.openManager();f.press("KeyP");click("Pop out all");f.flush();
+    model.savePreset("Private test name");model.profile.volumes.push({owner:"123456789012345678",level:144});
+    click("Advanced");click("Preview report");
+    const json=manager().find(e=>e.props.download==="StreamWindows-diagnostics.json").props.href;
+    const body=decodeURIComponent(json.split(",")[1]);
+    const report=JSON.parse(body);
+    assert.equal(report.windows,2);assert.equal(report.layouts,1);assert.equal(report.savedLevels,1);
+    assert.doesNotMatch(body,/Private test name|123456789012345678|guild:|screenX|1920|ownerId|self/);
+    f.plugin.stop();
+});
+
+test("rapid window events coalesce and shutdown clears listeners and timers across 25 sessions",async()=>{
+    for(let i=0;i<25;i++){
+        const f=fixture();await settled();f.flush();
+        const m=f.ctx.rail().props.model;m.openManager();
+        f.plugin.settings.store.remember=true;
+        m.run("open");f.flush();await settled();
+        for(let j=0;j<200;j++)f.ctx.PopoutWindowStore.listener();
+        assert.equal(f.timers.size,1);f.flush();
+        assert.equal(f.intervals.size,1);
+        f.plugin.stop();assert.equal(f.timers.size,0);assert.equal(f.intervals.size,0);
+        assert.equal(f.events.size,0);assert.equal(f.ctx.PopoutWindowStore.listener,null);
+    }
 });

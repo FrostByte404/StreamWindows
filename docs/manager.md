@@ -78,3 +78,9 @@ With **Find displays** enabled for this session, StreamWindows checks for change
 If fullscreen won’t start, focus the popout first. In windowed mode the title bar stays available for dragging. On Windows, Alt-click Maximize for normal maximization. On macOS, the standard window buttons keep their usual behavior.
 
 Preferences and layouts stay in the client’s local settings and data store. Saved layouts include streamer IDs, window sizes, positions and pin states. Saved volume preferences include streamer IDs and levels. Discord handles video decoding and playback.
+
+## Updates and diagnostics
+
+Choose **Advanced → Check for updates** to compare your plugin with the latest stable release on GitHub. If the check fails, use **Releases** to check manually. Download the installer for your system and review its recommendation. StreamWindows never installs a new version in the background.
+
+For troubleshooting, enable **Local diagnostics**, reproduce the problem, then choose **Preview report**. Review the contents before clicking **Save JSON** or copying the text. The report includes the platform, version, feature flags, counts and up to 30 recent diagnostic events. It omits streamer IDs, names, layout coordinates, audio levels, raw setup logs and file paths. Nothing is sent automatically. Turning off diagnostics clears the recorded events from memory.

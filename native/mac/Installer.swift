@@ -12,7 +12,7 @@ let help = [
     "Connect a previously built copy without downloading dependencies or rebuilding.",
     "Build the plugin without applying it to Discord. An already connected build will update.",
     "Remove only StreamWindows from this build. Keep the client and other plugins.",
-    "Rebuild using a verified 0.3.0 backup for this client. Requires an installed 0.9.0 copy."
+    "Rebuild using a verified 0.3.0 backup for this client. Requires an installed 1.0.0 copy."
 ]
 
 func locate() -> [URL] {
@@ -100,7 +100,7 @@ final class Installer: NSObject, NSApplicationDelegate, NSWindowDelegate {
         icon.imageScaling = .scaleProportionallyUpOrDown
         put(icon,30,26,48,46)
         label("StreamWindows",92,18,480,25)
-        label("Installer and plugin  •  v0.9.0",93,53,278,13,secondary:true)
+        label("Installer and plugin  •  v1.0.0",93,53,278,13,secondary:true)
         viewMode.selectedSegment = 0
         viewMode.target = self; viewMode.action = #selector(switchMode)
         put(viewMode,418,31,225,32)
@@ -127,7 +127,7 @@ final class Installer: NSObject, NSApplicationDelegate, NSWindowDelegate {
         advice.font = .systemFont(ofSize: 13)
         advice.textColor = .secondaryLabelColor
         put(advice,32,251,605,54)
-        button("Releases",#selector(releases),26,315,120,lock:false)
+        button("Check for updates",#selector(releases(_:)),26,315,185,lock:false)
         button("Privacy Settings",#selector(settings),225,315,159,lock:false)
         button("Install Tools",#selector(tools),383,315,135)
         button("Show Log",#selector(reveal),519,315,125,lock:false)
@@ -156,6 +156,8 @@ final class Installer: NSObject, NSApplicationDelegate, NSWindowDelegate {
                   let icon = NSImage(contentsOf: url), icon.isValid else {
                 fatalError("Missing or invalid installer icon")
             }
+            precondition(releaseMessage("v1.10.0")?.contains("available") == true)
+            precondition(releaseMessage("v1.0.0")?.contains("No newer") == true && releaseMessage("invalid") == nil)
             precondition(task.numberOfItems == 5 && !sources.isEmpty && source.numberOfItems > 0)
             precondition(!advanced && task.isHidden && !summary.isHidden)
             viewMode.selectedSegment = 1; displayMode()
@@ -164,8 +166,32 @@ final class Installer: NSObject, NSApplicationDelegate, NSWindowDelegate {
         }
         window.makeKeyAndOrderFront(nil); NSApp.activate(ignoringOtherApps: true)
     }
-    @objc func releases() {
-        NSWorkspace.shared.open(URL(string:"https://github.com/FrostByte404/StreamWindows/releases/latest")!)
+    func releaseMessage(_ tag: String) -> String? {
+        guard tag.range(of: #"^v[0-9]{1,6}\.[0-9]{1,6}\.[0-9]{1,6}\z"#, options:.regularExpression) != nil else { return nil }
+        return tag.compare("v1.0.0", options:.numeric) == .orderedDescending
+            ? "StreamWindows \(tag) is available." : "No newer stable release found. This installer includes v1.0.0."
+    }
+    @objc func releases(_ sender: NSButton) {
+        sender.isEnabled = false
+        sender.title = "Checking GitHub…"
+        var request = URLRequest(url: URL(string:"https://api.github.com/repos/FrostByte404/StreamWindows/releases/latest")!, timeoutInterval:8)
+        request.setValue("StreamWindows/1.0.0", forHTTPHeaderField:"User-Agent")
+        request.cachePolicy = .reloadIgnoringLocalCacheData
+        URLSession.shared.dataTask(with:request) { data, response, _ in
+            let json = data.flatMap { try? JSONSerialization.jsonObject(with:$0) as? [String:Any] }
+            let tag = (response as? HTTPURLResponse)?.statusCode == 200 ? json?["tag_name"] as? String : nil
+            DispatchQueue.main.async {
+                sender.isEnabled = true
+                sender.title = "Check for updates"
+                let alert = NSAlert()
+                alert.messageText = tag.flatMap(self.releaseMessage) ?? "Could not check GitHub. You can still install this version."
+                alert.addButton(withTitle:"Open Releases")
+                alert.addButton(withTitle:"Close")
+                if alert.runModal() == .alertFirstButtonReturn {
+                    NSWorkspace.shared.open(URL(string:"https://github.com/FrostByte404/StreamWindows/releases/latest")!)
+                }
+            }
+        }.resume()
     }
     func displayMode() {
         for view in advancedViews { view.isHidden = !advanced }
@@ -186,7 +212,7 @@ final class Installer: NSObject, NSApplicationDelegate, NSWindowDelegate {
     @objc func changed() {
         hint.stringValue = help[task.indexOfSelectedItem]
         discord.isEnabled = connects && process == nil
-        let titles = ["install":"Install StreamWindows", "update":"Update to 0.9.0", "link":"Repair connection",
+        let titles = ["install":"Install StreamWindows", "update":"Update to 1.0.0", "link":"Repair connection",
                       "rebuild":"Rebuild and repair", "ready":"Open Discord", "blocked":"Rescan",
                       "git":"Install Tools", "prepare":"Prepare and install"]
         startButton.title = advanced ? tasks[task.indexOfSelectedItem] + "…" : titles[plan] ?? "Rescan"
@@ -220,11 +246,11 @@ final class Installer: NSObject, NSApplicationDelegate, NSWindowDelegate {
         plan = parts[1]
         summary.stringValue = "Discord    " + (app as NSString).lastPathComponent +
             "   •   " + ((app as NSString).deletingLastPathComponent as NSString).lastPathComponent +
-            "\nPlugin      " + parts[4] + "   /   0.9.0 included\nSource     " +
+            "\nPlugin      " + parts[4] + "   /   1.0.0 included\nSource     " +
             (plan == "blocked" ? "Review in Advanced" : (root.isEmpty ? "New managed copy" : (root as NSString).lastPathComponent))
         summary.toolTip = app + "\n" + root
         advice.stringValue = parts[5]
-        status.stringValue = plan == "ready" ? "Connected and up to date." :
+        status.stringValue = plan == "ready" ? "Connected. This build matches the bundled plugin." :
             (["git","blocked"].contains(plan) ? "Action needed before setup." :
                 (running ? "Quit Discord with Command-Q before continuing." : "Review the recommendation and continue."))
         progress.doubleValue = plan == "ready" ? 5 : 0
@@ -343,7 +369,7 @@ final class Installer: NSObject, NSApplicationDelegate, NSWindowDelegate {
             try p.run(); process = p
             controls.forEach { $0.isEnabled = false }
             progress.doubleValue = probing ? 0 : 1
-            status.stringValue = probing ? "Checking setup…" : "Checking tools…"
+            status.stringValue = probing ? "Checking setup…" : "Step 1 of 5   ·   Checking tools…"
             log.string = ""
             timer = Timer.scheduledTimer(withTimeInterval:0.5,repeats:true) { _ in self.readLog() }
         } catch { probing = false; changed(); status.stringValue = error.localizedDescription }
@@ -355,9 +381,9 @@ final class Installer: NSObject, NSApplicationDelegate, NSWindowDelegate {
             $0.hasPrefix("Checking ") || $0.hasPrefix("Building ") || $0.hasPrefix("Applying ") ||
             $0.hasPrefix("Installing ") || $0.hasPrefix("Downloading ") || $0.hasPrefix("Verifying ")
         }) {
-            status.stringValue = String(line)
             let step = line.hasPrefix("Building ") ? 3 : (line.hasPrefix("Applying ") || line.hasPrefix("Verifying ") ? 4 : 2)
             progress.doubleValue = Swift.max(progress.doubleValue, Double(step))
+            status.stringValue = "Step \(Int(progress.doubleValue)) of 5   ·   \(line)"
         }
         if log.string != text { log.string = text; log.scrollToEndOfDocument(nil) }
     }
@@ -380,16 +406,16 @@ final class Installer: NSObject, NSApplicationDelegate, NSWindowDelegate {
             progress.doubleValue = 5
             if !advanced {
                 plan = "ready"
-                summary.stringValue = mod + "   •   StreamWindows 0.9.0 installed\n" + app
+                summary.stringValue = mod + "   •   StreamWindows 1.0.0 installed\n" + app
                 advice.stringValue = "Open Discord and enable StreamWindows in the client’s Plugins settings."
             }
         } else if !advanced {
             plan = "blocked"
-            advice.stringValue = "Review the log below, correct the issue and rescan."
+            advice.stringValue = log.string.components(separatedBy:"\n").last { $0.hasPrefix("Next step: ") } ?? "Review the log below, correct the issue and rescan."
         }
         changed()
         let error = log.string.components(separatedBy:"\n").last { $0.hasPrefix("Setup stopped.") }
-        status.stringValue = code == 0 ? String(log.string.split(separator:"\n").last ?? "Finished.") :
+        status.stringValue = code == 0 ? "Step 5 of 5   ·   " + String(log.string.split(separator:"\n").last ?? "Finished.") :
             (retry ? "Check App Management, then retry Repair connection. Your build is saved." : error ?? "Setup stopped. Check the log below and retry.")
     }
     func windowShouldClose(_ sender: NSWindow) -> Bool { process == nil }

@@ -1,0 +1,48 @@
+name: Publish StreamWindows v1.0.0
+on:
+  push:
+    branches: [main]
+    paths: [releases/v1.0.0.md]
+permissions: {}
+concurrency: release-v1-0-0
+jobs:
+  publish:
+    if: github.repository == 'FrostByte404/StreamWindows'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      actions: read
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          sparse-checkout: releases
+      - name: Promote the checked Windows and Mac files for this exact commit
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          tag=v1.0.0
+          if gh release view "$tag" >/dev/null 2>&1; then
+            echo "A release already exists. Leaving it untouched."
+            exit 0
+          fi
+          run=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/native.yml/runs?event=push&head_sha=$GITHUB_SHA&status=success" \
+            --jq '[.workflow_runs[] | select(.head_branch == "feature/standalone-installers")][0].id // empty')
+          [[ "$run" =~ ^[0-9]+$ ]] || { echo "No successful native build for this commit"; exit 1; }
+          files=(StreamWindows-1.0.0-Windows.exe StreamWindows-1.0.0-macOS-arm64.zip StreamWindows-1.0.0-macOS-x86_64.zip)
+          for platform in Windows macOS-arm64 macOS-x86_64; do
+            gh run download "$run" --name "StreamWindows-$platform" --dir packages
+          done
+          cp releases/v1.0.0.md "$RUNNER_TEMP/notes.md"
+          printf '\n[Build and launch checks](https://github.com/%s/actions/runs/%s)\n' "$GITHUB_REPOSITORY" "$run" >> "$RUNNER_TEMP/notes.md"
+          cd packages
+          for f in "${files[@]}"; do test -s "$f" && test ! -L "$f" || exit 1; done
+          sha256sum "${files[@]}" | tee SHA256SUMS.txt
+          gh release create "$tag" --target "$GITHUB_SHA" --title "StreamWindows 1.0.0" \
+            --notes-file "$RUNNER_TEMP/notes.md" --latest "${files[@]}" SHA256SUMS.txt
+          gh release download "$tag" --dir "$RUNNER_TEMP/verified"
+          (cd "$RUNNER_TEMP/verified" && sha256sum --check "$GITHUB_WORKSPACE/packages/SHA256SUMS.txt")
+          gh release view "$tag" --json url,isDraft,isPrerelease,assets --jq '{url,isDraft,isPrerelease,files:[.assets[].name]}'

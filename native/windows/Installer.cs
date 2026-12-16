@@ -9,7 +9,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Threading.Tasks;
 
-[assembly: System.Reflection.AssemblyVersion("0.9.0.0")]
+[assembly: System.Reflection.AssemblyVersion("1.0.0.0")]
 [assembly: System.Reflection.AssemblyProduct("StreamWindows Installer")]
 [assembly: System.Reflection.AssemblyDescription("StreamWindows for Vencord and Equicord")]
 
@@ -47,7 +47,7 @@ sealed class Installer : Form
         "Connect a verified existing build without reinstalling dependencies or rebuilding.",
         "Rebuild without applying to Discord. An already connected build will update.",
         "Remove StreamWindows from this build. Other plugins and the client mod stay in place.",
-        "Rebuild from a verified 0.3.0 backup. Requires an existing 0.9.0 installation."
+        "Rebuild from a verified 0.3.0 backup. Requires an existing 1.0.0 installation."
     };
     readonly ComboBox mod, task, source, discord;
     readonly Label status, hint;
@@ -100,7 +100,7 @@ sealed class Installer : Form
         viewMode.Items.AddRange(new object[]{"Standard","Advanced"}); viewMode.SelectedIndex=0;
         inputs.Add(viewMode);
         TextLine("StreamWindows",95,13,395,43,true).Font=new Font("Segoe UI",21,FontStyle.Bold);
-        TextLine("Installer and plugin   /   v0.9.0",98,56,393,25);
+        TextLine("Installer and plugin   /   v1.0.0",98,56,393,25);
         Add(new Panel{BackColor=Color.FromArgb(78,76,204)},30,94,644,3);
         mod=SelectBox("Client",117,240); mod.Items.AddRange(new object[]{"Vencord","Equicord"}); mod.SelectedIndex=0;
         Btn("Rescan",565,113,109,delegate { Scan(); });
@@ -114,7 +114,7 @@ sealed class Installer : Form
         advancedViews=Controls.Cast<Control>().Skip(before).ToArray();
         summary=TextLine("",30,160,644,89,true);
         advice=TextLine("",30,250,644,73);
-        Btn("Releases",30,337,123,delegate { Open("https://github.com/FrostByte404/StreamWindows/releases/latest"); },false);
+        Btn("Check for updates",30,337,185,CheckUpdates,false);
         Btn("Get Git",248,337,112,delegate { Open("https://git-scm.com/install/windows"); },false);
         Btn("Show log",562,337,112,delegate {
             if(logFile!=null) Open(logFile); else MessageBox.Show("The first log is created when setup starts.");
@@ -144,8 +144,36 @@ sealed class Installer : Form
         if (!smoke) Shown+=delegate { Scan(); };
         else {
             viewMode.SelectedIndex=1;
+            if(!ReleaseMessage("v1.10.0").Contains("available") || !ReleaseMessage("v1.0.0").Contains("No newer"))
+                throw new InvalidOperationException("Version comparison failed.");
             if(!Advanced || advancedViews.Length<8) throw new InvalidOperationException("Advanced controls missing.");
         }
+    }
+    static string ReleaseMessage(string tag) {
+        if(tag==null || !System.Text.RegularExpressions.Regex.IsMatch(tag,@"^v[0-9]{1,6}\.[0-9]{1,6}\.[0-9]{1,6}\z"))
+            throw new FormatException();
+        var latest=new Version(tag.Substring(1));
+        return latest>new Version("1.0.0") ? "StreamWindows "+tag+" is available." :
+            "No newer stable release found. This installer includes v1.0.0.";
+    }
+    async void CheckUpdates(object sender,EventArgs e) {
+        var button=(Button)sender;
+        button.Enabled=false; button.Text="Checking GitHub...";
+        string result;
+        try {
+            using(var http=new System.Net.Http.HttpClient()) {
+                http.Timeout=TimeSpan.FromSeconds(8);
+                http.DefaultRequestHeaders.UserAgent.ParseAdd("StreamWindows/1.0.0");
+                var json=await http.GetStringAsync("https://api.github.com/repos/FrostByte404/StreamWindows/releases/latest");
+                var release=new System.Web.Script.Serialization.JavaScriptSerializer().Deserialize<Dictionary<string,object>>(json);
+                result=ReleaseMessage(release["tag_name"] as string);
+            }
+        } catch { result="Could not check GitHub. You can still install this version."; }
+        if(IsDisposed)return;
+        button.Enabled=true; button.Text="Check for updates";
+        if(MessageBox.Show(this,result+"\n\nOpen the Releases page in your browser?","StreamWindows updates",
+          MessageBoxButtons.YesNo,MessageBoxIcon.Information)==DialogResult.Yes)
+            Open("https://github.com/FrostByte404/StreamWindows/releases/latest");
     }
     void Open(string path) {
         try { Process.Start(new ProcessStartInfo(path){ UseShellExecute=true }); }
@@ -187,7 +215,7 @@ sealed class Installer : Form
         if(Advanced) start.Text=task.Text+"...";
         else switch(plan) {
             case "install": start.Text="Install StreamWindows"; break;
-            case "update": start.Text="Update to 0.9.0"; break;
+            case "update": start.Text="Update to 1.0.0"; break;
             case "link": start.Text="Repair connection"; break;
             case "rebuild": start.Text="Rebuild and repair"; break;
             case "prepare": start.Text="Prepare and install"; break;
@@ -228,10 +256,10 @@ sealed class Installer : Form
             if(Path.GetFileName(path)==fields[3]) {source.SelectedItem=path;break;}
         }
         plan=fields[1];
-        summary.Text="Discord     "+discord.Text+"\r\nPlugin        "+fields[4]+"   /   0.9.0 included\r\nSource      "+
+        summary.Text="Discord     "+discord.Text+"\r\nPlugin        "+fields[4]+"   /   1.0.0 included\r\nSource      "+
             (plan=="blocked"?"Review in Advanced":SourcePath.Length==0?"New managed copy":Path.GetFileName(SourcePath));
         advice.Text=fields[5];
-        status.Text=plan=="ready"?"Connected and up to date.":
+        status.Text=plan=="ready"?"Connected. This build matches the bundled plugin.":
             (plan=="blocked"||plan=="git"?"Action needed before setup.":
             Running()?"Quit Discord from the system tray before continuing.":"Review the recommendation and continue.");
         progress.Value=plan=="ready"?100:0;
@@ -287,9 +315,9 @@ sealed class Installer : Form
         if(line==null) return;
         BeginInvoke(new Action(delegate {
             if(busy && !probing && new []{"Checking ","Installing ","Building ","Applying ","Verifying ","Downloading ","Fetching "}.Any(x=>line.StartsWith(x))) {
-                status.Text=line;
                 int stage=line.StartsWith("Building ")?60:line.StartsWith("Applying ")||line.StartsWith("Verifying ")?80:40;
                 progress.Value=Math.Max(progress.Value,stage);
+                status.Text="Step "+(progress.Value/20)+" of 5   /   "+line;
             }
             if(log.TextLength>56000) log.Text=log.Text.Substring(log.TextLength-32000);
             log.AppendText(line+Environment.NewLine);
@@ -317,7 +345,7 @@ sealed class Installer : Form
     async System.Threading.Tasks.Task Execute(bool check,bool detect) {
         probing=check;
         busy=true; foreach(var c in inputs)c.Enabled=false;
-        progress.Value=check?0:20; log.Clear(); status.Text=check?"Checking setup...":"Checking tools...";
+        progress.Value=check?0:20; log.Clear(); status.Text=check?"Checking setup...":"Step 1 of 5   /   Checking tools...";
         int code=-1;
         try {
             if(!check) {
@@ -348,12 +376,12 @@ sealed class Installer : Form
                 task.SelectedIndex=1; plan="link";
                 advice.Text="Build saved. Check the log, quit Discord and repair without rebuilding.";
             } else if(!Advanced && code==0) {
-                plan="ready"; summary.Text=mod.Text+"   /   StreamWindows 0.9.0 installed\r\n"+discord.Text;
+                plan="ready"; summary.Text=mod.Text+"   /   StreamWindows 1.0.0 installed\r\n"+discord.Text;
                 advice.Text="Open Discord and enable StreamWindows in the client's Plugins settings.";
             } else if(!Advanced) {
-                plan="blocked"; advice.Text="Review the log below, correct the issue and rescan.";
+                plan="blocked"; advice.Text=log.Lines.LastOrDefault(x=>x.StartsWith("Next step: ")) ?? "Review the log below, correct the issue and rescan.";
             }
-            status.Text=code==0 ? log.Lines.LastOrDefault(x=>x.Trim().Length>0) ?? "Finished." :
+            status.Text=code==0 ? "Step 5 of 5   /   "+(log.Lines.LastOrDefault(x=>x.Trim().Length>0) ?? "Finished.") :
                 (log.Text.Contains("Connection failed.")?"Build saved. Review the log and retry Repair connection.":log.Lines.LastOrDefault(x=>x.StartsWith("Setup stopped. "))??"Setup stopped. Check the log below, then retry.");
         } catch(Exception ex) { status.Text="Could not start setup.";log.AppendText(ex.Message); }
         finally {

@@ -109,10 +109,13 @@ function StreamCard({ tile, model: m }: StreamProps) {
 function Streams({ model: m }: Props) {
     const tiles = m.watched();
     const count = tiles.filter(t => m.getWindow(t)).length;
-    if (!tiles.length) return <p>Start watching a screen share in your call to manage it here.</p>;
+    if (!tiles.length) return <div className="vc-sw-card">
+        <strong>Ready for a screen share</strong>
+        <p>Join a call and watch a friend’s stream to open it here. You can design a layout before the call starts.</p>
+    </div>;
     return (
         <>
-            <p>{count} popped out · {tiles.length} watching</p>
+            <p className="vc-sw-count">{count} popped out · {tiles.length} watching · {m.monitors().length} displays detected</p>
             {m.focused && <Row title="Focus mode" hint="Temporarily arranged on one display.">
                 <button onClick={() => m.act(m.endFocus)}>Restore windows</button>
             </Row>}
@@ -444,6 +447,31 @@ function Mixer({ model: m }: Props) {
     </>;
 }
 
+function Support({ model: m }: Props) {
+    const [report, setReport] = useState("");
+    return <>
+        <div className="vc-sw-card">
+            <Row title="StreamWindows 1.0.0" hint={m.updateStatus || "Check GitHub for a newer stable version."}>
+                <button disabled={m.checking} onClick={() => void m.checkUpdates()}>Check for updates</button>
+                <a href={m.releasePage} target="_blank" rel="noreferrer">Releases ↗</a>
+            </Row>
+        </div>
+        <h3>Performance</h3>
+        <Toggle model={m} option="eco" label="Reduce background checks" hint="Slower position and interruption checks reduce background work." />
+        <h3>Diagnostics</h3>
+        <Toggle model={m} option="debug" label="Local diagnostics" hint="Keep up to 30 events in memory. Turning this off clears them." />
+        <p>The report includes feature settings, counts and any recorded events. It leaves out names, IDs and file paths. Nothing is uploaded.</p>
+        <div className="vc-sw-actions">
+            <button onClick={() => setReport(m.diagnosticReport())}>{report ? "Refresh report" : "Preview report"}</button>
+            {report && <>
+                <a download="StreamWindows-diagnostics.json" href={"data:application/json;charset=utf-8," + encodeURIComponent(report)}>Save JSON</a>
+                <button onClick={() => setReport("")}>Close report</button>
+            </>}
+        </div>
+        {report && <textarea aria-label="Diagnostics report" value={report} readOnly onFocus={e => e.currentTarget.select()} />}
+    </>;
+}
+
 function PageContent({ page, model: m }: Props & { page: Page; }) {
     const toggle = (option: Parameters<Model["changeSetting"]>[0], label: string, hint: string) =>
         <Toggle model={m} option={option} label={label} hint={hint} />;
@@ -479,14 +507,21 @@ function PageContent({ page, model: m }: Props & { page: Page; }) {
             {toggle("restore", "Restore after interruption", "Reopen popouts when viewing resumes in this call within two minutes. You may need to click Watch again.")}
         </>;
         case "Audio": return <Mixer model={m} />;
-        case "Advanced": return <>
-            <p>{m.monitors().length} known display(s)</p>
-            {toggle("eco", "Reduce background checks", "Slower position and interruption checks reduce background work.")}
-            {toggle("debug", "Local diagnostics", "Keep up to 30 events in memory. Turning this off clears them.")}
-            {m.options.debug && <pre>{m.log.join("\n") || "No recent events."}</pre>}
-        </>;
+        case "Advanced": return <Support key={String(m.options.debug)} model={m} />;
     }
 }
+
+const icons: Record<Page, string> = {
+    Streams: "M3 4h18v14H3z M8 21h8 M12 18v3 M10 8l5 3-5 3z",
+    Layouts: "M3 4h18v16H3z M13 4v16 M13 12h8",
+    General: "M4 7h5m4 0h7M4 17h9m4 0h3 M9 4h4v6H9z M13 14h4v6h-4z",
+    Appearance: "M12 3a9 9 0 1 0 0 18 9 9 0 1 0 0-18 M12 3v18 M15 7v10 M18 10v4",
+    Windows: "M3 4h14v12H3z M3 8h14 M7 19v1h14V8h-1",
+    Automation: "M14 2 4 14h7l-1 8 10-12h-7z",
+    Audio: "M3 10v4 M7 6v12 M12 3v18 M17 7v10 M21 10v4",
+    Shortcuts: "M2 5h20v14H2z M6 9h1m3 0h1m3 0h1m3 0h.1 M7 15h10",
+    Advanced: "M5 7 10 12 5 17 M12 17h7"
+};
 
 export function Manager({ model, modalProps }: Props & { modalProps: RenderModalProps; }) {
     useModel(model);
@@ -496,7 +531,12 @@ export function Manager({ model, modalProps }: Props & { modalProps: RenderModal
             <div id="vc-stream-windows-manager">
                 <nav aria-label="Stream Manager pages">
                     {pages.map(name => (
-                        <button key={name} aria-pressed={name === page} onClick={() => select(name)}>{name}</button>
+                        <button key={name} aria-pressed={name === page} onClick={() => select(name)}>
+                            <svg aria-hidden="true" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinejoin="round" strokeLinecap="round">
+                                <path d={icons[name]} />
+                            </svg>
+                            {name}
+                        </button>
                     ))}
                 </nav>
                 <section key={page} aria-label={page}>
@@ -505,7 +545,7 @@ export function Manager({ model, modalProps }: Props & { modalProps: RenderModal
                         {model.ready ? <PageContent model={model} page={page} /> : <p>Loading settings…</p>}
                     </ErrorBoundary>
                 </section>
-                <footer role="status">{model.status || "StreamWindows 0.9.0 · Settings are saved locally"}</footer>
+                <footer role="status">{model.status || "StreamWindows 1.0.0 · Settings are saved locally"}</footer>
             </div>
         </Modal>
     );

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// StreamWindows 0.9.0 for Vencord and Equicord. Userplugin for the Electron Discord desktop client.
+// StreamWindows 1.0.0 for Vencord and Equicord. Userplugin for the Electron Discord desktop client.
 
 import { addServerListElement, removeServerListElement, ServerListRenderPosition } from "@api/ServerList";
 import { findGroupChildrenByChildId, type NavContextMenuPatchCallback } from "@api/ContextMenu";
@@ -1223,7 +1223,65 @@ function saveDefault(t: Tile) {
     feedback("Saved display, position, size and pin for this streamer.");
 }
 
+const version = "1.0.0";
+const releasePage = "https://github.com/FrostByte404/StreamWindows/releases/latest";
+let checking: AbortController | undefined;
+let updateStatus = "";
+
+function releaseStatus(tag: unknown) {
+    if (typeof tag !== "string" || !/^v\d{1,6}\.\d{1,6}\.\d{1,6}$/.test(tag)) throw Error("Unexpected version");
+    const local = version.split(".").map(Number);
+    const remote = tag.slice(1).split(".").map(Number);
+    const diff = remote.findIndex((n, i) => n !== local[i]);
+    if (diff < 0) return "You have the latest stable version.";
+    return remote[diff] > local[diff] ? "Update available · " + tag : "Latest stable release · " + tag;
+}
+
+async function checkUpdates() {
+    if (checking || !enabled) return;
+    const controller = checking = new AbortController();
+    const timeout = window.setTimeout(() => controller.abort(), 8000);
+    updateStatus = "Checking GitHub…";
+    invalidate();
+    let result: string;
+    try {
+        const response = await fetch("https://api.github.com/repos/FrostByte404/StreamWindows/releases/latest", {
+            credentials: "omit", referrerPolicy: "no-referrer", cache: "no-store", signal: controller.signal
+        });
+        if (!response.ok) throw Error("Release unavailable");
+        result = releaseStatus((await response.json()).tag_name);
+    } catch {
+        result = "Could not check GitHub. Open Releases to check manually.";
+    } finally {
+        window.clearTimeout(timeout);
+    }
+    if (controller !== checking || !enabled) return;
+    checking = undefined;
+    updateStatus = result;
+    invalidate();
+}
+
+// Export counts and feature flags only. Layouts, identifiers, file paths,
+// keyboard bindings and free-form logs never enter this report.
+function diagnosticReport() {
+    const tiles = watched();
+    return JSON.stringify({
+        version, platform: isMac ? "macOS" : /^Win/.test(navigator.platform) ? "Windows" : "Other",
+        displays: monitors().length, enumerated: !!displays,
+        streams: tiles.length, windows: tiles.filter(t => getWindow(t)).length,
+        opening: pending.size, layouts: profile.presets.length, streamerDefaults: profile.friends.length,
+        focus: !!focusView, audio: profile.options.audio, independentStreams: mixer.size,
+        savedLevels: profile.volumes.length, temporaryMix: !!temporary,
+        autoTile: settings.store.autoTile, recovery: profile.options.restore,
+        storage: readOnly ? "unavailable" : "ready", economy: profile.options.eco,
+        events: profile.options.debug ? log.slice(-30) : []
+    }, null, 2);
+}
+
 const model = {
+    releasePage, checkUpdates, diagnosticReport,
+    get checking() { return !!checking; },
+    get updateStatus() { return updateStatus; },
     subscribe, revision: () => revision,
     get active() { return enabled && IS_DISCORD_DESKTOP; },
     get ready() { return ready; },
@@ -1319,6 +1377,7 @@ export default definePlugin({
         endFocus();
         delayedWindows.clear();
         enabled = false;
+        checking?.abort(); checking = undefined; updateStatus = "";
         generation++;
         resetPulse();
         closeManager();

@@ -4,7 +4,7 @@ import { realpathSync, mkdirSync, mkdtempSync, writeFileSync, readFileSync, exis
 import { join, dirname } from "node:path";
 import { tmpdir } from "node:os";
 import { fileURLToPath } from "node:url";
-import { apply, targetAt, plan } from "./worker.mjs";
+import { apply, targetAt, plan, recoveryHint } from "./worker.mjs";
 import { installedVersion, replaceAndBuild, verifyRenderer, inspect, rendererPath } from "../installer.mjs";
 import { execFileSync } from "node:child_process";
 
@@ -12,8 +12,9 @@ import { execFileSync } from "node:child_process";
 // without that fixture we can still run all current-version checks.
 const legacy = process.env.STREAMWINDOWS_LEGACY;
 const previous = process.env.STREAMWINDOWS_PREVIOUS;
-const fixtureFor = version => version === "0.8.0" ? previous : legacy;
-const bundle = "vc-stream-windows-grip vc-stream-windows-manager StreamWindows 0.9.0";
+const recent = process.env.STREAMWINDOWS_RECENT;
+const fixtureFor = version => version === "0.9.0" ? recent : version === "0.8.0" ? previous : legacy;
+const bundle = "vc-stream-windows-grip vc-stream-windows-manager StreamWindows 1.0.0";
 function fixture(t, name="Vencord", windows=false) {
     const root = realpathSync(mkdtempSync(join(tmpdir(), "SW test & paths ")));
     t.after(() => rmSync(root, {recursive:true,force:true}));
@@ -149,7 +150,7 @@ for(const name of ["Vencord","Equicord"]) for(const windows of [false,true]) {
         const f=managedFixture(t,name,windows);
         assert.equal(f.check().name,name);
         assert.equal(f.check().action,"install");
-        for (const version of ["0.5.0","0.7.0","0.8.0"]) {
+        for (const version of ["0.5.0","0.7.0","0.8.0","0.9.0"]) {
             if (!fixtureFor(version)) continue;
             f.copy(version);
             assert.equal(f.check().version,version);
@@ -160,7 +161,7 @@ for(const name of ["Vencord","Equicord"]) for(const windows of [false,true]) {
         assert.equal(readFileSync(f.file,"utf8"),"original");
         f.point(f.loader);
         assert.equal(f.check().action,"ready");
-        assert.equal(f.check().version,"0.9.0");
+        assert.equal(f.check().version,"1.0.0");
         rmSync(f.renderer); assert.equal(f.check().action,"rebuild");
         if (name==="Equicord") {
             f.config.SW_DETECT="0";
@@ -168,7 +169,7 @@ for(const name of ["Vencord","Equicord"]) for(const windows of [false,true]) {
         }
     });
 }
-for (const version of ["0.5.0","0.7.0","0.8.0"]) test("upgrade restores "+version+" on failure", {skip:!fixtureFor(version)}, t=>{
+for (const version of ["0.5.0","0.7.0","0.8.0","0.9.0"]) test("upgrade restores "+version+" on failure", {skip:!fixtureFor(version)}, t=>{
     const f=managedFixture(t,"Vencord",false);
     f.copy(version); f.build();
     const backups=join(f.root,"backups");
@@ -176,12 +177,12 @@ for (const version of ["0.5.0","0.7.0","0.8.0"]) test("upgrade restores "+versio
     assert.throws(()=>run(()=>{throw Error("broken build");}),/restored/);
     assert.equal(f.check().version,version);
     run(f.build);
-    assert.equal(installedVersion(inspect(f.root,"Vencord").installed),"0.9.0");
+    assert.equal(installedVersion(inspect(f.root,"Vencord").installed),"1.0.0");
     assert.equal(f.check().action,"link");
 });
 test("modified plugin, ambiguous copies and external loaders require explicit review",t=>{
     const f=managedFixture(t,"Vencord",false);
-    f.copy(previous ? "0.8.0" : "");
+    f.copy(recent ? "0.9.0" : "");
     writeFileSync(join(f.plugin,"ui.tsx"),"custom work");
     assert.throws(f.check,/Unrecognized edits/);
     const other=f.root+"-2";
@@ -213,3 +214,15 @@ if (["win32","darwin"].includes(process.platform)) {
         assert.match(probe(),/SWPLAN\|blocked\|Vencord\|\|Unknown\|Incomplete Discord files/);
     });
 }
+
+test("setup errors give targeted next steps without disclosing paths",()=>{
+    for(const [message,hint] of [
+        ["ENOSPC","disk space"],["unrecognized edits in ui.tsx","separate source"],
+        ["ENOTFOUND","connection"],["installation changed","Rescan"],
+        ["Previous plugin and build files restored","previous build"],["EPERM","permissions|App Management"]
+    ]) {
+        const result=recoveryHint(Error(message+" /Users/test/private"));
+        assert.match(result,new RegExp(hint,"i"));
+        assert.doesNotMatch(result,/private/);
+    }
+});

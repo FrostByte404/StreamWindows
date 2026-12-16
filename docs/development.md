@@ -29,7 +29,7 @@ Run these commands from the project root as your normal user. The command-line s
 4. If Discord already uses this checkout, answer **N** at the final installer prompt and restart Discord completely. Otherwise, quit Discord and answer **Y** to apply the build. Use only one client modification per Discord installation.
 5. Reopen Discord and enable **StreamWindows** on the client’s **Plugins** page. Keep the active checkout in place.
 
-Use a separate checkout when testing. Existing checkouts retain other user plugins and their current upstream revision. For upgrades from older releases, see [backups and recovery](setup.md#update-repair-or-remove). If a verified 0.3.0 backup is available for the selected client and plugin 0.9.0 is installed, choose **R** when offered to rebuild the older plugin.
+Use a separate checkout when testing. Existing checkouts retain other user plugins and their current upstream revision. For upgrades from older releases, see [backups and recovery](setup.md#update-repair-or-remove). If a verified 0.3.0 backup is available for the selected client and plugin 1.0.0 is installed, choose **R** when offered to rebuild the older plugin.
 
 ## Project map
 
@@ -51,7 +51,7 @@ Run the offline suite from the project root with Node.js 24.
 node --test test.mjs native/test.mjs
 ```
 
-To check the v0.5.0 and v0.7.0 upgrades, set `STREAMWINDOWS_LEGACY` to the `streamWindows` folder from commit `2a10208`. Set `STREAMWINDOWS_PREVIOUS` to the corresponding folder from `ef936c1` for v0.8.0. CI checks both folders. To include the optional UI tests, set `STREAMWINDOWS_TEST_ROOT` to the absolute path of a client checkout with esbuild installed. Tests simulate Discord stores, windows, React hooks, button presses and portals. They cannot verify compatibility with a live call.
+To check the v0.5.0 and v0.7.0 upgrades, set `STREAMWINDOWS_LEGACY` to the `streamWindows` folder from commit `2a10208`. Set `STREAMWINDOWS_PREVIOUS` to the corresponding folder from `ef936c1` for v0.8.0. Set `STREAMWINDOWS_RECENT` to the folder from `27d8d27` for v0.9.0. CI checks all three folders. To include the optional UI tests, set `STREAMWINDOWS_TEST_ROOT` to the absolute path of a client checkout with esbuild installed. Tests simulate Discord stores, windows, React hooks, button presses and portals. They cannot verify compatibility with a live call.
 
 ### Live call checklist
 
