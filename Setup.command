@@ -1,5 +1,5 @@
 #!/bin/bash
-# StreamWindows 0.4.1 | macOS preview
+# StreamWindows 0.5.0 | macOS preview
 # Compatible with the Bash shipped with macOS. Run as your own user.
 set -eu
 umask 077
@@ -13,7 +13,7 @@ case "${1:-}" in
     --tools-only) mode=tools ;;
     *) fail "Usage: bash Setup.command [--check | --tools-only]" ;;
 esac
-printf '\nStreamWindows 0.4.1   /   macOS preview\n\n  1. Vencord\n  2. Equicord\n  Q. Quit\n\n'
+printf '\nStreamWindows 0.5.0   /   macOS preview\n\n  1. Vencord\n  2. Equicord\n  Q. Quit\n\n'
 echo "Setup checks Git, Node.js, npm and pnpm. A separate prompt controls applying the build."
 read -r -p "Select a client [1/2/Q] " choice
 case "$choice" in

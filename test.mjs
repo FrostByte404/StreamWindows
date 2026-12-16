@@ -5,12 +5,14 @@ import { stripTypeScriptTypes } from "node:module";
 import test from "node:test";
 import vm from "node:vm";
 
-const code = stripTypeScriptTypes(readFileSync(new URL("./streamWindows/index.ts", import.meta.url), "utf8"))
-    .replace(/^import .*;$/gm, "").replace("export default definePlugin", "globalThis.plugin = definePlugin");
+const read = file => readFileSync(new URL("./streamWindows/" + file, import.meta.url), "utf8");
+const code = ["layout.ts", "index.ts"].map(f => stripTypeScriptTypes(read(f))
+    .replace(/^import .*;$/gm, "").replace(/^export function /gm, "function ")
+    .replace("export default definePlugin", "globalThis.plugin = definePlugin")).join("\n");
 const key = id => "guild:1:7:" + id;
 const handle = id => "DISCORD_CALL_TILE_POPOUT_7_" + key(id);
 function fakeWindow(left = -1920) {
-    const hooks = new Map(), handles = new Set(), styles = new Set();
+    const hooks = new Map();
     const mount = {
         async requestFullscreen(options) {
             w.fullscreenOptions = options;
@@ -19,16 +21,13 @@ function fakeWindow(left = -1920) {
         }
     };
     const w = {
-        hooks, handles, styles, innerWidth: 854, outerWidth: 854, outerHeight: 480, screenX: left, screenY: 0,
+        hooks, innerWidth: 854, outerWidth: 854, outerHeight: 480, screenX: left, screenY: 0,
         addEventListener(k, f) { hooks.set(k, f); },
         removeEventListener(k) { hooks.delete(k); },
         screen: { availLeft: left, availTop: 0, availWidth: 1920, availHeight: 1080 },
         document: {
-            head: { appendChild(s) { styles.add(s); } },
-            body: { appendChild(s) { handles.add(s); } },
             getElementById(id) { return id === "app-mount" ? mount : null; },
             async exitFullscreen() { this.fullscreenElement = null; hooks.get("fullscreenchange")?.(); },
-            createElement() { return { remove() { styles.delete(this); handles.delete(this); } }; },
             addEventListener(k, f) { hooks.set(k, f); },
             removeEventListener(k) { hooks.delete(k); }
         },
@@ -58,6 +57,17 @@ function fixture(block = false, db = new Map(), platform = "Win32") {
             addEventListener(event, fn) { assert.equal(event, "keydown"); listener = fn; },
             removeEventListener(event, fn) { assert.equal(listener, fn); listener = null; }
         },
+        ServerListRenderPosition: { Above: 0 },
+        addServerListElement(position, fn) { assert.equal(position,0);ctx.rail=fn; },
+        removeServerListElement(position, fn) { assert.equal(fn,ctx.rail);ctx.rail=null; },
+        Manager: "Manager", StreamSurface: "StreamSurface",
+        openModal(fn, options) {
+            assert.ok(!ctx.modal);
+            ctx.modal=fn({onClose:()=>ctx.closeModal("sw")});
+            ctx.afterClose=options.onCloseCallback;
+            return "sw";
+        },
+        closeModal(id) { assert.equal(id,"sw");ctx.modal=null;ctx.afterClose(); },
         definePlugin: p => p, OptionType: { BOOLEAN: 1 },
         definePluginSettings: opts => ({ store: Object.fromEntries(Object.entries(opts).map(([k,v]) => [k, v.default])) }),
         showNotification: async ({ body }) => messages.push(body),
@@ -202,23 +212,22 @@ test("windowed streams keep their draggable bar without hover and reserve space 
     f.windows.set("chat", chat);
     f.press("KeyP"); f.flush();
     const w = f.windows.get(handle("11"));
-    assert.equal(w.styles.size, 1);
-    const css = [...w.styles][0].textContent;
+    assert.equal(inside(f,"model.overlays.length"),2);
+    const css = inside(f,"model.borderlessCSS(model.config.compactBar)");
     assert.match(css, /titleBar_.*\{\s*display: flex !important/);
     assert.match(css, /margin: 8px 8px 0/);
     assert.match(css, /-webkit-app-region: drag/);
     assert.match(css, /winButton.*\{\s*-webkit-app-region: no-drag/);
     assert.match(css, /html:has\(\[data-popout-root\].*titleBar_.*\) #vc-stream-windows-grip \{ display: none/);
     assert.doesNotMatch(css, /data-sw-reveal|:hover/);
-    assert.equal(chat.styles.size, 0);
-    assert.equal(chat.handles.size, 0);
+    assert.ok(!inside(f,"model.overlays").some(o=>o.w===chat));
     assert.equal(w.hooks.has("mousemove"), false);
     assert.equal(w.hooks.has("mouseleave"), false);
     assert.equal(w.hooks.has("resize"), false);
     f.plugin.stop();
     f.flush();
-    assert.equal(w.handles.size, 0);
-    assert.equal(w.styles.size, 0);
+    assert.equal(inside(f,"model.overlays.length"),0);
+    assert.equal(f.ctx.rail,null);
     assert.equal(w.hooks.size, 0);
     assert.equal(f.db.size, 0);
 });
@@ -228,20 +237,20 @@ test("compact mode supplies an independent, inset drag handle", () => {
     f.plugin.settings.store.compactBar = true;
     f.press("KeyP"); f.flush();
     const w = f.windows.get(handle("11"));
-    const css = [...w.styles][0].textContent;
+    const css = inside(f,"model.borderlessCSS(model.config.compactBar)");
     assert.match(css, /titleBar_.*\{\s*display: none !important/);
-    assert.equal([...w.handles][0].id, "vc-stream-windows-grip");
+    assert.equal(inside(f,"model.grip"), "vc-stream-windows-grip");
     assert.match(css, /#vc-stream-windows-grip \{\s*position: fixed; top: 12px;[^}]+app-region: drag/);
     assert.doesNotMatch(css, /html:has\(\[data-popout-root\].*titleBar_.*\) #vc-stream-windows-grip/);
     f.plugin.stop();
-    assert.equal(w.handles.size, 0);
+    assert.equal(inside(f,"model.overlays.length"),0);
 });
 test("borderless off leaves Discord's own bar and behavior untouched", () => {
     const f = fixture();
     f.plugin.settings.store.compactBar = true;
     f.press("KeyP"); f.flush();
     const w = f.windows.get(handle("11"));
-    assert.equal(w.handles.size + w.styles.size + w.hooks.size, 0);
+    assert.equal(w.hooks.size, 0);
     f.plugin.stop();
 });
 const settled = () => new Promise(resolve => setImmediate(resolve));
@@ -264,7 +273,7 @@ test("F11 uses app-mount fullscreen per window, hides both drag surfaces and Esc
     assert.equal(w.fullscreenOptions.navigationUI, "hide");
     assert.equal(w.document.fullscreenElement, w.document.getElementById("app-mount"));
     assert.ok(!second.document.fullscreenElement);
-    assert.match([...w.styles][0].textContent, /html:has\(:fullscreen\).*titleBar_.*html:has\(:fullscreen\) #vc-stream-windows-grip \{ display: none/);
+    assert.match(inside(f,"model.borderlessCSS(model.config.compactBar)"), /html:has\(:fullscreen\).*titleBar_.*html:has\(:fullscreen\) #vc-stream-windows-grip \{ display: none/);
     assert.ok(trigger(w, "keydown", { key: "Escape" })); await settled();
     assert.equal(w.document.fullscreenElement, null);
     assert.equal(trigger(w, "keydown", { key: "Escape" }), false);
@@ -350,6 +359,7 @@ test("manager routes and shortcut reassignment preserve input and reject conflic
     const f = fixture(); await settled();
     assert.ok(f.menu("11")["Stream Manager"]);
     assert.equal(f.press("KeyM"), true);
+    assert.equal(f.ctx.modal.type,"Manager"); f.ctx.closeModal("sw");
     assert.ok(inside(f, 'binding("open",{code:"KeyM",ctrlKey:true,altKey:true})'));
     assert.ok(inside(f, 'binding("open",{code:"KeyA"})'));
     assert.equal(inside(f, 'binding("open",{code:"KeyJ",ctrlKey:true,shiftKey:true})'), "");
@@ -456,68 +466,6 @@ test("moving to another screen constrains oversize windows and respects fullscre
     assert.deepEqual(w.size,[1920,1080]);assert.deepEqual(w.xy,[0,0]);
 });
 
-// A small DOM substitute exercises the manager callbacks without requiring Discord.
-class ElementStub {
-    constructor(tag) {
-        this.tagName = tag.toUpperCase();
-        this.children = [];
-        this.style = {};
-        this.scrollTop = 0;
-        this.attrs = {};
-    }
-    setAttribute(name, v) { this.attrs[name] = v; }
-    appendChild(child) { child.remove(); child.parentElement = this; this.children.push(child); return child; }
-    append(...nodes) { for (const node of nodes) this.appendChild(node); }
-    attachShadow() { return this.shadow = this.appendChild(new ElementStub("root")); }
-    replaceChildren() { this.children = []; }
-    remove() {
-        if (!this.parentElement) return;
-        this.parentElement.children = this.parentElement.children.filter(x => x !== this);
-        this.parentElement = null;
-    }
-    all() { return [this, ...this.children.flatMap(c => c.all())]; }
-    querySelector(selector) {
-        return selector === "button.active" ? this.all().find(e => e.tagName === "BUTTON" && e.className === "active") : null;
-    }
-    focus() { this.focused = true; }
-    showModal() { this.open = true; }
-    close() { this.open = false; this.onclose(); }
-}
-test("manager tabs, preset editor, button, shortcut recording and cleanup",async()=>{
-    const f=fixture();
-    const body=new ElementStub("body");
-    f.ctx.document={createElement:name=>new ElementStub(name),body,querySelector:()=>null};
-    await settled();
-    const find=(selector)=>body.all().find(selector);
-    const button=name=>find(e=>e.tagName==="BUTTON" && e.textContent===name);
-    const click=name=>{const b=button(name); assert.ok(b,"missing "+name); b.onclick({stopPropagation(){}});};
-    click("Streams");
-    assert.ok(find(e=>e.open));
-    click("Pop out all"); f.flush();
-    click("Pin");click("Set default");
-    click("Layouts");
-    const name=find(e=>e.type==="text");name.value="<b>Game</b>";
-    click("Save current");
-    assert.ok(find(e=>e.textContent==="<b>Game</b>"));
-    click("Apply");
-    for(const tab of ["General","Appearance","Windows","Automation","Audio","Advanced","Shortcuts"]) {
-        click(tab);assert.ok(find(e=>e.tagName==="H2"));
-    }
-    click("Ctrl+Alt+M");
-    assert.ok(button("Press keys…").focused);
-    const dialog=find(e=>e.tagName==="DIALOG");
-    dialog.onkeydown({key:"L",code:"KeyL",ctrlKey:true,shiftKey:true,preventDefault(){},stopPropagation(){}});
-    assert.ok(button("Ctrl+Shift+L"));
-    click("Close");
-    assert.equal(f.press("KeyM"),false);
-    assert.equal(f.press("KeyL",{shiftKey:true,altKey:false}),true);
-    click("Return all");
-    assert.equal(f.windows.size,0);
-    f.plugin.stop();
-    assert.equal(body.children.length,0);
-    assert.equal(f.intervals.size,0);
-    assert.deepEqual(f.messages,[]);
-});
 test("manager handles unavailable screen enumeration and permissions",async()=>{
     const f=fixture();await settled();
     f.ctx.window.getScreenDetails=async()=>{throw Error("denied");};
@@ -527,25 +475,13 @@ test("manager handles unavailable screen enumeration and permissions",async()=>{
     await inside(f,"detectDisplays()");
     assert.equal(inside(f,"monitors().length"),2);
 });
-test("floating controls attach to the fullscreen mount and are removed when stopped",async()=>{
-    const f=fixture();await settled();f.press("KeyP");
-    const mount=new ElementStub("div");
-    for(const w of f.windows.values()){
-        w.document.getElementById=()=>mount;
-        w.document.createElement=name=>new ElementStub(name);
-    }
-    inside(f,"profile.options.floating=true");f.flush();
-    assert.equal(mount.children.length,2);
-    assert.ok(mount.all().some(e=>e.textContent==="Fullscreen"));
-    f.plugin.stop();assert.equal(mount.children.length,0);
-});
-
 test("Mac shortcuts, native title buttons and popout fullscreen", async () => {
     const f = fixture(false, new Map(), "MacIntel");
     const modifiers = { altKey: false, metaKey: true };
     f.plugin.settings.store.borderless = true;
     assert.equal(inside(f, 'keyLabel(profile.keys.manager)'), "Control+Command+M");
     assert.equal(f.press("KeyM", modifiers), true);
+    f.ctx.closeModal("sw");
     assert.equal(f.press("KeyM", { ...modifiers, ctrlKey: false }), false);
     assert.equal(f.press("KeyP"), false);
     assert.equal(f.press("KeyP", modifiers), true);
@@ -589,4 +525,157 @@ test("installer separates macOS data and POSIX commands from Windows commands", 
     }
     assert.deepEqual(toolArgs("npm", ["install"], true)[1], ["/d", "/c", "npm.cmd", "install"]);
     assert.deepEqual(toolArgs("npm", ["install"], false), ["npm", ["install"]]);
+});
+
+test("React migration contains no direct element edits, shadow roots or HTML injection", () => {
+    for (const file of ["index.ts", "ui.tsx", "layout.ts"]) {
+        const text = read(file).replaceAll("React.createElement", "");
+        assert.doesNotMatch(text, /\.(?:createElement|appendChild|prepend|replaceChildren|insertBefore|insertAdjacentHTML|attachShadow|removeChild|setAttribute|classList|innerHTML|outerHTML|textContent)\b|dangerouslySetInnerHTML|\.style\s*[.=]/);
+    }
+});
+test("manager is a single Discord modal and disabling releases listeners and timers", async () => {
+    const f=fixture(); await settled(); f.flush();
+    assert.equal(f.intervals.size,0);
+    assert.equal(f.ctx.rail().type,"StreamSurface");
+    const model=f.ctx.rail().props.model;
+    let updates=0;
+    const unsubscribe=model.subscribe(()=>updates++);
+    model.openManager();
+    model.openManager();
+    assert.equal(f.ctx.modal.props.model,model);
+    assert.equal(f.intervals.size,1);
+    model.changeSetting("button",false);
+    assert.ok(updates>0);
+    unsubscribe();
+    const last=updates;
+    f.plugin.stop();
+    assert.equal(f.ctx.modal,null);
+    assert.equal(f.ctx.rail,null);
+    assert.equal(f.intervals.size,0);
+    assert.equal(f.timers.size,0);
+    assert.equal(updates,last);
+});
+test("late popout mounts are retried and idle polling ends when the target exists", async () => {
+    const f=fixture(); await settled();
+    const w=fakeWindow(), lookup=w.document.getElementById;
+    w.document.getElementById=()=>null;
+    f.windows.set(handle("11"),w);f.flush();
+    assert.equal(f.intervals.size,1);
+    w.document.getElementById=lookup;
+    for(const tick of f.intervals.values())tick();
+    assert.equal(f.intervals.size,0);
+    assert.equal(inside(f,"model.overlays.length"),1);
+    f.plugin.stop();
+});
+test("store pin state wins over a local fallback and model updates stop after disable", async () => {
+    const f=fixture();await settled();f.press("KeyP");f.flush();
+    const m=f.ctx.rail().props.model, t=m.watched()[0];
+    f.ctx.PopoutWindowStore.getIsAlwaysOnTop=k=>k===t.key;
+    assert.equal(m.isPinned(t),true);
+    f.plugin.stop();
+    const count=f.actions.length;
+    m.act(()=>m.setPin(t,false));
+    assert.equal(f.actions.length,count);
+});
+
+// Use the checkout's esbuild for component tests. A precompiled CommonJS
+// module can also be supplied by a developer with a different TSX compiler.
+import { createRequire } from "node:module";
+import { resolve } from "node:path";
+function compileViews() {
+    if (process.env.STREAMWINDOWS_TEST_UI) return readFileSync(process.env.STREAMWINDOWS_TEST_UI, "utf8");
+    const require = createRequire(resolve(process.env.STREAMWINDOWS_TEST_ROOT || ".", "package.json"));
+    let path;
+    try { path=require.resolve("esbuild"); } catch { return null; }
+    return require(path).transformSync(read("ui.tsx"), {
+        loader: "tsx", format: "cjs", target: "es2022", jsx: "automatic"
+    }).code;
+}
+const compiled = compileViews();
+const componentTest = compiled ? test : (name, fn) => test(name, {skip:"Set STREAMWINDOWS_TEST_ROOT to the client source folder with esbuild."}, fn);
+
+// Simulate JSX and hooks so controls exercise the controller without editing Discord.
+function renderHarness(f) {
+    const state=new Map();
+    let path, idx;
+    const jsx=(type,props,key)=>({type,props,key});
+    const runtime={jsx,jsxs:jsx,Fragment:"fragment"};
+    const hooks={
+        useSyncExternalStore(_subscribe,read){return read();},
+        useState(initial) {
+            const id=path+"/"+idx++;
+            if(!state.has(id))state.set(id,initial);
+            return [state.get(id),value=>state.set(id,value)];
+        }
+    };
+    const shared={React:hooks,useState:hooks.useState,Modal:"modal",ReactDOM:{
+        createPortal:(child,node,key)=>jsx("portal",{children:child,node},key)
+    }};
+    const modules={"react/jsx-runtime":runtime,"@webpack/common":shared,"@components/ErrorBoundary":"guard","./style.css":{}};
+    const mod={exports:{}};
+    vm.runInNewContext(compiled,{module:mod,exports:mod.exports,require:id=>{
+        assert.ok(id in modules,"Unknown import "+id);return modules[id];
+    }});
+    Object.assign(f.ctx,mod.exports);
+    const model=f.ctx.rail().props.model;
+    function render(root) {
+        const all=[];
+        function visit(el,location) {
+            if(Array.isArray(el))return el.forEach((child,i)=>visit(child,location+"/"+(child?.key??i)));
+            if(el==null || typeof el!=="object")return;
+            const {type,props}=el;
+            if(typeof type==="function") {
+                path=location+":"+type.name;idx=0;
+                return visit(type(props),location+"/"+type.name);
+            }
+            all.push(el);
+            visit(props.children,location+"/"+type);
+        }
+        visit(root,"root");
+        return all;
+    }
+    const manager=()=>render(f.ctx.modal);
+    const surface=()=>render(f.ctx.rail());
+    const button=name=>manager().find(el=>el.type==="button"&&el.props.children===name);
+    const click=name=>{const b=button(name);assert.ok(b,"Missing "+name);b.props.onClick();};
+    return {model,manager,surface,click,button};
+}
+componentTest("manager navigates all nine pages, saves layouts, edits keys and returns windows",async()=>{
+    const f=fixture();await settled();
+    const {manager,surface,click,button}=renderHarness(f);
+    surface().find(el=>el.type==="button").props.onClick();
+    click("Pop out all");f.flush();click("Pin");click("Set default");click("Layouts");
+    const input=manager().find(el=>el.props["aria-label"]==="Layout name");
+    input.props.onChange({currentTarget:{value:"Gaming"}});
+    click("Save current");click("Apply");
+    assert.equal(f.db.get("StreamWindows:manager:self").presets[0].name,"Gaming");
+    for(const tab of ["General","Appearance","Windows","Automation","Audio","Advanced","Shortcuts"]){
+        click(tab);assert.ok(manager().some(e=>e.type==="h2"&&e.props.children===tab));
+    }
+    click("Ctrl+Alt+M");
+    button("Press keys…").props.onKeyDown({key:"L",nativeEvent:{code:"KeyL",ctrlKey:true,shiftKey:true},preventDefault(){},stopPropagation(){}});
+    assert.ok(button("Ctrl+Shift+L"));
+    click("Streams");click("Return all");
+    assert.equal(f.windows.size,0);
+    f.plugin.stop();
+});
+componentTest("React portals isolate each popout and preserve drag, pin and return controls",async()=>{
+    const f=fixture();await settled();
+    const {model,surface}=renderHarness(f);
+    f.plugin.settings.store.borderless=true;
+    model.changeSetting("floating",true);
+    model.changeSetting("button",false);
+    f.press("KeyP");f.flush();
+    const nodes=surface();
+    assert.equal(nodes.filter(n=>n.type==="portal").length,2);
+    const first=nodes.find(n=>n.type==="portal");
+    assert.equal(first.props.node,f.windows.get(handle("11")).document.getElementById("app-mount"));
+    assert.equal(nodes.filter(n=>n.props.id==="vc-stream-windows-grip").length,2);
+    nodes.find(n=>n.props.children==="Pin").props.onClick();
+    assert.equal(f.actions.at(-1).key,handle("11"));
+    nodes.find(n=>n.props.children==="Return").props.onClick();
+    f.flush();
+    assert.equal(surface().filter(n=>n.type==="portal").length,1);
+    assert.equal(f.windows.size,1);
+    f.plugin.stop();
 });

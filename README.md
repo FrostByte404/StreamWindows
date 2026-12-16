@@ -1,8 +1,16 @@
 # StreamWindows
 
-**0.4.1 preview · Windows and macOS desktop · Vencord and Equicord**
+**0.5.0 React preview · Windows and macOS desktop · Vencord and Equicord**
 
 Pop out individual Discord screen shares and arrange them across displays. One plugin includes the Stream Manager, named layouts, per-streamer defaults, shortcuts, floating controls and optional window recovery. Each platform has a launcher for the same source-build installer. This is an independent user plugin. It has not been accepted into either client's official catalog.
+
+## What changed in 0.5.0
+
+Open the manager from the split-window icon in the left server list while connected to a call. The keyboard shortcut, watched-stream menu and plugin settings still work. Restart Discord fully after enabling the plugin if prompted to load ServerListAPI.
+
+React renders the manager as a Discord modal. Portals display floating controls and an optional drag handle in each existing stream window. Discord continues playing the original stream. The plugin still needs to locate the popout, measure the video and title bar, and use input and fullscreen APIs. Discord changes to those elements could affect sizing and dragging.
+
+Keep the complete extracted folder together. This preview uses four source files. To try it separately from your working build, use a separate source checkout. If you use the existing checkout, the installer backs up its previous source and build when available. The automatic downgrade option only targets 0.3.0.
 
 ## Install on macOS
 
@@ -21,13 +29,13 @@ For a portable prerequisite setup without building, run `bash Setup.command --to
 
 ## Windows
 
-### Update from 0.3.0 or 0.4.0
+### Update from 0.3.0, 0.4.0 or 0.4.1
 
 1. Extract the whole ZIP and double-click **Setup.cmd**. Choose **1** for Vencord or **2** for Equicord.
 2. Choose the number beside your existing source folder. For a default Vencord setup, look for `%LOCALAPPDATA%\StreamWindows\clients\Vencord`. If missing, use **P** to paste the folder that contains package.json and src. **N** downloads another checkout.
 3. Confirm the build with **Y**. Press Enter to reuse working dependencies. If dependencies are missing or outdated, repeat with a refresh.
 4. If Discord already loads that checkout, choose **N** at the final installer prompt. Fully quit Discord from its system tray icon, then reopen it.
-5. Enable **StreamWindows** on your mod's Plugins page. Click outside chat and press **Ctrl+Alt+M**. You can also use the plugin settings, the **Streams** button during a call, or the context menu on a watched stream.
+5. Enable **StreamWindows** on your mod's Plugins page. Click outside chat and press **Ctrl+Alt+M**. You can also use the plugin settings, the split-window icon in the server list during a call, or the context menu on a watched stream.
 
 Keep the active source checkout in place. The installer leaves other user plugins in the chosen checkout and does not automatically pull new upstream code. It refuses to overwrite an unrecognized version of StreamWindows.
 
@@ -63,7 +71,7 @@ Change bindings under **Shortcuts**. Click a binding and press a new combination
 
 - **Layouts** saves up to 24 named arrangements of visible, windowed streams. Applying a layout turns off auto-tile, matches streamers first and assigns remaining slots to other watched shares. Extra streams stay where they are. Applying never subscribes you to an unwatched share.
 - **Set default** on a popped-out stream saves its size, position and pin for that streamer across calls. Up to 50 defaults are stored. Forget individual defaults on the Layouts page. Use the manager pin for consistent saved pin states.
-- **General** controls the call button, pinning new windows and whether to apply streamer defaults. If Discord changes its call controls, the plugin can show a separate Streams button while watching.
+- **General** controls the server-list shortcut, pinning new windows and whether to apply streamer defaults.
 - **Appearance** controls borderless fullscreen, an optional compact drag handle, bottom-center floating controls and their opacity. Borderless keeps a draggable title bar visible in windowed mode. Double-click the picture or use the configured shortcut for video fullscreen. On Windows, Alt-click Maximize to maximize normally. If fullscreen from the manager is blocked, focus the popout first.
 - **Windows** enables edge snapping within 12 pixels and fits the video ratio after resizing settles. It uses 16:9 until video dimensions load. Remember stores up to 50 call-specific positions per account. Streamer defaults take priority. Auto-tile overrides saved positioning and sizing.
 - **Find displays** requests screen information when supported. If denied or unavailable, drag a popout onto the other monitor to make it appear in the picker. Windows can enforce minimum sizes and positioning limits. Exit fullscreen and use Bring here to recover windows after unplugging a monitor.
@@ -75,17 +83,18 @@ Preferences and layouts are stored locally using the client's settings and data 
 
 ## Testing and recovery
 
-Run `node --test test.mjs` with Node.js 24 for offline tests against simulated Discord stores, windows and UI elements. These tests cannot confirm live client compatibility. This version needs live testing on both clients and operating systems. On a Mac, verify the title buttons, Dock, Spaces and cross-monitor moves while in a call.
+Run `node --test test.mjs` with Node.js 24 for offline tests against simulated Discord stores and windows. To include the two UI tests, set the environment variable `STREAMWINDOWS_TEST_ROOT` to the absolute path of a client checkout with esbuild installed. These tests simulate React hooks, button presses and portals. These tests cannot confirm live client compatibility. This version needs live testing on both clients and operating systems. On a Mac, verify the title buttons, Dock, Spaces and cross-monitor moves while in a call.
 
-1. Open two watched streams, drag one to a second display, pin it, and save a layout.
-2. Return both, reapply the layout and check their positions. Try fullscreen and Escape. Verify the title bar returns.
+1. Check the server-list icon appears in a call and disappears after leaving. Open two watched streams, drag one to a second display, resize from each edge, pin it and save a layout.
+2. Return both, reapply the layout and check their positions. Try fullscreen and Escape. Check that the taskbar or Dock hides in fullscreen and the title bar returns on exit. Test both the default bar and compact handle. Check the controls while the main Discord window is minimized and when the server list is hidden.
 3. Enable recovery and have a stream restart. Resume viewing if necessary. Check that manual Return keeps it closed.
 4. If isolated audio is available, change one share's volume and verify the other share and voice chat are unaffected.
+5. Disable the plugin with popouts open. Check the shortcut, drag handle and floating controls disappear. Enable it again and check that each control appears once.
 
-A failed build attempts to restore the previous plugin and bundle. To return to version 0.3.0 after a successful upgrade, run this same setup again, select the same checkout and choose **R** when offered. This option requires an intact 0.3.0 source backup for the selected mod and an unchanged 0.4.1 plugin. It rebuilds the older plugin against the current checkout. It does not downgrade the client or change Discord settings.
+A failed build attempts to restore the previous plugin and bundle. To return to version 0.3.0 after a successful upgrade, run this same setup again, select the same checkout and choose **R** when offered. This option requires an intact 0.3.0 source backup for the selected mod and an unchanged 0.5.0 plugin. It rebuilds the older plugin against the current checkout. It does not downgrade the client or change Discord settings.
 
 ## Repository contents
 
-Keep the source in `streamWindows/index.ts`, the installer, tests, and documentation together. Keep client checkouts, builds, personal settings, logs and release archives outside version control. Preserve the specified line endings to allow installer version checks.
+Keep the entire `streamWindows` folder, installer, tests and documentation together. Window actions and settings live in `index.ts`, placement math in `layout.ts`, React components in `ui.tsx` and manager styles in `style.css`. Keep client checkouts, builds, personal settings, logs and release archives outside version control. Preserve the specified line endings to allow installer version checks.
 
 For the project-specific requirements and known blockers to official inclusion, see [the submission checklist](SUBMISSION.md).
