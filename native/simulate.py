@@ -8,7 +8,7 @@ node=shutil.which('node')
 for client,arch in [('Vencord','arm64'),('Equicord','x86_64')]:
  with tempfile.TemporaryDirectory(prefix="Desktop Setup & Tests ") as root:
   d=Path(root)
-  repo=d/'source & build'
+  repo=d/'Library/Application Support/StreamWindows/clients'/client
   app=d/'Library/Application Support/discord/app-0.0.427/Discord.app'
   res=app/'Contents/Resources'
   for folder in (res,repo/'src/plugins',repo/'scripts/build',d/'bin'):
@@ -54,14 +54,22 @@ if (!process.env.BLOCK) {
 exec "{node}" --require "$HOME/fake-mac.cjs" "$@"''')
   cache=d/"Library/Application Support/StreamWindows/tools"/("node-v24.24.0-darwin-"+("arm64" if arch=="arm64" else "x64"))
   cache.mkdir(parents=True);(cache/"bin").symlink_to(d/'bin')
-  def invoke(action,block=False):
-   env=dict(os.environ,PATH=str(d/'bin')+':'+os.environ['PATH'],HOME=root,SW_SOURCE=str(repo),SW_DISCORD=str(app),SW_CLIENT=client,SW_ACTION=action)
+  def invoke(action,block=False,plan='',fails=False):
+   env=dict(os.environ,PATH=str(d/'bin')+':'+os.environ['PATH'],HOME=root,SW_SOURCE=str(repo),SW_PLAN=plan,SW_DETECT="1",SW_DISCORD=str(app),SW_CLIENT=client,SW_ACTION=action)
    if block:env['BLOCK']='yes'
    result=subprocess.run(['bash','Setup.command','--desktop'],env=env,stdin=subprocess.DEVNULL,capture_output=True,timeout=12,text=True)
-   assert result.returncode==int(block),result.stdout+result.stderr
+   assert result.returncode==int(block or fails),result.stdout+result.stderr
    if block:assert "Connection failed." in result.stderr, result.stdout+result.stderr
-  invoke('install',True)
-  invoke('link')
+   return result.stdout+result.stderr
+  assert "SWPLAN|install|" in invoke('probe')
+  assert not (repo/'builds').exists()
+  assert "installation changed" in invoke('auto',plan='link',fails=True)
+  assert not (repo/'builds').exists()
+  invoke('auto',True,'install')
+  assert "SWPLAN|link|" in invoke('probe')
+  invoke('auto',plan='link')
+  assert "SWPLAN|ready|" in invoke('probe')
+  invoke('auto',plan='ready')
   assert (repo/'builds').read_text().count('x')==1
   invoke('install')
   assert (repo/'attempts').read_text()=='**'

@@ -266,7 +266,7 @@ export function Manager({ model, modalProps }: Props & { modalProps: RenderModal
                         {model.ready ? <PageContent model={model} page={page} /> : <p>Loading settings…</p>}
                     </ErrorBoundary>
                 </section>
-                <footer role="status">{model.status || "StreamWindows 0.5.0 · Settings are saved locally"}</footer>
+                <footer role="status">{model.status || "StreamWindows 0.7.0 · Settings are saved locally"}</footer>
             </div>
         </Modal>
     );

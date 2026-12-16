@@ -12,7 +12,7 @@ let help = [
     "Connect a previously built copy without downloading dependencies or rebuilding.",
     "Build the plugin without applying it to Discord. An already connected build will update.",
     "Remove only StreamWindows from this build. Keep the client and other plugins.",
-    "Rebuild using a verified 0.3.0 backup for this client. Requires an installed 0.5.0 copy."
+    "Rebuild using a verified 0.3.0 backup for this client. Requires an installed 0.7.0 copy."
 ]
 
 func locate() -> [URL] {
@@ -47,9 +47,17 @@ final class Installer: NSObject, NSApplicationDelegate, NSWindowDelegate {
     let hint = NSTextField(wrappingLabelWithString: ""), status = NSTextField(wrappingLabelWithString: "")
     var controls = [NSControl]()
     var sources = [String](), targets = [String]()
+    let viewMode = NSSegmentedControl(labels:["Standard", "Advanced"], trackingMode:.selectOne, target:nil, action:nil)
+    let summary = NSTextField(wrappingLabelWithString:"")
+    let advice = NSTextField(wrappingLabelWithString:"")
+    var advancedViews = [NSView]()
+    var advanced: Bool { viewMode.selectedSegment == 1 }
+    var plan = "blocked"
+    var probing = false
     var startButton: NSButton!
     var process: Process?
     var logURL: URL?
+    var lastSetupLog: URL?
     var timer: Timer?
     var mod: String { client.selectedSegment == 0 ? "Vencord" : "Equicord" }
     var mode: String { modes[task.indexOfSelectedItem] }
@@ -88,17 +96,22 @@ final class Installer: NSObject, NSApplicationDelegate, NSWindowDelegate {
         editMenu.addItem(withTitle: "Select All", action: #selector(NSText.selectAll(_:)), keyEquivalent: "a")
         NSApp.mainMenu = menu
         let icon = NSImageView()
-        icon.image = NSImage(systemSymbolName: "rectangle.on.rectangle", accessibilityDescription: nil)
+        icon.image = NSApp.applicationIconImage
         icon.imageScaling = .scaleProportionallyUpOrDown
-        icon.contentTintColor = .systemIndigo
         put(icon,30,26,48,46)
         label("StreamWindows",92,18,480,25)
-        label("Installer 0.6.2   •   Plugin 0.5.0",93,53,480,13,secondary:true)
+        label("Installer and plugin  •  v0.7.0",93,53,278,13,secondary:true)
+        viewMode.selectedSegment = 0
+        viewMode.target = self; viewMode.action = #selector(switchMode)
+        put(viewMode,418,31,225,32)
+        controls.append(viewMode)
         let rule = NSBox(); rule.boxType = .separator; put(rule,30,91,610,1)
         label("Client",30,119,100)
-        client.selectedSegment = 0; client.target = self; client.action = #selector(refreshSources)
+        client.selectedSegment = 0; client.target = self; client.action = #selector(selectClient)
         client.segmentStyle = .rounded
         put(client,133,111,255,32)
+        button("Rescan",#selector(scan),535,111,109)
+        let before = window.contentView!.subviews.count
         label("Action",30,164,100)
         task.addItems(withTitles: tasks); task.target = self; task.action = #selector(changed)
         put(task,132,157,252,32)
@@ -108,14 +121,20 @@ final class Installer: NSObject, NSApplicationDelegate, NSWindowDelegate {
         button("Choose…",#selector(pickSource),535,232,109)
         label("Discord",30,286,100); put(discord,132,279,399,32)
         button("Locate…",#selector(pickApp),535,277,109)
-        button("Rescan",#selector(scan),126,315,100)
+        advancedViews = Array(window.contentView!.subviews.dropFirst(before))
+        summary.font = .systemFont(ofSize: 14, weight: .semibold)
+        put(summary,32,166,605,83)
+        advice.font = .systemFont(ofSize: 13)
+        advice.textColor = .secondaryLabelColor
+        put(advice,32,251,605,54)
+        button("Releases",#selector(releases),26,315,120,lock:false)
         button("Privacy Settings",#selector(settings),225,315,159,lock:false)
         button("Install Tools",#selector(tools),383,315,135)
         button("Show Log",#selector(reveal),519,315,125,lock:false)
         controls += [client,task,source,discord]
         status.font = .systemFont(ofSize: 13, weight: .medium)
         put(status,30,365,610,42)
-        progress.isIndeterminate = true; progress.style = .bar; progress.isDisplayedWhenStopped = true
+        progress.isIndeterminate = false; progress.maxValue = 5; progress.style = .bar; progress.isDisplayedWhenStopped = true
         put(progress,30,409,610,10)
         let scroll = NSScrollView()
         scroll.borderType = .bezelBorder; scroll.hasVerticalScroller = true
@@ -129,7 +148,7 @@ final class Installer: NSObject, NSApplicationDelegate, NSWindowDelegate {
         label("Quit Discord before applying changes.",30,600,380,12,secondary:true)
         startButton = button("Continue…",#selector(start),432,587,213)
         startButton.keyEquivalent = "\r"
-        refreshSources(); changed()
+        refreshSources(); displayMode(); changed()
         if !CommandLine.arguments.contains("--smoke-test") { scan() } else { targets = [""] }
         if CommandLine.arguments.contains("--smoke-test") {
             guard let file = Bundle.main.object(forInfoDictionaryKey: "CFBundleIconFile") as? String,
@@ -138,14 +157,82 @@ final class Installer: NSObject, NSApplicationDelegate, NSWindowDelegate {
                 fatalError("Missing or invalid installer icon")
             }
             precondition(task.numberOfItems == 5 && !sources.isEmpty && source.numberOfItems > 0)
+            precondition(!advanced && task.isHidden && !summary.isHidden)
+            viewMode.selectedSegment = 1; displayMode()
+            precondition(!task.isHidden && summary.isHidden)
             exit(0)
         }
         window.makeKeyAndOrderFront(nil); NSApp.activate(ignoringOtherApps: true)
     }
+    @objc func releases() {
+        NSWorkspace.shared.open(URL(string:"https://github.com/FrostByte404/StreamWindows/releases/latest")!)
+    }
+    func displayMode() {
+        for view in advancedViews { view.isHidden = !advanced }
+        summary.isHidden = advanced
+        advice.isHidden = advanced
+    }
+    @objc func switchMode() {
+        displayMode()
+        if advanced {
+            status.stringValue = "Review your client, source and Discord selection."
+            changed()
+        } else { selectClient() }
+    }
+    @objc func selectClient() {
+        refreshSources()
+        if advanced { changed() } else { check(false) }
+    }
     @objc func changed() {
         hint.stringValue = help[task.indexOfSelectedItem]
-        discord.isEnabled = connects
-        startButton.title = tasks[task.indexOfSelectedItem] + "…"
+        discord.isEnabled = connects && process == nil
+        let titles = ["install":"Install StreamWindows", "update":"Update to 0.7.0", "link":"Repair connection",
+                      "rebuild":"Rebuild and repair", "ready":"Open Discord", "blocked":"Rescan",
+                      "git":"Install Tools", "prepare":"Prepare and install"]
+        startButton.title = advanced ? tasks[task.indexOfSelectedItem] + "…" : titles[plan] ?? "Rescan"
+    }
+    func check(_ detect: Bool) {
+        plan = "blocked"
+        progress.doubleValue = 0
+        advice.stringValue = "Checking local tools and client files. No downloads or changes to Discord."
+        summary.stringValue = app.isEmpty ? "Discord not found" : app
+        if app.isEmpty {
+            advice.stringValue = "Launch Discord, click Rescan, then quit it with Command-Q. You can also use Locate in Advanced."
+            status.stringValue = "Choose a Discord installation to continue."
+            changed(); return
+        }
+        probing = true
+        execute(detect)
+    }
+    func showPlan() {
+        let line = log.string.components(separatedBy:"\n").last { $0.hasPrefix("SWPLAN|") } ?? ""
+        let parts = line.components(separatedBy:"|")
+        guard parts.count == 6, ["Vencord","Equicord"].contains(parts[2]) else {
+            status.stringValue = "Setup check failed. Review the log and rescan."
+            advice.stringValue = "Check Git and Apple Command Line Tools."
+            plan = "blocked"; changed(); return
+        }
+        client.selectedSegment = parts[2] == "Vencord" ? 0 : 1
+        refreshSources()
+        if !parts[3].isEmpty, let i = sources.firstIndex(where:{ ($0 as NSString).lastPathComponent == parts[3] }) {
+            source.selectItem(at:i)
+        }
+        plan = parts[1]
+        summary.stringValue = "Discord    " + (app as NSString).lastPathComponent +
+            "   •   " + ((app as NSString).deletingLastPathComponent as NSString).lastPathComponent +
+            "\nPlugin      " + parts[4] + "   /   0.7.0 included\nSource     " +
+            (plan == "blocked" ? "Review in Advanced" : (root.isEmpty ? "New managed copy" : (root as NSString).lastPathComponent))
+        summary.toolTip = app + "\n" + root
+        advice.stringValue = parts[5]
+        status.stringValue = plan == "ready" ? "Connected and up to date." :
+            (["git","blocked"].contains(plan) ? "Action needed before setup." :
+                (running ? "Quit Discord with Command-Q before continuing." : "Review the recommendation and continue."))
+        progress.doubleValue = plan == "ready" ? 5 : 0
+        log.string = "Setup checks\n" + parts[5] + "\n\nUse Advanced for manual paths, build only, removal or rollback. Your build log will appear here."
+        changed()
+    }
+    var running: Bool {
+        NSWorkspace.shared.runningApplications.contains { $0.bundleURL?.path == app && !app.isEmpty }
     }
     func fill(_ popup: NSPopUpButton, paths: [String], fallback: String) {
         popup.removeAllItems()
@@ -169,6 +256,7 @@ final class Installer: NSObject, NSApplicationDelegate, NSWindowDelegate {
         targets = locate().map { $0.path }
         if targets.isEmpty { targets = [""] }
         fill(discord, paths:targets, fallback:"Choose Discord.app…")
+        if !advanced { refreshSources(); check(true); return }
         status.stringValue = app.isEmpty ? "No readable Discord app found. Start Discord, click Rescan, then quit Discord. You can also use Locate." : "Ready. Review the selected source and Discord app."
     }
     @objc func pickSource() {
@@ -204,32 +292,49 @@ final class Installer: NSObject, NSApplicationDelegate, NSWindowDelegate {
     }
     @objc func start() {
         guard process == nil else { return }
-        if connects && app.isEmpty { scan(); if app.isEmpty { return } }
-        if ["remove","link","rollback"].contains(mode) && root.isEmpty {
+        if !advanced {
+            if plan == "ready" {
+                NSWorkspace.shared.openApplication(at: URL(fileURLWithPath: app), configuration: NSWorkspace.OpenConfiguration()) { _, error in
+                    if let error = error { self.status.stringValue = error.localizedDescription }
+                }
+                return
+            }
+            if plan == "git" { tools(); return }
+            if plan == "blocked" || app.isEmpty { scan(); return }
+        }
+        if advanced && connects && app.isEmpty { scan(); if app.isEmpty { return } }
+        if advanced && ["remove","link","rollback"].contains(mode) && root.isEmpty {
             status.stringValue = "Choose an existing source folder first."; return
         }
-        if NSWorkspace.shared.runningApplications.contains(where: { $0.bundleURL?.path == app && !app.isEmpty }) {
+        if (!advanced || connects) && running {
             status.stringValue = "Quit Discord with Command-Q, then try again."; return
         }
         let prompt = NSAlert()
-        prompt.messageText = tasks[task.indexOfSelectedItem] + " · " + mod
+        prompt.messageText = startButton.title + " · " + mod
         let path = root.isEmpty ? base.appendingPathComponent("clients/" + mod).path : root
-        prompt.informativeText = help[task.indexOfSelectedItem] + "\n\n" + path + (connects ? "\n\nDiscord may be modified at\n" + app : "") + "\n\nSetup may download tools and run the selected project’s scripts. Only continue with trusted source."
+        prompt.informativeText = (advanced ? help[task.indexOfSelectedItem] : advice.stringValue) + "\n\n" + path + (!advanced || connects ? "\n\nDiscord may be modified at\n" + app : "") + "\n\nSetup may download tools and run the selected project’s scripts. Only continue with trusted source."
         prompt.addButton(withTitle:"Continue"); prompt.addButton(withTitle:"Cancel")
         guard prompt.runModal() == .alertFirstButtonReturn else { return }
+        probing = false
+        execute(false)
+    }
+    func execute(_ detect: Bool) {
         let p = Process(), folder = Bundle.main.resourceURL!
         p.executableURL = URL(fileURLWithPath:"/bin/bash")
         p.arguments = [folder.appendingPathComponent("Setup.command").path,"--desktop"]
         p.currentDirectoryURL = folder
         var env = ProcessInfo.processInfo.environment
-        env["SW_CLIENT"] = mod; env["SW_ACTION"] = mode; env["SW_DISCORD"] = app; env["SW_SOURCE"] = root
+        env["SW_CLIENT"] = mod; env["SW_ACTION"] = probing ? "probe" : (advanced ? mode : "auto"); env["SW_DISCORD"] = app; env["SW_SOURCE"] = root
+        env["SW_PLAN"] = plan
+        env["SW_DETECT"] = detect ? "1" : "0"
         p.environment = env; p.standardInput = FileHandle.nullDevice
         let logs = base.appendingPathComponent("logs")
         do {
             try fm.createDirectory(at:logs,withIntermediateDirectories:true)
-            let file = logs.appendingPathComponent("setup-" + UUID().uuidString + ".log")
+            let file = logs.appendingPathComponent((probing ? "check-" : "setup-") + UUID().uuidString + ".log")
             guard fm.createFile(atPath:file.path,contents:nil,attributes:[.posixPermissions:0o600]) else { throw CocoaError(.fileWriteUnknown) }
             logURL = file
+            if !probing { lastSetupLog = file }
             let handle = try FileHandle(forWritingTo:file)
             p.standardOutput = handle; p.standardError = handle
             p.terminationHandler = { child in
@@ -237,27 +342,55 @@ final class Installer: NSObject, NSApplicationDelegate, NSWindowDelegate {
             }
             try p.run(); process = p
             controls.forEach { $0.isEnabled = false }
-            progress.startAnimation(nil); status.stringValue = "Working…"; log.string = ""
+            progress.doubleValue = probing ? 0 : 1
+            status.stringValue = probing ? "Checking setup…" : "Checking tools…"
+            log.string = ""
             timer = Timer.scheduledTimer(withTimeInterval:0.5,repeats:true) { _ in self.readLog() }
-        } catch { status.stringValue = error.localizedDescription }
+        } catch { probing = false; changed(); status.stringValue = error.localizedDescription }
     }
     func readLog() {
         guard let url = logURL, let data = try? Data(contentsOf:url) else { return }
         let text = String(decoding:data.suffix(48000),as:UTF8.self)
-        if process != nil, let line = text.split(separator:"\n").last(where: {
+        if process != nil && !probing, let line = text.split(separator:"\n").last(where: {
             $0.hasPrefix("Checking ") || $0.hasPrefix("Building ") || $0.hasPrefix("Applying ") ||
-            $0.hasPrefix("Installing ") || $0.hasPrefix("Downloading ")
-        }) { status.stringValue = String(line) }
+            $0.hasPrefix("Installing ") || $0.hasPrefix("Downloading ") || $0.hasPrefix("Verifying ")
+        }) {
+            status.stringValue = String(line)
+            let step = line.hasPrefix("Building ") ? 3 : (line.hasPrefix("Applying ") || line.hasPrefix("Verifying ") ? 4 : 2)
+            progress.doubleValue = Swift.max(progress.doubleValue, Double(step))
+        }
         if log.string != text { log.string = text; log.scrollToEndOfDocument(nil) }
     }
     func finished(_ code: Int32) {
         timer?.invalidate(); timer = nil; process = nil; readLog(); progress.stopAnimation(nil)
         controls.forEach { $0.isEnabled = true }
+        if probing {
+            probing = false
+            if let file = logURL { try? fm.removeItem(at:file) }
+            logURL = lastSetupLog
+            showPlan()
+            return
+        }
         if root.isEmpty { refreshSources() }
-        if code != 0 && log.string.contains("Connection failed.") { task.selectItem(at:1) }
+        let retry = code != 0 && log.string.contains("Connection failed.")
+        if retry {
+            task.selectItem(at:1); plan = "link"
+            advice.stringValue = "Build saved. Check App Management, then repair without rebuilding."
+        } else if code == 0 {
+            progress.doubleValue = 5
+            if !advanced {
+                plan = "ready"
+                summary.stringValue = mod + "   •   StreamWindows 0.7.0 installed\n" + app
+                advice.stringValue = "Open Discord and enable StreamWindows in the client’s Plugins settings."
+            }
+        } else if !advanced {
+            plan = "blocked"
+            advice.stringValue = "Review the log below, correct the issue and rescan."
+        }
         changed()
+        let error = log.string.components(separatedBy:"\n").last { $0.hasPrefix("Setup stopped.") }
         status.stringValue = code == 0 ? String(log.string.split(separator:"\n").last ?? "Finished.") :
-            (log.string.contains("Connection failed.") ? "Check App Management, then retry Repair connection. Your build is saved." : "Setup stopped. Check the log below and retry.")
+            (retry ? "Check App Management, then retry Repair connection. Your build is saved." : error ?? "Setup stopped. Check the log below and retry.")
     }
     func windowShouldClose(_ sender: NSWindow) -> Bool { process == nil }
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply { process == nil ? .terminateNow : .terminateCancel }

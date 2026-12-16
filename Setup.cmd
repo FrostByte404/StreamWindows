@@ -1,6 +1,6 @@
 @echo off
 setlocal EnableExtensions DisableDelayedExpansion
-title StreamWindows 0.5.0 - Unified installer
+title StreamWindows 0.7.0 - Unified installer
 set "NoDefaultCurrentDirectoryInExePath=1"
 if not defined LOCALAPPDATA exit /b 1
 pushd "%~dp0" || exit /b 1
@@ -16,7 +16,7 @@ if /i "%~1"=="--desktop" (
     goto cache
 )
 echo.
-echo  StreamWindows 0.5.0    /    Windows desktop
+echo  StreamWindows 0.7.0    /    Windows desktop
 echo  -------------------------------------------
 echo  1. Vencord
 echo  2. Equicord
@@ -61,6 +61,10 @@ if not errorlevel 1 goto node
 call :gitpath
 git.exe --version 2>nul
 if not errorlevel 1 goto node
+if /i "%SW_MODE%"=="desktop" if "%SW_ACTION%"=="probe" (
+    echo SWPLAN^|git^|%SW_CLIENT%^|^|Unknown^|Install Git for Windows, then reopen the installer.
+    goto success
+)
 if /i "%SW_MODE%"=="desktop" goto giterror
 echo Git is missing. Setup uses Windows Package Manager to install Git.Git.
 set "SW_MISSING=1"
@@ -76,6 +80,10 @@ echo.
 echo [2/3] Node.js and npm
 call :nodeok
 if not errorlevel 1 goto pnpm
+if /i "%SW_MODE%"=="desktop" if "%SW_ACTION%"=="probe" (
+    echo SWPLAN^|prepare^|%SW_CLIENT%^|^|Unknown^|Setup will download Node.js and verify your selection before building.
+    goto success
+)
 echo A portable copy of Node.js %SW_NODE% with npm is needed.
 set "SW_MISSING=1"
 if /i "%SW_MODE%"=="check" goto pnpm

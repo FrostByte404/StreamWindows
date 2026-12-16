@@ -8,6 +8,8 @@ StreamWindows is an independent plugin for **[Vencord](https://github.com/Vendic
 
 ## Download
 
+**Testing v0.7.0 from this branch?** The installer and plugin now share a version number. [Standard setup](docs/setup.md#standard-setup-in-v070) recommends an action after checking your existing build. Use **Advanced** to choose paths and tasks manually. The downloads below are the previous published release.
+
 Choose **one** graphical installer. [Release v0.6.2](https://github.com/FrostByte404/StreamWindows/releases/tag/v0.6.2) bundles **plugin v0.5.0**. If that plugin already works for you, you can keep using it.
 
 | Your computer | Download | Open |
@@ -23,7 +25,7 @@ Choose **one** graphical installer. [Release v0.6.2](https://github.com/FrostByt
 
 ## Install and enable
 
-1. Open the installer and choose **Vencord** or **Equicord**. If you already use one, select that client. If Git is missing, click **Install Tools** on Mac or **Get Git** on Windows, finish setup and reopen the installer.
+For the published **v0.6.2** installers, follow these steps.\n\n1. Open the installer and choose **Vencord** or **Equicord**. If you already use one, select that client. If Git is missing, click **Install Tools** on Mac or **Get Git** on Windows, finish setup and reopen the installer.
 2. Under **Source**, keep **New managed copy** for a first install. For an update, select your existing client source folder. Under **Discord**, check that the installer found the copy you use.
 3. Quit Discord completely with **Command + Q** on Mac or **Quit Discord** in the Windows system tray. Choose **Install or update** and click **Continue**. Review the paths before confirming.
 4. Once the installer reports **Connected**, reopen Discord. In **User Settings**, open your client’s **Plugins** page and enable **StreamWindows**. Restart Discord if prompted.

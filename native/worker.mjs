@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Native launchers supply paths in the environment, never as shell fragments.
 import { accessSync, constants, existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, realpathSync, writeFileSync, unlinkSync } from "node:fs";
-import { basename, join, resolve, isAbsolute } from "node:path";
+import { basename, dirname, join, resolve, isAbsolute } from "node:path";
 import { pathToFileURL } from "node:url";
 import { spawnSync } from "node:child_process";
-import { base, managed, clients, clone, inspect, buildDesktop, verifyRenderer } from "../installer.mjs";
+import { base, managed, clients, clone, inspect, buildDesktop, verifyRenderer, installedVersion } from "../installer.mjs";
 
 const win = process.platform === "win32";
 const denied = e => ["EPERM", "EACCES"].includes(e.code);
@@ -48,7 +48,7 @@ export function targetAt(path, client, windows = win) {
     }
     if (size === 0 || existsSync(asar + ".tmp")) throw Error("Incomplete Discord files. Check Discord before applying a build.");
     const patched = lstatSync(original, { throwIfNoEntry: false });
-    let loader;
+    let loader, kind;
     if (patched) {
         if (!regular(original).size) throw Error("Discord backup is empty. Repair Discord first.");
         // Upstream writes a tiny Electron archive whose entry requires the local build.
@@ -56,11 +56,11 @@ export function targetAt(path, client, windows = win) {
         const match = size < 65536 && readFileSync(asar, "utf8").match(/require\(("(?:[^"\\]|\\.)*")\)/);
         if (!match) throw Error("Unrecognized Discord modification. Remove it with its own installer first.");
         loader = JSON.parse(match[1]);
-        const kind = /[\\/]patcher\.js$/i.test(loader) ? "Vencord" :
+        kind = /[\\/]patcher\.js$/i.test(loader) ? "Vencord" :
             /[\\/](desktop|equicord\.asar)$/i.test(loader) ? "Equicord" : null;
-        if (kind !== client) throw Error("A different modification is active. Remove it with its own installer first.");
+        if (client && kind !== client) throw Error("A different modification is active. Remove it with its own installer first.");
     }
-    return { location, resources, loader };
+    return { location, resources, loader, kind };
 }
 
 export function apply(project, target, run = spawnSync, windows = win) {
@@ -87,12 +87,91 @@ export function apply(project, target, run = spawnSync, windows = win) {
         throw Error("The selected build could not be verified in Discord. " + permissionHint);
 }
 
+// Only suggest managed directories. A loader path is never authority to run a checkout.
+function candidates(parent) {
+    if (!existsSync(parent)) return [];
+    return readdirSync(parent, { withFileTypes: true }).flatMap(d => {
+        if (!d.isDirectory()) return [];
+        const name = Object.keys(clients).find(n => d.name === n || d.name.startsWith(n + "-"));
+        const root = join(parent, d.name);
+        return name && existsSync(join(root, "package.json")) ? [{ name, root }] : [];
+    });
+}
+function readyBuild(project) {
+    if (installedVersion(project.installed) !== "0.7.0") return false;
+    try {
+        verifyRenderer(project.name, project.dist);
+        regular(join(project.dist, ...(project.name === "Equicord" ? ["desktop"] : []), "patcher.js"));
+        return true;
+    } catch { return false; }
+}
+function checkWrite(target) {
+    // macOS may still request App Management permission during an actual rename.
+    try { accessSync(target.resources, constants.W_OK); }
+    catch { throw Error(permissionHint); }
+}
+export function plan(config, parent = dirname(managed("Vencord")), windows = win) {
+    let name = config.SW_CLIENT;
+    if (!Object.hasOwn(clients, name)) throw Error("Choose Vencord or Equicord.");
+    const path = config.SW_DISCORD;
+    const copies = candidates(parent);
+    if (config.SW_DETECT === "1") {
+        const detected = targetAt(path, undefined, windows);
+        name = detected.kind || (copies.length === 1 ? copies[0].name : name);
+    }
+    const target = targetAt(path, name, windows);
+    const matching = copies.filter(c => c.name === name);
+    const current = matching.find(c => target.loader && same(target.loader,
+        expected({ name, dist:join(c.root, "dist") }), windows));
+    if (target.loader && !current)
+        throw Error(name + " uses a different folder. In Advanced, choose your trusted source and check the paths.");
+    if (!current && matching.length > 1)
+        throw Error("Multiple " + name + " builds found. Select the intended source in Advanced.");
+    const root = (current || matching[0])?.root || join(parent, name);
+    if (/[\u0000-\u001f|]/.test(basename(root))) throw Error("Choose a valid source folder in Advanced.");
+    const found = existsSync(root);
+    if (found && (!matching.length || !same(realpathSync(root), root, windows)))
+        throw Error("The managed folder is incomplete or linked. Check it in Advanced.");
+    if (!current) checkWrite(target);
+    const project = found ? inspect(root, name) : null;
+    const version = project ? installedVersion(project.installed) : "None";
+    const result = (action, message) => ({ action, name, source: found ? basename(root) : "", version, message });
+    if (project && readyBuild(project)) {
+        if (current) return result("ready", "Your build is connected. Enable StreamWindows in Plugins.");
+        return result("link", "The build is ready. Reconnect it to Discord without rebuilding.");
+    }
+    if (project) accessSync(project.root, constants.W_OK);
+    if (version === "0.7.0") return result("rebuild", "The build is missing or incomplete. Rebuild it, then reconnect.");
+    if (version !== "None") return result("update", "Back up and update the existing plugin. Your settings stay in place.");
+    return result("install", found ? "Add StreamWindows to the selected build." : "Set up a new managed copy of " + name + " and connect it to Discord.");
+}
+function probe(config) {
+    try {
+        const { action, name, source, version, message } = plan(config);
+        console.log(["SWPLAN", action, name, source, version, message].join("|"));
+    } catch (error) {
+        const message = denied(error) ? permissionHint : error.message;
+        console.log("SWPLAN|blocked|" + config.SW_CLIENT + "||Unknown|" + message.replace(/[\r\n|]/g, " "));
+    }
+}
+
 export function main(config = process.env) {
-    const { SW_CLIENT: name, SW_ACTION: action, SW_SOURCE: requested, SW_DISCORD: path } = config;
-    if (!Object.hasOwn(clients, name) || !["install","link","build","remove","rollback"].includes(action))
+    let action = config.SW_ACTION;
+    const { SW_CLIENT: name, SW_SOURCE: requested, SW_DISCORD: path } = config;
+    if (!Object.hasOwn(clients, name) || !["auto","install","link","build","remove","rollback"].includes(action))
         throw Error("Choose a client and a task in StreamWindows Installer.");
     if (!["darwin", "win32"].includes(process.platform)) throw Error("Use Windows or macOS.");
     console.log("Checking the selected installation…");
+    if (action === "auto") {
+        // Recheck after confirmation. Never silently turn repair into a rebuild.
+        const next = plan({ ...config, SW_DETECT:"0" });
+        const selected = next.source ? join(base, "clients", next.source) : managed(name);
+        if (!same(selected, requested || managed(name)) ||
+            (config.SW_PLAN && config.SW_PLAN !== "prepare" && next.action !== config.SW_PLAN))
+            throw Error("The installation changed. Rescan and review the new recommendation.");
+        if (next.action === "ready") { console.log(next.message); return; }
+        action = next.action === "link" ? "link" : "install";
+    }
     const connect = action === "install" || action === "link";
     const target = connect ? targetAt(path, name) : null;
     const folder = requested || managed(name);
@@ -104,7 +183,7 @@ export function main(config = process.env) {
     if (target && (!target.loader || !same(target.loader, expected({name,dist:join(folder,"dist")})))) {
         // This is an advisory check only. The OS may still defer its privacy
         // decision until the client installer attempts an actual change.
-        accessSync(target.resources, constants.W_OK);
+        checkWrite(target);
     }
     const root = fresh ? clone(name) : realpathSync(folder);
     console.log("Selected source: " + root);
@@ -114,6 +193,7 @@ export function main(config = process.env) {
         buildDesktop(project, action);
     }
     if (connect) {
+        console.log("Verifying the Discord connection…");
         try { apply(project, target); }
         catch (e) { throw Error("Connection failed. " + e.message + (denied(e) ? " " + permissionHint : "") +
             " Check the log, then use Repair connection with this source to retry without rebuilding."); }
@@ -129,20 +209,24 @@ export function main(config = process.env) {
 }
 
 if (process.argv[1] && pathToFileURL(resolve(process.argv[1])).href === import.meta.url) {
-    let lock;
-    try {
-        mkdirSync(base, { recursive: true });
-        const file = join(base, "desktop.lock");
-        try { writeFileSync(file, String(process.pid), { flag: "wx", mode: 0o600 }); lock = file; }
-        catch (e) {
-            if (e.code === "EEXIST") throw Error("Another setup is running. If it crashed, remove only the stale lock after checking: " + file);
-            throw e;
+    if (process.env.SW_ACTION === "probe") {
+        probe(process.env);
+    } else {
+        let lock;
+        try {
+            mkdirSync(base, { recursive: true });
+            const file = join(base, "desktop.lock");
+            try { writeFileSync(file, String(process.pid), { flag: "wx", mode: 0o600 }); lock = file; }
+            catch (e) {
+                if (e.code === "EEXIST") throw Error("Another setup is running. If it crashed, remove only the stale lock after checking: " + file);
+                throw e;
+            }
+            main();
+        } catch (e) {
+            console.error("Setup stopped. " + e.message + (denied(e) ? " " + permissionHint : ""));
+            process.exitCode = 1;
+        } finally {
+            if (lock) unlinkSync(lock);
         }
-        main();
-    } catch (e) {
-        console.error("Setup stopped. " + e.message + (denied(e) ? " " + permissionHint : ""));
-        process.exitCode = 1;
-    } finally {
-        if (lock) unlinkSync(lock);
     }
 }

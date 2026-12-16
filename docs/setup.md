@@ -11,7 +11,18 @@ Each [download](../README.md#download) includes the installer and plugin. You do
 - If Git is missing, click **Install Tools** on macOS or **Get Git** on Windows. Finish installing Git, then reopen the installer.
 - Use a source folder you trust. Setup checks the project structure and Git remote, downloads tools and dependencies as needed, and runs the client’s build scripts with your user permissions. Connecting the build can modify Discord’s application files.
 
-If your operating system blocks the download, check the file against its SHA-256 digest under [release assets](https://github.com/FrostByte404/StreamWindows/releases/tag/v0.6.2) and review the source before proceeding. Keep system protections enabled.
+If your operating system blocks the download, check the file against its SHA-256 digest under [release assets](https://github.com/FrostByte404/StreamWindows/releases/latest) and review the source before proceeding. Keep system protections enabled.
+
+## Standard setup in v0.7.0
+
+The installer opens in **Standard**. It checks Git, Node.js, npm, and the detected Discord application. When the tools are available it also inspects managed client folders, verifies the source and build, and checks whether Discord loads the right client. Opening the installer won’t download dependencies, run a client build or modify Discord.
+
+1. Check the selected client and Discord channel. Choose Vencord or Equicord if this is your first installation. If Discord is missing, launch it once and click **Rescan**.
+2. If prompted, use **Install Tools** on Mac or **Get Git** on Windows. If Node.js is missing, **Prepare and install** downloads a verified runtime after confirmation, then checks the selected source.
+3. Quit Discord completely before applying changes. Use the recommended action and review the paths. Changes to the selected build between checks can require another scan.
+4. **Open Discord** and enable StreamWindows under your client’s **Plugins**. After a Discord update, open the installer again. **Repair connection** reuses a complete 0.7.0 build. A missing or incomplete build needs a rebuild.
+
+Use **Advanced** for a custom source, multiple matching builds, manual Discord selection, removal or rollback. The **Releases** button opens GitHub in your browser for a manual version check. The repository requires access. The earlier 0.6.2 installer shows manual controls directly.
 
 ## Which folder goes where?
 
@@ -37,7 +48,7 @@ If setup reports incomplete or missing Discord files, repair Discord before retr
 
 ## Update, repair or remove
 
-Quit Discord first. Select the same client and source folder you used before, then choose the task you need.
+Quit Discord first. In Advanced, select the same client and source folder you used before, then choose the task you need.
 
 | Task | What it does |
 | --- | --- |
@@ -45,7 +56,7 @@ Quit Discord first. Select the same client and source folder you used before, th
 | **Repair connection** | Verifies and reconnects a completed build without rebuilding. If Discord updated, use **Rescan** first. |
 | **Build only** | Rebuilds the selected source without changing Discord’s files. An already connected client loads the result on restart. Use a separate checkout for isolated testing. |
 | **Remove plugin** | Removes recognized StreamWindows files and rebuilds. Keeps the client and other plugins installed. |
-| **Restore 0.3.0** | Rebuilds from a verified 0.3.0 plugin backup for the same client. Requires an unchanged 0.5.0 plugin. The client version and Discord settings stay in place. |
+| **Restore 0.3.0** | Rebuilds from a verified 0.3.0 plugin backup for the same client. Requires an unchanged 0.7.0 plugin. The client version and Discord settings stay in place. |
 
 If another modification is detected, use its own installer to remove it before reconnecting. If setup refuses to overwrite edited plugin files, keep a copy of your changes and use a separate trusted checkout.
 

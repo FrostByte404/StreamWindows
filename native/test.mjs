@@ -1,15 +1,15 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, writeFileSync, readFileSync, existsSync, rmSync, copyFileSync } from "node:fs";
-import { join } from "node:path";
+import { realpathSync, mkdirSync, mkdtempSync, writeFileSync, readFileSync, existsSync, rmSync, copyFileSync } from "node:fs";
+import { join, dirname } from "node:path";
 import { tmpdir } from "node:os";
-import { apply, targetAt } from "./worker.mjs";
-import { replaceAndBuild, verifyRenderer, inspect, rendererPath } from "../installer.mjs";
+import { apply, targetAt, plan } from "./worker.mjs";
+import { installedVersion, replaceAndBuild, verifyRenderer, inspect, rendererPath } from "../installer.mjs";
 import { execFileSync } from "node:child_process";
 
-const bundle = "vc-stream-windows-grip vc-stream-windows-manager StreamWindows 0.5.0";
+const bundle = "vc-stream-windows-grip vc-stream-windows-manager StreamWindows 0.7.0";
 function fixture(t, name="Vencord", windows=false) {
-    const root = mkdtempSync(join(tmpdir(), "SW test & paths "));
+    const root = realpathSync(mkdtempSync(join(tmpdir(), "SW test & paths ")));
     t.after(() => rmSync(root, {recursive:true,force:true}));
     const location = join(root,windows ? "Discord" : "Application Support/discord/app-0.0.427/Discord.app");
     const resources = join(location,windows ? "app-1.0.1/resources" : "Contents/Resources");
@@ -102,4 +102,83 @@ test("only the selected version of the Windows client is verified",t=>{
     assert.equal(basenameForTest(targetAt(f.location,"Equicord",true).resources),"app-1.0.10");
     assert.throws(()=>targetAt(f.location,"Vencord",true),/older Discord folder/);
     function basenameForTest(path) { return path.split(/[\\/]/).at(-2); }
+});
+
+
+function managedFixture(t,name,windows) {
+    const f=fixture(t,name,windows);
+    const parent=join(f.root,"clients"),root=join(parent,name);
+    const config={SW_DISCORD:f.location,SW_CLIENT:"Vencord",SW_DETECT:"1"};
+    const check=()=>plan(config,parent,windows);
+    assert.equal(check().action,"install");
+    assert.ok(!existsSync(parent));
+    mkdirSync(root,{recursive:true});
+    execFileSync("git",["init","-q"],{cwd:root});
+    const org=name==="Equicord"?"Equicord":"Vendicated";
+    execFileSync("git",["remote","add","origin","https://github.com/"+org+"/"+name+".git"],{cwd:root});
+    writeFileSync(join(root,"package.json"),JSON.stringify({name:name.toLowerCase(),packageManager:"pnpm@12.15.0"}));
+    mkdirSync(join(root,"src/plugins"),{recursive:true});
+    mkdirSync(join(root,"scripts/build"),{recursive:true});
+    writeFileSync(join(root,"scripts/build/build.mjs"),"");
+    writeFileSync(join(root,"pnpm-lock.yaml"),"");
+    const plugin=join(root,"src/userplugins/streamWindows");
+    const renderer=rendererPath(name,join(root,"dist"));
+    const loader=join(root,"dist",name==="Vencord"?"patcher.js":"desktop");
+    const copy=(legacy=false)=>{
+        mkdirSync(plugin,{recursive:true});
+        for(const file of ["index.ts","ui.tsx","style.css","layout.ts"]) {
+            const data=readFileSync(new URL("../streamWindows/"+file,import.meta.url),"utf8");
+            writeFileSync(join(plugin,file),legacy?data.replace("StreamWindows 0.7.0","StreamWindows 0.5.0"):data);
+        }
+    };
+    const build=()=>{
+        mkdirSync(dirname(renderer),{recursive:true});
+        writeFileSync(join(dirname(renderer),"patcher.js"),"patch");
+        writeFileSync(renderer,bundle);
+    };
+    return {...f,root,config,check,plugin,renderer,loader,copy,build};
+}
+for(const name of ["Vencord","Equicord"]) for(const windows of [false,true]) {
+    test(name+(windows?" Windows":" macOS")+" recommends install, upgrade, rebuild, repair and launch",t=>{
+        const f=managedFixture(t,name,windows);
+        assert.equal(f.check().name,name);
+        assert.equal(f.check().action,"install");
+        f.copy(true);
+        assert.equal(f.check().version,"0.5.0");
+        assert.equal(f.check().action,"update");
+        f.copy(); assert.equal(f.check().action,"rebuild");
+        f.build(); assert.equal(f.check().action,"link");
+        assert.equal(readFileSync(f.file,"utf8"),"original");
+        f.point(f.loader);
+        assert.equal(f.check().action,"ready");
+        assert.equal(f.check().version,"0.7.0");
+        rmSync(f.renderer); assert.equal(f.check().action,"rebuild");
+        if (name==="Equicord") {
+            f.config.SW_DETECT="0";
+            assert.throws(f.check,/different modification/);
+        }
+    });
+}
+test("upgrade preserves an exact 0.5.0 backup and restores it on failure",t=>{
+    const f=managedFixture(t,"Vencord",false);
+    f.copy(true); f.build();
+    const backups=join(f.root,"backups");
+    const run=fn=>replaceAndBuild(inspect(f.root,"Vencord"),fn,backups);
+    assert.throws(()=>run(()=>{throw Error("broken build");}),/restored/);
+    assert.equal(f.check().version,"0.5.0");
+    run(f.build);
+    assert.equal(installedVersion(inspect(f.root,"Vencord").installed),"0.7.0");
+    assert.equal(f.check().action,"link");
+});
+test("modified plugin, ambiguous copies and external loaders require explicit review",t=>{
+    const f=managedFixture(t,"Vencord",false);
+    f.copy(true);
+    writeFileSync(join(f.plugin,"ui.tsx"),"custom work");
+    assert.throws(f.check,/Unrecognized edits/);
+    const other=f.root+"-2";
+    mkdirSync(other);writeFileSync(join(other,"package.json"),"{}");
+    assert.throws(f.check,/Multiple/);
+    f.point(join(f.root,"other","patcher.js"));
+    assert.throws(f.check,/different folder/);
+    assert.equal(readFileSync(join(f.plugin,"ui.tsx"),"utf8"),"custom work");
 });

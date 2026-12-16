@@ -1,5 +1,5 @@
 #!/bin/bash
-# StreamWindows 0.5.0 | macOS preview
+# StreamWindows 0.7.0 | macOS desktop
 # Compatible with the Bash shipped with macOS. Run as your own user.
 set -eu
 umask 077
@@ -17,7 +17,7 @@ esac
 if [ "$mode" = desktop ]; then
     case "${SW_CLIENT:-}" in Vencord|Equicord) client="$SW_CLIENT" ;; *) fail "Select a client." ;; esac
 else
-printf '\nStreamWindows 0.5.0   /   macOS preview\n\n  1. Vencord\n  2. Equicord\n  Q. Quit\n\n'
+printf '\nStreamWindows 0.7.0   /   macOS desktop\n\n  1. Vencord\n  2. Equicord\n  Q. Quit\n\n'
 echo "Setup checks Git, Node.js, npm and pnpm. A separate prompt controls applying the build."
 read -r -p "Select a client [1/2/Q] " choice
 case "$choice" in
@@ -47,6 +47,7 @@ echo "Checking Git..."
 git_path=$(command -v git || true)
 if [ -z "$git_path" ] || { [ "$git_path" = /usr/bin/git ] && ! xcode-select -p >/dev/null 2>&1; }; then
     if [ "$mode" = desktop ]; then
+        if [ "${SW_ACTION:-}" = probe ]; then echo "SWPLAN|git|$client||Unknown|Install Apple Command Line Tools, then rescan."; exit 0; fi
         fail "Git is missing. Choose Install Tools, finish Apple’s setup, then retry."
     elif [ "$mode" != check ]; then
         read -r -p "Launch Apple's Command Line Tools installer for Git? [y/N] " confirm
@@ -61,6 +62,10 @@ node_ok() {
     npm --version >/dev/null
 }
 if ! node_ok; then
+    if [ "$mode" = desktop ] && [ "${SW_ACTION:-}" = probe ]; then
+        echo "SWPLAN|prepare|$client||Unknown|Setup will download Node.js and verify your selection before building."
+        exit 0
+    fi
     [ "$mode" != check ] || fail "A compatible $arch Node.js and npm are missing. Run Setup.command to install them."
     [ ! -e "$cache/$folder" ] || fail "The portable Node directory is incomplete. Move it aside and try again: $cache/$folder"
     mkdir -p "$cache"

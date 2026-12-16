@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// StreamWindows 0.5.0 for Vencord and Equicord. Userplugin for the Electron Discord desktop client.
+// StreamWindows 0.7.0 for Vencord and Equicord. Userplugin for the Electron Discord desktop client.
 
 import { addServerListElement, removeServerListElement, ServerListRenderPosition } from "@api/ServerList";
 import { findGroupChildrenByChildId, type NavContextMenuPatchCallback } from "@api/ContextMenu";
