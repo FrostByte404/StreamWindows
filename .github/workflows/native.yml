@@ -29,14 +29,21 @@ jobs:
           path: .legacy
           persist-credentials: false
           sparse-checkout: streamWindows
+      - uses: actions/checkout@v4
+        with:
+          ref: ef936c15c95debb784d204570eb6c0805b5fe75c
+          path: .previous
+          persist-credentials: false
+          sparse-checkout: streamWindows
       - run: node --test test.mjs native/test.mjs
         env:
+          STREAMWINDOWS_PREVIOUS: .previous/streamWindows
           STREAMWINDOWS_LEGACY: .legacy/streamWindows
       - name: Build app and check the downloaded layout
         run: |
           test "$(uname -m)" = "${{ matrix.arch }}"
           bash native/mac/package.sh
-          ditto -x -k dist/StreamWindows-0.8.0-macOS-${{ matrix.arch }}.zip "$RUNNER_TEMP/verify"
+          ditto -x -k dist/StreamWindows-0.9.0-macOS-${{ matrix.arch }}.zip "$RUNNER_TEMP/verify"
           app="$RUNNER_TEMP/verify/StreamWindows Installer.app"
           codesign --verify --strict "$app"
           binary="$app/Contents/MacOS/StreamWindows"
@@ -49,7 +56,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: StreamWindows-macOS-${{ matrix.arch }}
-          path: dist/StreamWindows-0.8.0-macOS-${{ matrix.arch }}.zip
+          path: dist/StreamWindows-0.9.0-macOS-${{ matrix.arch }}.zip
           if-no-files-found: error
   windows:
     runs-on: windows-latest
@@ -67,8 +74,15 @@ jobs:
           path: .legacy
           persist-credentials: false
           sparse-checkout: streamWindows
+      - uses: actions/checkout@v4
+        with:
+          ref: ef936c15c95debb784d204570eb6c0805b5fe75c
+          path: .previous
+          persist-credentials: false
+          sparse-checkout: streamWindows
       - run: node --test test.mjs native/test.mjs
         env:
+          STREAMWINDOWS_PREVIOUS: .previous/streamWindows
           STREAMWINDOWS_LEGACY: .legacy/streamWindows
       - run: native\windows\package.cmd
         shell: cmd
@@ -77,12 +91,12 @@ jobs:
         run: |
           $ErrorActionPreference = 'Stop'
           $folder = New-Item -ItemType Directory -Path "$env:RUNNER_TEMP/Single application"
-          $exe = Copy-Item -PassThru dist/StreamWindows-0.8.0-Windows.exe $folder
+          $exe = Copy-Item -PassThru dist/StreamWindows-0.9.0-Windows.exe $folder
           $p = Start-Process $exe.FullName -WorkingDirectory $folder.FullName -ArgumentList '--smoke-test' -PassThru -Wait
           if ($p.ExitCode -ne 0) { throw "Embedded resource check failed" }
           Get-FileHash $exe.FullName
       - uses: actions/upload-artifact@v4
         with:
           name: StreamWindows-Windows
-          path: dist/StreamWindows-0.8.0-Windows.exe
+          path: dist/StreamWindows-0.9.0-Windows.exe
           if-no-files-found: error

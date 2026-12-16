@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// StreamWindows 0.8.0 - run Setup.cmd on Windows or Setup.command on macOS.
+// StreamWindows 0.9.0 - run Setup.cmd on Windows or Setup.command on macOS.
 import { rmdirSync, copyFileSync, cpSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, unlinkSync } from "node:fs";
 import { createHash } from "node:crypto";
 import { spawnSync } from "node:child_process";
@@ -27,12 +27,20 @@ const shipped07 = new Map([
     ["index.ts", "06b5f875f046db9e742f543a1cbcb05a2554bfcdaea9b06d634006c4a0c50dec"],
     ["ui.tsx", "751a5bd587cf5e02d3e2954607c30ff690a15f46e9e781b96135476c9866af9f"]
 ]);
+// Complete v0.8.0 set from ef936c1.
+const shipped08 = new Map([
+    ["index.ts", "fe3bd64f3e1629e36a33004f54f6aedfb81b160bc85ec7e0034a0fa92aa9a5e7"],
+    ["ui.tsx", "235e2c140971d28ff1211a680dbabe176db41cbe33528b498ad97b1f43d3e887"],
+    ["layout.ts", "04659e36a05f184b3294cb08aecd01874afd4aac7c4617d9baa8c47e64f79a5c"],
+    ["style.css", "3b7b0d352f02a0756eb47f1060b245461c90f88d3415e05a32c034812a7d2e15"]
+]);
 export function installedVersion(current) {
     if (!current.size) return "None";
     const matches = ref => current.size === files.length && files.every(f => current.get(f) === ref.get(f));
+    if (matches(shipped08)) return "0.8.0";
     if (matches(shipped07)) return "0.7.0";
     if (matches(shipped05)) return "0.5.0";
-    if (matches(inventory(dirname(source)))) return "0.8.0";
+    if (matches(inventory(dirname(source)))) return "0.9.0";
     if (current.size === 1 && current.get("index.ts") === stableHash) return "0.3.0";
     return "Older or incomplete";
 }
@@ -100,7 +108,7 @@ function checkSource(dir) {
     const current = inventory(dir);
     const packaged = inventory(dirname(source));
     if (packaged.size !== files.length) throw Error("Extract the complete StreamWindows archive.");
-    if (["0.5.0", "0.7.0"].includes(installedVersion(current))) return current;
+    if (["0.5.0", "0.7.0", "0.8.0"].includes(installedVersion(current))) return current;
     for (const [file, hash] of current) {
         if (file === "index.ts" && previous.has(hash)) continue;
         if (packaged.get(file) !== hash) throw Error("Unrecognized edits in " + file + ". Choose a separate build.");
@@ -193,7 +201,7 @@ export function verifyRenderer(name, dist, action = "install") {
     const grip = bundle.includes("vc-stream-windows-grip");
     const manager = bundle.includes("vc-stream-windows-manager");
     if (!bundle.length || (action === "remove" ? (grip || manager) :
-        !grip || (action === "rollback" ? manager : !manager || !bundle.includes("StreamWindows 0.8.0"))))
+        !grip || (action === "rollback" ? manager : !manager || !bundle.includes("StreamWindows 0.9.0"))))
         throw Error("Unexpected StreamWindows version in " + renderer);
 }
 
@@ -220,7 +228,7 @@ export function stableSource(name, dir = join(base, "backups")) {
 export function replaceAndBuild(project, build, backupDir = join(base, "backups"), rollback = false, remove = false) {
     const input = rollback ? stableSource(project.name, backupDir) : source;
     if (!input || (rollback && project.oldHash !== sha(source)))
-        throw Error("Rollback requires this 0.8.0 build and an intact 0.3.0 source backup for this client.");
+        throw Error("Rollback requires this 0.9.0 build and an intact 0.3.0 source backup for this client.");
     const { name, target, dist } = project;
     const dir = dirname(target);
     const hadBuild = existsSync(dist);
@@ -306,13 +314,13 @@ export async function main(name, mode = "setup") {
         if (!root) throw Error("Invalid selection.");
         project = inspect(root, name);
         if (project.oldHash === sha(source) && stableSource(name)) {
-            console.log("This folder already has StreamWindows 0.8.0.");
-            const task = (await ask("Enter R to restore 0.3.0, Q to quit, or press Enter to rebuild 0.8.0: ")).toUpperCase();
+            console.log("This folder already has StreamWindows 0.9.0.");
+            const task = (await ask("Enter R to restore 0.3.0, Q to quit, or press Enter to rebuild 0.9.0: ")).toUpperCase();
             if (task === "Q") return;
             if (task && task !== "R") throw Error("Invalid choice.");
             rollback = task === "R";
         }
-        const version = rollback ? "0.3.0" : "0.8.0";
+        const version = rollback ? "0.3.0" : "0.9.0";
         const fresh = !existsSync(join(root, "node_modules", "esbuild", "package.json")) || !existsSync(rendererPath(name, project.dist));
         console.log("\nSelected: " + root + "\nPackage manager: pnpm " + project.version);
         console.log("Setup backs up the existing plugin and dist folder before rebuilding. Other plugins stay in place.");

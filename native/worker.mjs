@@ -98,7 +98,7 @@ function candidates(parent) {
     });
 }
 function readyBuild(project) {
-    if (installedVersion(project.installed) !== "0.8.0") return false;
+    if (installedVersion(project.installed) !== "0.9.0") return false;
     try {
         verifyRenderer(project.name, project.dist);
         regular(join(project.dist, ...(project.name === "Equicord" ? ["desktop"] : []), "patcher.js"));
@@ -141,7 +141,7 @@ export function plan(config, parent = dirname(managed("Vencord")), windows = win
         return result("link", "The build is ready. Reconnect it to Discord without rebuilding.");
     }
     if (project) accessSync(project.root, constants.W_OK);
-    if (version === "0.8.0") return result("rebuild", "The build is missing or incomplete. Rebuild it, then reconnect.");
+    if (version === "0.9.0") return result("rebuild", "The build is missing or incomplete. Rebuild it, then reconnect.");
     if (version !== "None") return result("update", "Back up and update the existing plugin. Your settings stay in place.");
     return result("install", found ? "Add StreamWindows to the selected build." : "Set up a new managed copy of " + name + " and connect it to Discord.");
 }

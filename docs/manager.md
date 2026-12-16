@@ -22,7 +22,7 @@ Click outside chat and other text fields first. To change a shortcut, open **Sho
 
 **Streams** lists the shares you’re watching in this call, excluding your own. Use **Pop out** on one share or **Pop out all**. Stream Manager also recognizes matching popouts opened by Discord.
 
-- **Focus** brings a window forward. **Pin** keeps it above other windows. **Return** puts that share back in the call.
+- **Bring forward** brings a window forward. **Pin** keeps it above other windows. **Return** puts that share back in the call.
 - **Move to…** sends a window to another display. If a monitor is missing, use **Find displays** or drag a window there to make the display appear in the list.
 - **Tile windows** arranges two or more windowed streams on each display. Exit fullscreen first. On macOS, keep the windows on the same Space. Your operating system may limit sizes and positioning.
 - **Bring here** moves windowed shares to Discord’s monitor. Use it after disconnecting a display.
@@ -35,7 +35,18 @@ Next time, watch the shares you want and choose **Apply**. StreamWindows matches
 
 To remember one person’s window across calls, choose **Set default** on their open stream. Use **Update default** to change it or **Forget** under **Layouts** to remove it. Up to 50 streamer defaults are saved. Use the manager’s **Pin** control to save the pin state consistently.
 
-## Design a layout in v0.8.0
+## Focus mode and the stream mixer
+
+**Focus mode** enlarges one window and arranges the others beside it. On a portrait display, the smaller windows go below. Open two or more windowed streams on the same monitor, then choose **Focus mode** on a stream card. Switch focus by choosing another stream. **Restore windows** returns the windows to their previous sizes and positions. Other monitors and audio levels stay unchanged.
+
+In **Audio**, turn on **Enable stream volume**. This experimental mixer works only when Discord exposes an independent connection for the watched stream. It excludes voice connections. If controls are unavailable, try **Refresh audio** or use Discord’s own stream volume.
+
+- Move a slider from 0% to 200%. **Reset** sets it to 100%. **Mute** silences one share and **Restore** recalls the last positive level for that share.
+- **Solo** temporarily silences other available streams. **Mute all streams** silences all available shares. **Restore mix** brings back the previous levels. Adjusting a slider ends the temporary mix. Levels changed outside the plugin and replacement connections keep their own values.
+- **Save level** stores a local preference for that streamer. The next time their share connects, the mixer applies it once if the stream is audible. **Update level** replaces the preference. **Forget level** removes it. Up to 50 streamer levels are stored per signed-in account.
+- Turn on **Appearance → Floating controls** to adjust supported streams directly in each popout.
+
+## Design a layout
 
 1. Open **Layouts → Design layout**. Choose **Find displays** to let Discord report all monitors. If your client cannot list them, drag a popout to each display first.
 2. Pick a template for each screen. Try **One large + two small** for a main stream with two side views, or **Ultrawide** for a centered stream. Other choices include a single window, side by side, vertical stack and four-grid.
@@ -66,4 +77,4 @@ With **Find displays** enabled for this session, StreamWindows checks for change
 
 If fullscreen won’t start, focus the popout first. In windowed mode the title bar stays available for dragging. On Windows, Alt-click Maximize for normal maximization. On macOS, the standard window buttons keep their usual behavior.
 
-Preferences and layouts stay in the client’s local settings and data store. Saved layouts include streamer IDs, window sizes, positions and pin states. Discord handles video decoding and playback.
+Preferences and layouts stay in the client’s local settings and data store. Saved layouts include streamer IDs, window sizes, positions and pin states. Saved volume preferences include streamer IDs and levels. Discord handles video decoding and playback.

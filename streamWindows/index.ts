@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// StreamWindows 0.8.0 for Vencord and Equicord. Userplugin for the Electron Discord desktop client.
+// StreamWindows 0.9.0 for Vencord and Equicord. Userplugin for the Electron Discord desktop client.
 
 import { addServerListElement, removeServerListElement, ServerListRenderPosition } from "@api/ServerList";
 import { findGroupChildrenByChildId, type NavContextMenuPatchCallback } from "@api/ContextMenu";
@@ -8,9 +8,9 @@ import { showNotification } from "@api/Notifications";
 import { definePluginSettings } from "@api/Settings";
 import definePlugin, { OptionType } from "@utils/types";
 import { findByProps } from "@webpack";
-import { ApplicationStreamingStore, ChannelRTCStore, closeModal, FluxDispatcher, Menu, openModal, PopoutWindowStore, React, SelectedChannelStore, UserStore } from "@webpack/common";
+import { ApplicationStreamingStore, ChannelRTCStore, closeModal, FluxDispatcher, MediaEngineStore, Menu, openModal, PopoutWindowStore, React, SelectedChannelStore, UserStore } from "@webpack/common";
 
-import { type Area, constrain, correctedSize, displayFor, exportLayout, grid, importLayout, matchSlots, sameArea, scaleArea, type Slot, snapArea, template, type Tile, valid } from "./layout";
+import { type Area, constrain, correctedSize, displayFor, exportLayout, focusAreas, grid, importLayout, matchSlots, sameArea, scaleArea, type Slot, snapArea, template, type Tile, valid } from "./layout";
 import { Manager, StreamSurface } from "./ui";
 
 const isMac = typeof navigator !== "undefined" && /^Mac/i.test(navigator.platform);
@@ -168,6 +168,8 @@ function attachBorderless(w: Window) {
     };
 }
 
+// Every window shares one timer, including position history.
+const historySaves = new Set<() => void>();
 function watchWindow(tile: Tile, w: Window) {
     const doc = w.document;
     const removeBorderless = settings.store.borderless ? attachBorderless(w) : undefined;
@@ -181,11 +183,11 @@ function watchWindow(tile: Tile, w: Window) {
         putSlot(tile, (custom ?? friend)!, !settings.store.autoTile);
     }
     const remember = settings.store.remember && !settings.store.autoTile && !friend;
-    let alive = true, historyReady = false, interval: number | undefined;
+    let alive = true, historyReady = false;
     let last = bounds(w);
     type Layout = Record<string, Area>;
     const save = (force = false) => {
-        if (displaced.has(w) || !remember || !historyReady || w.closed || doc.fullscreenElement || doc.hidden || settings.store.autoTile) return;
+        if (displaced.has(w) || delayedWindows.has(w) || focusView?.originals.has(w) || !remember || !historyReady || w.closed || doc.fullscreenElement || doc.hidden || settings.store.autoTile) return;
         const area = bounds(w);
         if (!valid(area) || area.left <= -30000 || area.top <= -30000) return;
         if (!force && area.left === last.left && area.top === last.top && area.width === last.width && area.height === last.height) return;
@@ -200,7 +202,7 @@ function watchWindow(tile: Tile, w: Window) {
         const original = last;
         DataStore.get<Layout>(db).then(layout => {
             if (!alive || w.closed || doc.fullscreenElement || settings.store.autoTile) return;
-            if (custom || !first) return;
+            if (custom || !first || focusView?.originals.has(w)) return;
             const area = layout?.[tile.key];
             if (!valid(area) || JSON.stringify(bounds(w)) !== JSON.stringify(original)) return;
             if (displaced.has(w)) return;
@@ -212,7 +214,8 @@ function watchWindow(tile: Tile, w: Window) {
             historyReady = true;
             last = bounds(w);
             // Chromium provides no reliable move event. Poll only while open.
-            interval = window.setInterval(() => save(), profile.options.eco ? 2400 : 900);
+            historySaves.add(save);
+            resetPulse();
             w.addEventListener("beforeunload", closing);
         });
     }
@@ -220,7 +223,7 @@ function watchWindow(tile: Tile, w: Window) {
         tile, w, doc,
         dispose() {
             alive = false;
-            if (interval != null) window.clearInterval(interval);
+            historySaves.delete(save);
             if (!w.closed) {
                 save(true);
                 w.removeEventListener("beforeunload", closing);
@@ -237,7 +240,6 @@ function syncWindows(tiles = watched()) {
         if (!entry.w.closed && entry.doc === entry.w.document && tiles.some(t => t.key === key && getWindow(t) === entry.w)) continue;
         changed = true;
         pinned.delete(key);
-        levels.delete(key);
         tracked.delete(key);
         entry.dispose();
     }
@@ -257,7 +259,6 @@ function syncWindows(tiles = watched()) {
         queueTile();
     }
     publish(tiles, changed);
-    resetPulse();
 }
 
 function scheduleSync() {
@@ -376,6 +377,73 @@ function open(tile: Tile, pin: boolean) {
     }
 }
 
+// Focus mode is a temporary arrangement of the existing windows on one
+// display. Keep identities as well as keys so a replacement window never
+// inherits an old session's position.
+type FocusView = {
+    key: string;
+    screen: Area;
+    originals: Map<Window, Area>;
+};
+let focusView: FocusView | undefined;
+const delayedWindows = new Map<Window, Placement>();
+function endFocus() {
+    const previous = focusView;
+    if (!previous) return;
+    focusView = undefined;
+    const screens = monitors();
+    for (const [w, area] of previous.originals) {
+        const original = { screen: previous.screen, area };
+        if (!movable(w)) {
+            if (!w.closed && enabled) delayedWindows.set(w, original);
+            continue;
+        }
+        safely(() => positionOnDisplay(w, original, screens));
+    }
+    invalidate();
+}
+function focusMode(tile: Tile) {
+    if (focusView?.key === tile.key) return endFocus();
+    const main = getWindow(tile);
+    if (!main || !movable(main)) return feedback("Open a window and leave fullscreen first.");
+    const screen = workArea(main.screen);
+    const windows = [main];
+    for (const t of watched()) {
+        const w = getWindow(t);
+        if (w && w !== main && movable(w) && sameArea(screen, workArea(w.screen))) windows.push(w);
+    }
+    const areas = focusAreas(screen, windows.length);
+    if (!areas.length) return feedback("Focus mode needs room for at least two windowed streams on this display.");
+    endFocus();
+    const originals = new Map(windows.map(w => [w, bounds(w)]));
+    focusView = { key: tile.key, originals, screen };
+    try {
+        windows.forEach((w, i) => place(w, areas[i]));
+        main.focus?.();
+    } catch {
+        endFocus();
+        feedback("Discord could not arrange these windows.");
+    }
+}
+function checkFocus(tiles: Tile[]) {
+    if (!focusView && !delayedWindows.size) return;
+    const available = new Set(tiles.map(getWindow));
+    for (const [w, original] of delayedWindows) {
+        if (!available.has(w)) delayedWindows.delete(w);
+        else if (movable(w)) {
+            delayedWindows.delete(w);
+            positionOnDisplay(w, original, monitors());
+        }
+    }
+    if (!focusView) return;
+    for (const w of focusView.originals.keys()) {
+        if (!available.has(w) || (movable(w) && !sameArea(workArea(w.screen), focusView.screen))) {
+            endFocus();
+            break;
+        }
+    }
+}
+
 function tileWindows(tiles: Tile[], quiet = false) {
     const groups = new Map<string, { area: Area; windows: Window[]; }>();
     for (const tile of tiles) {
@@ -406,6 +474,7 @@ function run(command: Command, selected?: Tile) {
         if (!IS_DISCORD_DESKTOP) return notify("Use the Electron desktop app with Equicord or Vencord.");
         const tiles = watched().filter(t => !selected || selected.key === t.key);
         if (!tiles.length) return notify("Start watching a stream first.");
+        if (command === "grid" || command === "home" || command === "return") endFocus();
         if (command === "grid") return tileWindows(tiles);
         if (command === "home") {
             const screen = window.screen as Screen & { availLeft?: number; availTop?: number; };
@@ -504,7 +573,7 @@ const options = {
 function freshProfile() {
     return {
         options: { ...options }, keys: { ...defaults }, presets: [] as Preset[],
-        friends: [] as Slot[], opacity: 92
+        friends: [] as Slot[], volumes: [] as { owner: string; level: number; }[], opacity: 92
     };
 }
 type Profile = ReturnType<typeof freshProfile>;
@@ -527,6 +596,8 @@ function loadProfile() {
         if (version !== generation || !enabled) return;
         if (data) {
             profile = { ...freshProfile(), ...data, options: { ...options, ...data.options }, keys: { ...defaults, ...data.keys } };
+            profile.volumes = Array.isArray(data.volumes) ? data.volumes.filter(v =>
+                typeof v?.owner === "string" && Number.isFinite(v.level) && v.level >= 0 && v.level <= 200).slice(0, 50) : [];
             profile.presets = profile.presets.filter(p => Array.isArray(p.slots)).slice(0, 24);
         }
         ready = true;
@@ -620,6 +691,7 @@ function titleVisible(area: Area, screens: Area[]) {
         && area.top >= s.top && area.top < s.top + s.height - 24);
 }
 function moveToDisplay(w: Window, screen: Area) {
+    if (focusView?.originals.has(w)) endFocus();
     const { width, height } = bounds(w);
     place(w, constrain({ width, height, left: screen.left + Math.round((screen.width - width) / 2),
         top: screen.top + Math.round((screen.height - height) / 2) }, screen));
@@ -709,6 +781,7 @@ const initialized = new WeakSet<Window>();
 function applyPreset(p: Preset) {
     const matches = matchSlots(watched(), p.slots);
     if (!matches.size) return feedback("Start watching a stream first.");
+    endFocus();
     if (settings.store.autoTile) settings.store.autoTile = false;
     if (layoutTimer != null) { window.clearTimeout(layoutTimer); timers.delete(layoutTimer); layoutTimer = undefined; }
     let skipped = 0;
@@ -728,7 +801,7 @@ function applyPreset(p: Preset) {
 // Wait for movement to settle. Never fight a drag, a tile operation or fullscreen.
 const positions = new WeakMap<Window, { last: Area; before?: Area; }>();
 function adjust(w: Window, others: Area[]) {
-    if (!movable(w) || settings.store.autoTile) { positions.delete(w); return; }
+    if (focusView?.originals.has(w) || !movable(w) || settings.store.autoTile) { positions.delete(w); return; }
     const a = bounds(w), s = workArea(w.screen), prev = positions.get(w);
     const same = (b?: Area) => b && b.left === a.left && b.top === a.top && b.width === a.width && b.height === a.height;
     if (!prev || same(applied.get(w)) || (a.width >= s.width && a.height >= s.height)) {
@@ -755,11 +828,11 @@ function adjust(w: Window, others: Area[]) {
     if (!same(target)) place(w, target);
 }
 function queueTile() {
-    if (!settings.store.autoTile) return;
+    if (!settings.store.autoTile || focusView) return;
     if (layoutTimer != null) { window.clearTimeout(layoutTimer); timers.delete(layoutTimer); }
     layoutTimer = later(() => {
         layoutTimer = undefined;
-        if (settings.store.autoTile) tileWindows(watched(), true);
+        if (settings.store.autoTile && !focusView) tileWindows(watched(), true);
     }, 500);
 }
 
@@ -785,6 +858,9 @@ function recover(tiles: Tile[], now: number) {
     }
     for (const t of tiles) {
         const slot = snapshot(t);
+        const w = getWindow(t);
+        const original = w && focusView?.originals.get(w);
+        if (original && slot) slot.area = original;
         if (slot && (ApplicationStreamingStore.getActiveStreamForStreamKey(t.participantId) as {state?: string})?.state !== "RECONNECTING")
             recovery.set(t.ownerId, { slot, channel: t.channelId, last: now, interrupted: false });
     }
@@ -806,7 +882,7 @@ function invalidate() {
 function publish(tiles: Tile[], force = false) {
     const next = JSON.stringify([SelectedChannelStore.getVoiceChannelId(), tiles.map(t => {
         const w = getWindow(t);
-        return [t.key, !!w, detached(t), w && isPinned(t), !!w?.document.fullscreenElement,
+        return [t.key, !!w, !!w || detached(t), w && isPinned(t), !!w?.document.fullscreenElement,
             w?.outerWidth, w?.outerHeight, w?.screenX, w?.screenY];
     })]);
     if (force || next !== signature) {
@@ -815,6 +891,7 @@ function publish(tiles: Tile[], force = false) {
     }
 }
 
+let lastPulse = 0;
 function reconcile() {
     if (!enabled) return;
     if (currentAccount() !== account) {
@@ -822,7 +899,9 @@ function reconcile() {
         recovery.clear();
         planned.clear();
         pinned.clear();
-        levels.clear();
+        clearAudio();
+        endFocus();
+        delayedWindows.clear();
         log.length = 0;
         releaseWindows();
         for (const t of pending.values()) safely(() => undoPending(t));
@@ -831,9 +910,21 @@ function reconcile() {
     }
     if (!account) return resetPulse();
     const tiles = watched();
-    recover(tiles, Date.now());
+    const now = Date.now();
+    // After a long sleep, give previously live streams one recovery window.
+    // Already interrupted shares retain their original timeout.
+    if (lastPulse && now - lastPulse > 30000) {
+        for (const item of recovery.values()) if (!item.interrupted) item.last = now;
+        nextLookup = 0;
+        mediaStore = undefined;
+    }
+    lastPulse = now;
+    checkFocus(tiles);
+    recover(tiles, now);
     syncWindows(tiles);
     updateDisplays();
+    syncAudio(tiles);
+    resetPulse();
     if (profile.options.snap || profile.options.aspect) {
         const windows = tiles.map(getWindow).filter((w): w is Window => !!w);
         for (const w of windows) adjust(w, windows.filter(other => w !== other && movable(other)).map(bounds));
@@ -844,65 +935,224 @@ function reconcile() {
 // report, such as cross-display dragging and a delayed popout mount.
 function resetPulse() {
     const moving = profile.options.snap || profile.options.aspect;
-    const needed = enabled && account && IS_DISCORD_DESKTOP
-        && (waitingForMount || (moving || displays) && tracked.size || recovery.size || pending.size || managerKey || profile.options.restore && tracked.size);
-    const ms = needed ? profile.options.eco ? 1500 : moving && tracked.size ? 260 : 750 : 0;
+    const audio = temporary || waitingForAudio || deferredLevels.size || (profile.options.audio && profile.options.floating && tracked.size);
+    const statusNeeded = waitingForMount || (moving || displays || profile.options.restore) && tracked.size
+        || recovery.size || pending.size || managerKey || focusView || delayedWindows.size || audio;
+    const needed = enabled && account && IS_DISCORD_DESKTOP && (statusNeeded || historySaves.size);
+    const ms = !needed ? 0 : !statusNeeded ? (profile.options.eco ? 2400 : 900)
+        : profile.options.eco ? 1500 : moving && tracked.size ? 260 : 750;
     if (ms === period) return;
     if (tickId != null) window.clearInterval(tickId);
     period = ms;
     tickId = ms ? window.setInterval(() => {
-        try { reconcile(); } catch { trace("Window status unavailable"); }
+        try {
+            if (statusNeeded) reconcile();
+            for (const save of historySaves) save();
+        } catch { trace("Window status unavailable"); }
     }, ms) : undefined;
 }
 function onChange() { scheduleSync(); }
+function resume() {
+    mediaStore = undefined;
+    nextLookup = 0;
+    scheduleSync();
+}
 
-// Prefer an isolated stream connection. Never apply a volume change to a
-// default voice connection, mixed call audio or an arbitrary audio element.
+// Only change the owner on a unique, live stream connection. Never fall back
+// to the default voice context, shared output or HTML media elements.
 type Connection = {
-    context: string; streamUserId?: string;
+    context: string; streamUserId?: string; destroyed?: boolean; connectionState?: string;
     getLocalVolume?(user: string): number;
     setLocalVolume?(user: string, value: number): void;
 };
-type AudioTarget = { read(): number; set(level: number): void; };
+type AudioTarget = { connection: Connection; read(): number; set(level: number): boolean; };
 function scopedAudio(t: Tile, connections: Connection[]): AudioTarget | undefined {
-    const matches = connections.filter(c => c?.context === "stream" && c.streamUserId === t.ownerId);
+    const matches = connections.filter(c => c?.context === "stream" && c.streamUserId === t.ownerId && !c.destroyed);
     if (matches.length !== 1) return;
     const c = matches[0];
-    if (!c.getLocalVolume || !c.setLocalVolume || !Number.isFinite(c.getLocalVolume(t.ownerId))) return;
+    const live = () => !c.destroyed && c.context === "stream" && c.streamUserId === t.ownerId
+        && (c.connectionState == null || c.connectionState === "CONNECTED");
+    if (!live() || typeof c.getLocalVolume !== "function" || typeof c.setLocalVolume !== "function") return;
     return {
+        connection: c,
         read: () => c.getLocalVolume!(t.ownerId),
         set: n => {
-            if (Number.isFinite(n) && c.context === "stream" && c.streamUserId === t.ownerId)
+            if (!Number.isFinite(n) || !live()) return false;
+            try {
                 c.setLocalVolume!(t.ownerId, Math.min(200, Math.max(0, n)));
+                return true;
+            } catch { return false; }
         }
     };
 }
-function audioFor(t: Tile) {
-    if (!profile.options.audio || !watched().some(x => x.key === t.key)) return;
+
+type Channel = AudioTarget & { level: number; };
+type Mix = Map<string, Channel>;
+const levels = new Map<string, number>();
+let defaultsApplied = new WeakSet<Connection>();
+// Allow a short setup delay after STREAM_WATCH without keeping an idle poll.
+const audioWait = new Map<string, number>();
+let waitingForAudio = false;
+const deferredLevels = new Map<string, { saved: Channel; until: number; }>();
+let mixer: Mix = new Map();
+let temporary: { solo?: string; muted: Mix; } | undefined;
+let mediaStore: { getMediaEngine(): any; } | undefined;
+let nextLookup = 0;
+
+function readMix(tiles: Tile[]): Mix {
+    const result: Mix = new Map();
+    if (!tiles.length || !profile.options.audio) return result;
     try {
-        const store = findByProps("getMediaEngine", "getLocalVolume");
-        const engine = store?.getMediaEngine?.();
+        if (!mediaStore && Date.now() >= nextLookup) {
+            nextLookup = Date.now() + 5000;
+            mediaStore = typeof MediaEngineStore !== "undefined" && MediaEngineStore
+                || findByProps("getMediaEngine", "getLocalVolume");
+        }
+        const engine = mediaStore?.getMediaEngine();
         const connections: Connection[] = [];
-        if (typeof engine?.eachConnection === "function") engine.eachConnection((c: Connection) => { connections.push(c); });
+        if (typeof engine?.eachConnection === "function") engine.eachConnection((c: Connection) => { connections.push(c); }, "stream");
         else if (engine?.connections instanceof Map) connections.push(...engine.connections.values());
         else if (engine?.connections) connections.push(...Object.values(engine.connections) as Connection[]);
-        return scopedAudio(t, connections);
-    } catch { trace("Stream-only audio unavailable"); }
+        for (const tile of tiles) {
+            try {
+                const state = ApplicationStreamingStore.getActiveStreamForStreamKey(tile.participantId);
+                if (!state || !("state" in state) || state.state === "RECONNECTING") continue;
+                const target = scopedAudio(tile, connections);
+                if (!target) continue;
+                const level = target.read();
+                if (Number.isFinite(level) && level >= 0 && level <= 200) result.set(tile.key, { ...target, level });
+            } catch { /* A single closing connection must not break the other sliders. */ }
+        }
+    } catch {
+        mediaStore = undefined;
+        trace("Stream-only audio unavailable");
+    }
+    return result;
 }
-const levels = new Map<string, number>();
-function changeLevel(t: Tile, level: number) {
-    const target = audioFor(t);
-    if (!target) return feedback("Use Discord's stream volume control for this share.");
-    target.set(level);
+
+function writeLevel(channel: Channel, value: number) {
+    if (!channel.set(value)) return false;
+    channel.level = Math.min(200, Math.max(0, value));
+    return true;
+}
+
+// Undo only our own zeros. A manual change in Discord, or a new connection
+// with the same streamer ID, takes precedence over the remembered mix.
+function restoreMix(current = readMix(watched())) {
+    let failed = 0;
+    if (temporary) for (const [key, saved] of temporary.muted) {
+        const live = current.get(key);
+        if (!live && !saved.connection.destroyed) {
+            deferredLevels.set(key, { saved, until: Date.now() + 10000 });
+        } else if (live?.connection === saved.connection && live.level === 0 && !writeLevel(live, saved.level)) failed++;
+    }
+    temporary = undefined;
+    mixer = current;
+    if (failed) feedback("Some levels could not be restored. Check Discord’s stream volume.");
+}
+
+function mixMode(solo?: Tile) {
+    const tiles = watched(), current = readMix(tiles);
+    const exit = temporary && temporary.solo === solo?.key;
+    restoreMix(current);
+    if (exit) return;
+    if (!current.size) return feedback("No streams with independent audio are available.");
+    if (solo && (!current.get(solo.key)?.level || current.size < 2))
+        return feedback("Choose an audible stream and at least one other available share.");
+    const muted: Mix = new Map();
+    for (const [key, channel] of current) {
+        if (key === solo?.key || !channel.level) continue;
+        muted.set(key, { ...channel });
+        if (!writeLevel(channel, 0)) {
+            temporary = { muted };
+            restoreMix(current);
+            return feedback("Could not change the mix. Check Discord’s stream volume.");
+        }
+    }
+    if (muted.size) temporary = { solo: solo?.key, muted };
+    else feedback("The other available streams are already silent.");
+    if (current.size < tiles.length) feedback("Only streams with independent audio controls were changed.");
+}
+
+function changeLevel(t: Tile, value?: number) {
+    const current = readMix(watched());
+    restoreMix(current);
+    const channel = current.get(t.key);
+    if (!channel) return feedback("Use Discord’s stream volume control for this share.");
+    const next = value ?? (channel.level > 0 ? 0 : (levels.get(t.key) ?? 100));
+    deferredLevels.delete(t.key);
+    const before = channel.level;
+    if (!writeLevel(channel, next)) return feedback("Could not adjust this stream. Try refreshing audio.");
+    if (before > 0 && channel.level === 0) levels.set(t.key, before);
+    defaultsApplied.add(channel.connection);
     trace("Stream level changed");
 }
-function mute(t: Tile) {
-    const target = audioFor(t);
-    if (!target) return feedback("Use Discord's stream volume control for this share.");
-    const level = target.read();
-    if (level > 0) levels.set(t.key, level);
-    target.set(level > 0 ? 0 : (levels.get(t.key) ?? 100));
-    invalidate();
+function mute(t: Tile) { changeLevel(t); }
+
+function saveLevel(t: Tile) {
+    const channel = readMix(watched()).get(t.key);
+    if (!channel || temporary) return feedback("Restore the mix and choose an available stream first.");
+    defaultsApplied.add(channel.connection);
+    profile.volumes = [{ owner: t.ownerId, level: channel.level }, ...profile.volumes.filter(v => v.owner !== t.ownerId)].slice(0, 50);
+    persist();
+}
+function syncAudio(tiles: Tile[], force = false) {
+    waitingForAudio = false;
+    if (!profile.options.audio) return;
+    const live = new Set(tiles.map(t => t.key));
+    const now = Date.now();
+    for (const key of audioWait.keys()) if (!live.has(key)) audioWait.delete(key);
+    for (const [key, item] of deferredLevels) {
+        if (!live.has(key) || item.saved.connection.destroyed || now >= item.until) deferredLevels.delete(key);
+    }
+    for (const key of levels.keys()) if (!live.has(key)) levels.delete(key);
+    const visible = managerKey || (profile.options.floating && tracked.size);
+    if (!visible && !temporary && !deferredLevels.size && !force && !tiles.some(t => profile.volumes.some(v => v.owner === t.ownerId))) {
+        mixer.clear();
+        return;
+    }
+    const current = readMix(tiles);
+    for (const [key, item] of deferredLevels) {
+        const channel = current.get(key);
+        if (!channel) continue;
+        deferredLevels.delete(key);
+        if (channel.connection === item.saved.connection && channel.level === 0) writeLevel(channel, item.saved.level);
+    }
+    const changed = mixer.size !== current.size || [...current].some(([k, v]) => mixer.get(k)?.level !== v.level);
+    const reset = temporary && ((temporary.solo && !current.get(temporary.solo)?.level)
+        || [...temporary.muted].some(([key, old]) => current.get(key)?.connection !== old.connection || current.get(key)?.level !== 0)
+        || [...current].some(([key, v]) => key !== temporary?.solo && v.level > 0));
+    if (reset) restoreMix(current);
+    for (const t of tiles) {
+        const channel = current.get(t.key);
+        const saved = profile.volumes.find(v => v.owner === t.ownerId);
+        if (!channel) {
+            if (saved && !audioWait.has(t.key)) audioWait.set(t.key, now + 10000);
+            if (saved && now < audioWait.get(t.key)!) waitingForAudio = true;
+            continue;
+        }
+        audioWait.delete(t.key);
+        if (defaultsApplied.has(channel.connection) || temporary) continue;
+        defaultsApplied.add(channel.connection);
+        // Respect existing mutes. Apply preferences once on a new connection.
+        if (saved && channel.level > 0 && channel.level !== saved.level) {
+            if (saved.level === 0) levels.set(t.key, channel.level);
+            writeLevel(channel, saved.level);
+        }
+    }
+    mixer = current;
+    if ((changed || reset) && visible) invalidate();
+}
+function clearAudio() {
+    if (temporary) safely(() => restoreMix());
+    deferredLevels.clear();
+    audioWait.clear();
+    waitingForAudio = false;
+    defaultsApplied = new WeakSet();
+    levels.clear();
+    mixer.clear();
+    mediaStore = undefined;
+    nextLookup = 0;
 }
 async function fullscreen(w: Window) {
     try {
@@ -934,6 +1184,7 @@ function openManager(): void {
     if (!enabled || managerKey) return;
     if (!IS_DISCORD_DESKTOP) return notify("Use StreamWindows in desktop Discord.");
     status = "";
+    syncAudio(watched(), true);
     const key: string = openModal(props => React.createElement(Manager, { modalProps: props, model }), {
         onCloseCallback() {
             if (managerKey !== key) return;
@@ -946,6 +1197,8 @@ function openManager(): void {
 }
 
 function changeSetting(key: Setting, value: boolean) {
+    if (key === "audio" && !value) clearAudio();
+    if (key === "autoTile") endFocus();
     if (Object.hasOwn(options, key)) {
         profile.options[key as keyof typeof options] = value;
         persist();
@@ -953,6 +1206,7 @@ function changeSetting(key: Setting, value: boolean) {
         settings.store[key as keyof typeof settings.store] = value;
     }
     if (key === "autoTile") queueTile();
+    if (key === "audio" && value) syncAudio(watched(), true);
     if (key === "restore" && !value) recovery.clear();
     if (key === "debug" && !value) log.length = 0;
     if (key === "profiles" || key === "eco") refreshWindows();
@@ -985,7 +1239,19 @@ const model = {
     get log() { return log; },
     labels, defaults, keyLabel, binding, changeSetting, notify: feedback, openManager,
     watched, detached, getWindow, titleFor, movable, isPinned, setPin, fullscreen,
-    borderlessCSS, grip, monitors, detectDisplays, moveToDisplay, changeLevel, mute, audioFor,
+    borderlessCSS, grip, monitors, detectDisplays, moveToDisplay, changeLevel, mute, saveLevel, mixMode,
+    focusMode, endFocus,
+    get focused() { return focusView?.key; },
+    get solo() { return temporary?.solo; },
+    get mixing() { return !!temporary; },
+    get channelCount() { return mixer.size; },
+    level(t: Tile) { return mixer.get(t.key)?.level; },
+    refreshAudio() { nextLookup = 0; mediaStore = undefined; syncAudio(watched(), true); },
+    restoreMix: () => restoreMix(),
+    forgetLevel(owner: string) {
+        profile.volumes = profile.volumes.filter(v => v.owner !== owner);
+        persist();
+    },
     saveDefault, savePreset, applyPreset, run, currentSlots, template, sameArea, scaleArea, displayFor, exportLayout, importLayout,
     act(action: () => void) {
         if (!enabled || currentAccount() !== account) return;
@@ -1045,8 +1311,13 @@ export default definePlugin({
         PopoutWindowStore.addChangeListener(scheduleSync);
         scheduleSync();
         window.addEventListener("keydown", onKey, true);
+        window.addEventListener("online", resume);
+        window.addEventListener("pageshow", resume);
     },
     stop() {
+        clearAudio();
+        endFocus();
+        delayedWindows.clear();
         enabled = false;
         generation++;
         resetPulse();
@@ -1067,6 +1338,9 @@ export default definePlugin({
         waitingForMount = false;
         signature = "";
         window.removeEventListener("keydown", onKey, true);
+        window.removeEventListener("online", resume);
+        window.removeEventListener("pageshow", resume);
+        lastPulse = 0;
         for (const id of timers) window.clearTimeout(id);
         timers.clear();
         layoutTimer = undefined;

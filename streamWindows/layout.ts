@@ -143,3 +143,15 @@ export function importLayout(text: string, screens: Area[]): Slot[] {
         return { area, screen, pin, owner: "" };
     });
 }
+
+// A wide display gets a side column. On portrait screens, use a bottom row.
+export function focusAreas(screen: Area, count: number): Area[] {
+    if (count < 2) return [];
+    const wide = screen.width >= screen.height;
+    const split = Math.round((wide ? screen.width : screen.height) * 0.72);
+    const large = wide ? { ...screen, width: split } : { ...screen, height: split };
+    const rail = wide ? { ...screen, left: screen.left + split, width: screen.width - split }
+        : { ...screen, top: screen.top + split, height: screen.height - split };
+    const result = [large, ...grid(rail, count - 1)];
+    return result.every(valid) ? result : [];
+}

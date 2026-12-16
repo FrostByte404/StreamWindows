@@ -44,6 +44,7 @@ function fixture(block = false, db = new Map(), platform = "Win32") {
     const participants = [...states.keys()].map(ownerId => ({
         id: key(ownerId), stream: { ownerId, channelId: ownerId === "other" ? "99" : "7" }
     }));
+    const events=new Map();
     let listener, next = 0;
     class HTMLElement { closest() { return false; } }
     const ctx = {
@@ -54,8 +55,8 @@ function fixture(block = false, db = new Map(), platform = "Win32") {
             clearInterval(id) { intervals.delete(id); },
             setTimeout(fn) { timers.set(++next, fn); return next; },
             clearTimeout(id) { timers.delete(id); },
-            addEventListener(event, fn) { assert.equal(event, "keydown"); listener = fn; },
-            removeEventListener(event, fn) { assert.equal(listener, fn); listener = null; }
+            addEventListener(event, fn) { if(event==="keydown") listener=fn; else events.set(event,fn); },
+            removeEventListener(event, fn) { if(event!=="keydown") return events.delete(event); assert.equal(listener, fn); listener = null; }
         },
         ServerListRenderPosition: { Above: 0 },
         addServerListElement(position, fn) { assert.equal(position,0);ctx.rail=fn; },
@@ -132,7 +133,7 @@ function fixture(block = false, db = new Map(), platform = "Win32") {
         }
         assert.equal(timers.size, 0);
     }
-    return { plugin, ctx, windows, press, menu, actions, messages, timers, states, popped, flush, db, intervals };
+    return { plugin, ctx, windows, press, menu, actions, messages, timers, states, popped, flush, db, intervals, events };
 }
 
 test("single popout targets only the chosen watched tile and avoids duplicating the native item", () => {
@@ -792,4 +793,203 @@ componentTest("editor swaps streams, saves a draft, applies it, duplicates, rena
     change("Design name","Shared");click("Save layout");
     assert.equal(model.profile.presets[2].slots[0].owner,"");
     f.plugin.stop();
+});
+
+function audioFixture(f, initial=[70,125]) {
+    const writes=[];
+    const connect=(owner,level,context="stream")=>({
+        streamUserId:owner,context,level,connectionState:"CONNECTED",
+        getLocalVolume(id){assert.equal(id,this.streamUserId);return this.level;},
+        setLocalVolume(id,n){assert.equal(id,this.streamUserId);writes.push([id,n]);this.level=n;}
+    });
+    const streams=initial.map((level,i)=>connect(String(i+11),level));
+    const voice=connect("11",85,"default");
+    const counts={reads:0};
+    const engine={eachConnection(fn,scope){
+        assert.equal(scope,"stream");counts.reads++;
+        [voice,...streams].forEach(fn);
+    }};
+    f.ctx.MediaEngineStore={getMediaEngine:()=>engine};
+    const m=f.ctx.rail().props.model;
+    m.changeSetting("audio",true);
+    return {writes,streams,voice,counts,m,connect,engine};
+}
+
+test("solo, switch, mute all and restore keep independent levels and leave voice alone",async()=>{
+    const f=fixture();await settled();
+    const {streams,m,voice}=audioFixture(f);
+    const [a,b]=m.watched();
+    const check=(x,y)=>assert.deepEqual([streams[0].level,streams[1].level,voice.level],[x,y,85]);
+    m.mixMode(a);check(70,0);
+    m.mixMode(b);check(0,125);
+    m.mixMode(b);check(70,125);
+    m.mixMode();check(0,0);
+    m.restoreMix();check(70,125);
+    m.mixMode(a);m.changeLevel(b,36);check(70,36);
+    m.mute(b);check(70,0);m.mute(b);check(70,36);
+    m.mixMode(b);m.changeSetting("audio",false);check(70,36);
+    m.changeSetting("audio",true);m.mixMode(a);f.plugin.stop();check(70,36);
+    assert.equal(f.intervals.size,0);assert.equal(f.events.size,0);
+});
+
+test("mix restoration respects external changes, replacement connections and a departing soloist",async()=>{
+    const f=fixture();await settled();
+    const {streams,m,connect}=audioFixture(f);
+    const a=m.watched()[0];
+    m.mixMode(a);streams[1].level=22;m.restoreMix();
+    assert.equal(streams[1].level,22);
+    m.mixMode(a);streams[1]=connect("12",0);m.restoreMix();
+    assert.equal(streams[1].level,0);
+    streams[1].level=88;m.mixMode(a);f.states.delete("11");f.flush();
+    assert.equal(streams[1].level,88);assert.equal(m.mixing,false);
+    f.plugin.stop();
+});
+
+test("mixer rejects ambiguous, closed and reconnecting connections and rolls back partial mute",async()=>{
+    const f=fixture();await settled();
+    const {streams,m,connect,writes}=audioFixture(f);
+    const [a,b]=m.watched();
+    streams.push(connect("11",31));m.changeLevel(a,3);streams.pop();
+    streams[0].destroyed=true;m.changeLevel(a,10);streams[0].destroyed=false;
+    f.states.set("11","RECONNECTING");m.changeLevel(a,10);f.states.set("11","ACTIVE");
+    streams[0].getLocalVolume=()=>NaN;m.changeLevel(a,1);
+    assert.deepEqual(writes,[]);
+    streams[0]=connect("11",44);
+    streams[1].setLocalVolume=()=>{throw Error("closed");};
+    m.mixMode();assert.equal(m.mixing,false);
+    assert.deepEqual(writes,[["11",0],["11",44]]);
+    streams[1]=connect("12",99);m.changeLevel(b,-12);assert.equal(streams[1].level,0);
+    f.plugin.stop();
+});
+
+test("saved levels follow a streamer once on reconnect, never override a mute and can be forgotten",async()=>{
+    const f=fixture();await settled();
+    const {streams,m,connect}=audioFixture(f);
+    const a=m.watched()[0];
+    m.saveLevel(a);
+    assert.equal(f.db.get("StreamWindows:manager:self").volumes[0].level,70);
+    streams[0].level=99;m.refreshAudio();assert.equal(streams[0].level,99);
+    streams[0]=connect("11",111);m.refreshAudio();assert.equal(streams[0].level,70);
+    streams[0]=connect("11",0);m.refreshAudio();assert.equal(streams[0].level,0);
+    m.forgetLevel("11");streams[0]=connect("11",42);m.refreshAudio();assert.equal(streams[0].level,42);
+    f.plugin.stop();
+});
+
+test("one shared history timer, one audio enumeration per refresh, no rerender on unchanged state",async()=>{
+    const f=fixture();await settled();
+    f.plugin.settings.store.remember=true;
+    f.press("KeyP");f.flush();await settled();
+    assert.equal(f.intervals.size,1);
+    const {m,counts,streams}=audioFixture(f);
+    m.openManager();f.flush();
+    const revision=m.revision(),before=counts.reads;
+    for(const tick of f.intervals.values())tick();
+    assert.equal(counts.reads,before+1);assert.equal(m.revision(),revision);
+    streams[1].level=47;
+    for(const tick of f.intervals.values())tick();
+    assert.equal(m.level(m.watched()[1]),47);assert.ok(m.revision()>revision);
+    f.plugin.stop();assert.equal(f.intervals.size,0);assert.equal(f.timers.size,0);
+});
+
+test("focus respects monitor boundaries, switches targets and restores positions and pins", async()=>{
+    const f=fixture();await settled();
+    f.states.set("15","ACTIVE");f.press("KeyP");f.flush();
+    const m=f.ctx.rail().props.model,[a,b]=m.watched();
+    const first=m.getWindow(a),second=m.getWindow(b);
+    const other=fakeWindow(0);f.windows.set(handle("15"),other);
+    first.moveTo(-1600,34);second.moveTo(-904,400);
+    m.setPin(b,true);m.focusMode(a);
+    assert.equal(first.outerWidth,1382);assert.equal(second.outerWidth,538);
+    assert.deepEqual(first.xy,[-1920,0]);assert.equal(other.xy,undefined);
+    m.focusMode(b);assert.equal(second.outerWidth,1382);
+    m.endFocus();
+    assert.deepEqual(first.xy,[-1600,34]);assert.deepEqual(second.xy,[-904,400]);
+    assert.equal(m.isPinned(b),true);assert.equal(first.outerWidth,854);
+    m.focusMode(a);f.windows.delete(b.key);inside(f,"reconcile()");
+    assert.equal(m.focused,undefined);assert.deepEqual(first.xy,[-1600,34]);
+    f.plugin.stop();
+});
+
+test("portrait focus does not overwrite remembered window positions",async()=>{
+    const f=fixture();await settled();
+    f.plugin.settings.store.remember=true;
+    f.press("KeyP");f.flush();await settled();
+    const m=f.ctx.rail().props.model,[a,b]=m.watched();
+    for (const w of f.windows.values()) {
+        w.screen={availTop:-1920,availLeft:0,availWidth:1080,availHeight:1920};
+        w.moveTo(80,-1600);
+    }
+    m.focusMode(a);
+    assert.equal(m.getWindow(a).outerHeight,1382);assert.equal(m.getWindow(b).outerHeight,538);
+    for(const tick of f.intervals.values())tick();
+    assert.equal(f.db.has("StreamWindows:v1:self"),false);
+    f.plugin.stop();assert.deepEqual(f.windows.get(a.key).xy,[80,-1600]);
+    assert.equal(f.intervals.size,0);
+});
+
+test("wake and network events coalesce, then recover previously live shares in this call",async()=>{
+    const f=fixture();await settled();
+    f.menu("11")["Pop Out This Stream"]();f.flush();
+    inside(f,"profile.options.restore=true;reconcile();lastPulse-=600000;recovery.get('11').last-=600000");
+    f.windows.delete(handle("11"));f.popped.clear();f.states.set("11","RECONNECTING");
+    f.events.get("pageshow")();f.events.get("online")();assert.equal(f.timers.size,1);f.flush();
+    assert.equal(f.windows.size,0);
+    f.states.set("11","ACTIVE");f.events.get("online")();f.flush();
+    assert.ok(f.windows.get(handle("11")));
+    f.plugin.stop();assert.equal(f.events.size,0);
+});
+
+componentTest("audio page and stream cards control the same mixer and focus session",async()=>{
+    const f=fixture();await settled();
+    const {model,manager,click}=renderHarness(f);
+    const {streams}=audioFixture(f);
+    model.openManager();click("Pop out all");f.flush();
+    click("Focus mode");assert.ok(model.focused);click("Restore windows");assert.equal(model.focused,undefined);
+    click("Audio");click("Save level");assert.equal(model.profile.volumes.length,1);
+    click("Solo");assert.equal(streams[1].level,0);click("Restore mix");assert.equal(streams[1].level,125);
+    click("Mute all streams");assert.equal(streams[0].level,0);click("Restore mix");
+    manager().find(e=>e.props["aria-label"]==="Volume for Stream 11").props.onChange({currentTarget:{valueAsNumber:58}});
+    assert.equal(streams[0].level,58);click("Reset");assert.equal(streams[0].level,100);
+    click("Forget level");assert.equal(model.profile.volumes.length,0);
+    f.plugin.stop();
+});
+
+test("saved level waits for a late connection without leaving an idle timer",async()=>{
+    const f=fixture();await settled();
+    const {streams,m,connect}=audioFixture(f);
+    m.saveLevel(m.watched()[0]);streams.shift();f.flush();
+    assert.equal(f.intervals.size,1);
+    streams.unshift(connect("11",112));
+    for (const tick of f.intervals.values()) tick();
+    assert.equal(streams[0].level,70);assert.equal(f.intervals.size,0);
+    f.plugin.stop();
+});
+
+test("a short reconnect restores only the same temporarily muted connection",async()=>{
+    for(const replace of [true,false]) {
+        const f=fixture();await settled();
+        const {streams,m,connect}=audioFixture(f);
+        m.mixMode(m.watched()[0]);
+        f.states.set("12","RECONNECTING");f.flush();
+        assert.equal(streams[1].level,0);
+        if (replace) streams[1]=connect("12",0);
+        f.states.set("12","ACTIVE");
+        for (const tick of f.intervals.values()) tick();
+        assert.equal(streams[1].level,replace?0:125);
+        assert.equal(f.intervals.size,0);
+        f.plugin.stop();
+    }
+});
+
+test("leaving focus waits for a fullscreen window before restoring its bounds",async()=>{
+    const f=fixture();await settled();f.press("KeyP");f.flush();
+    const m=f.ctx.rail().props.model;
+    const [a,b]=m.watched(),w=m.getWindow(b);
+    w.moveTo(-1530,160);
+    m.focusMode(a);w.document.fullscreenElement={};m.endFocus();
+    inside(f,"reconcile()");assert.equal(w.outerWidth,538);
+    w.document.fullscreenElement=null;
+    for(const tick of f.intervals.values())tick();
+    assert.equal(w.outerWidth,854);assert.deepEqual(w.xy,[-1530,160]);
+    assert.equal(f.intervals.size,0);f.plugin.stop();
 });

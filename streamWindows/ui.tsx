@@ -42,11 +42,12 @@ function Toggle({ model, option, label, hint }: Props & {
 
 function Volume({ model, tile }: StreamProps) {
     if (!model.options.audio) return null;
-    const audio = model.audioFor(tile);
-    if (!audio) return <small>Use Discord’s stream volume for this share.</small>;
-    const level = Math.round(audio.read());
+    const value = model.level(tile);
+    if (value == null) return <small>Independent audio unavailable. Use Discord’s stream volume.</small>;
+    const level = Math.round(value);
+    const solo = model.solo === tile.key;
     return (
-        <div className="vc-sw-actions">
+        <div className="vc-sw-actions vc-sw-level">
             <input type="range" min={0} max={200} value={level}
                 aria-label={"Volume for " + model.titleFor(tile.ownerId)}
                 onChange={e => {
@@ -54,7 +55,10 @@ function Volume({ model, tile }: StreamProps) {
                     model.act(() => model.changeLevel(tile, value));
                 }} />
             <span>{level}%</span>
-            <button onClick={() => model.act(() => model.mute(tile))}>{level ? "Mute" : "Restore"}</button>
+            <button disabled={model.mixing && !solo} onClick={() => model.act(() => model.mute(tile))}>{value ? "Mute" : "Restore"}</button>
+            <button aria-pressed={solo} disabled={model.channelCount < 2 || (!value && !model.mixing)}
+                onClick={() => model.act(() => model.mixMode(tile))}>{solo ? "End solo" : "Solo"}</button>
+            <button disabled={value === 100 && !model.mixing} onClick={() => model.act(() => model.changeLevel(tile, 100))}>Reset</button>
         </div>
     );
 }
@@ -71,12 +75,14 @@ function StreamCard({ tile, model: m }: StreamProps) {
         <div className="vc-sw-card">
             <Row title={name} hint={position}>
                 {w
-                    ? <button onClick={() => w.focus()}>Focus</button>
+                    ? <button onClick={() => w.focus()}>Bring forward</button>
                     : <button className="vc-sw-primary" disabled={m.detached(tile)}
                         onClick={() => m.act(() => m.run("open", tile))}>Pop out</button>}
             </Row>
             {w && (
                 <div className="vc-sw-actions">
+                    <button aria-pressed={m.focused === tile.key} disabled={!m.movable(w)}
+                        onClick={() => m.act(() => m.focusMode(tile))}>{m.focused === tile.key ? "Exit focus" : "Focus mode"}</button>
                     <button aria-pressed={pin} onClick={() => m.act(() => m.setPin(tile, !pin))}>{pin ? "Unpin" : "Pin"}</button>
                     <button onClick={() => void m.fullscreen(w)}>{full ? "Exit fullscreen" : "Fullscreen"}</button>
                     <select aria-label={"Move " + name + " to display"} value="" disabled={!m.movable(w)}
@@ -107,6 +113,10 @@ function Streams({ model: m }: Props) {
     return (
         <>
             <p>{count} popped out · {tiles.length} watching</p>
+            {m.focused && <Row title="Focus mode" hint="Temporarily arranged on one display.">
+                <button onClick={() => m.act(m.endFocus)}>Restore windows</button>
+            </Row>}
+            {m.mixing && <button onClick={() => m.act(m.restoreMix)}>Restore mix</button>}
             <div className="vc-sw-actions">
                 {(["open", "grid", "home", "return"] as const).map(id => (
                     <button key={id} className={id === "open" ? "vc-sw-primary" : undefined}
@@ -392,6 +402,48 @@ function Shortcuts({ model: m }: Props) {
     );
 }
 
+function Mixer({ model: m }: Props) {
+    const tiles = m.watched();
+    const solo = tiles.find(t => t.key === m.solo);
+    return <>
+        <Toggle model={m} option="audio" label="Enable stream volume"
+            hint="Experimental. Controls appear only for shares with a separate audio connection. Voice chat stays unchanged." />
+        {m.options.audio && <>
+            <div className="vc-sw-card">
+                <strong>{solo ? "Solo · " + m.titleFor(solo.ownerId) : m.mixing ? "Streams muted" : "Stream mixer"}</strong>
+                <small>{m.channelCount} of {tiles.length} watched streams available</small>
+                <div className="vc-sw-actions">
+                    {m.mixing
+                        ? <button className="vc-sw-primary" onClick={() => m.act(m.restoreMix)}>Restore mix</button>
+                        : <button disabled={!m.channelCount} onClick={() => m.act(() => m.mixMode())}>Mute all streams</button>}
+                    <button onClick={() => m.act(m.refreshAudio)}>Refresh audio</button>
+                </div>
+            </div>
+            <p>{m.mixing ? "Changing a slider or the available streams ends the temporary mix."
+                : "Solo silences other available streams. Reset returns one stream to 100%. Save a level to reuse it when that person streams again."}</p>
+            {tiles.map(t => (
+                <div key={t.key} className="vc-sw-card">
+                    <Row title={m.titleFor(t.ownerId)}>
+                        {m.level(t) != null && <button disabled={m.mixing}
+                            onClick={() => m.act(() => m.saveLevel(t))}>
+                            {m.profile.volumes.some(v => v.owner === t.ownerId) ? "Update level" : "Save level"}
+                        </button>}
+                    </Row>
+                    <Volume model={m} tile={t} />
+                </div>
+            ))}
+            {!!m.profile.volumes.length && <>
+                <h3>Saved levels</h3>
+                {m.profile.volumes.map(v => (
+                    <Row key={v.owner} title={m.titleFor(v.owner)} hint={Math.round(v.level) + "%"}>
+                        <button onClick={() => m.act(() => m.forgetLevel(v.owner))}>Forget level</button>
+                    </Row>
+                ))}
+            </>}
+        </>}
+    </>;
+}
+
 function PageContent({ page, model: m }: Props & { page: Page; }) {
     const toggle = (option: Parameters<Model["changeSetting"]>[0], label: string, hint: string) =>
         <Toggle model={m} option={option} label={label} hint={hint} />;
@@ -426,14 +478,7 @@ function PageContent({ page, model: m }: Props & { page: Page; }) {
             {toggle("autoTile", "Auto-tile", "Rearrange windows on each display after opening or closing a popout. Overrides saved positions and sizing.")}
             {toggle("restore", "Restore after interruption", "Reopen popouts when viewing resumes in this call within two minutes. You may need to click Watch again.")}
         </>;
-        case "Audio": return <>
-            <p>Experimental. Voice chat is left alone. Each slider requires a separate stream connection.</p>
-            {toggle("audio", "Enable stream volume", "Show volume and mute controls on supported streams.")}
-            {m.options.audio && m.watched().map(t => (
-                <Row key={t.key} title={m.titleFor(t.ownerId)}><Volume model={m} tile={t} /></Row>
-            ))}
-            {m.options.audio && <button onClick={() => m.act(() => m.notify("Audio refreshed."))}>Refresh audio</button>}
-        </>;
+        case "Audio": return <Mixer model={m} />;
         case "Advanced": return <>
             <p>{m.monitors().length} known display(s)</p>
             {toggle("eco", "Reduce background checks", "Slower position and interruption checks reduce background work.")}
@@ -460,7 +505,7 @@ export function Manager({ model, modalProps }: Props & { modalProps: RenderModal
                         {model.ready ? <PageContent model={model} page={page} /> : <p>Loading settings…</p>}
                     </ErrorBoundary>
                 </section>
-                <footer role="status">{model.status || "StreamWindows 0.8.0 · Settings are saved locally"}</footer>
+                <footer role="status">{model.status || "StreamWindows 0.9.0 · Settings are saved locally"}</footer>
             </div>
         </Modal>
     );
@@ -482,7 +527,16 @@ function PopoutControls({ tile, model: m, w }: StreamProps & { w: Window; }) {
                 <div style={{ backgroundColor: "rgba(29,32,43," + m.profile.opacity / 100 + ")" }}>
                     <button onClick={() => void m.fullscreen(w)}>{w.document.fullscreenElement ? "Exit fullscreen" : "Fullscreen"}</button>
                     <button onClick={() => m.act(() => m.setPin(tile, !pinned))}>{pinned ? "Unpin" : "Pin"}</button>
-                    {m.audioFor(tile) && <button onClick={() => m.act(() => m.mute(tile))}>Mute / restore</button>}
+                    {m.options.audio && m.level(tile) != null && <>
+                        <input type="range" aria-label="Stream volume" min={0} max={200} value={Math.round(m.level(tile)!)}
+                            onChange={e => {
+                                const level = e.currentTarget.valueAsNumber;
+                                m.act(() => m.changeLevel(tile, level));
+                            }} />
+                        <button onClick={() => m.act(() => m.mixing ? m.restoreMix() : m.mute(tile))}>
+                            {m.mixing ? "Restore mix" : m.level(tile) ? "Mute" : "Restore"}
+                        </button>
+                    </>}
                     <button onClick={() => m.act(() => m.run("return", tile))}>Return</button>
                 </div>
             </div>
@@ -515,8 +569,9 @@ export function StreamSurface({ model: m }: Props) {
 
 const controlsCSS = `
 .vc-sw-controls {position:fixed;left:50%;bottom:0;transform:translateX(-50%);padding:25px 2px 12px;z-index:2147483645;-webkit-app-region:no-drag}
-.vc-sw-controls>div {display:flex;gap:4px;border-radius:12px;padding:5px;opacity:0;transition:opacity .15s;pointer-events:none}
+.vc-sw-controls>div {display:flex;flex-wrap:wrap;max-width:94vw;align-items:center;justify-content:center;gap:4px;border-radius:12px;padding:5px;opacity:0;transition:opacity .15s;pointer-events:none}
 .vc-sw-controls:hover>div,.vc-sw-controls:focus-within>div {opacity:1;pointer-events:auto}
+.vc-sw-controls input {width:88px;accent-color:#929aff;-webkit-app-region:no-drag}
 .vc-sw-controls button {color:#fff;background:transparent;font:600 13px system-ui;padding:7px 10px;white-space:nowrap;border:0;border-radius:7px;cursor:pointer}
 .vc-sw-controls button:hover,.vc-sw-controls button:focus-visible {background:#505bc6}
 `;
