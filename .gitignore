@@ -1,0 +1,11 @@
+/Vencord/
+/Equicord/
+/clients/
+/tools/
+/backups/
+node_modules/
+dist/
+*.zip
+*.log
+.env
+.env.*

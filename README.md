@@ -1,1 +1,72 @@
 # StreamWindows
+
+**0.4.0 preview · Windows desktop · Vencord and Equicord**
+
+Pop out individual Discord screen shares and arrange them across displays. One plugin includes the Stream Manager, named layouts, per-streamer defaults, shortcuts, floating controls and optional window recovery. The Windows installer builds the selected client from source.
+
+## Update from 0.3.0
+
+1. Extract the whole ZIP and double-click **Setup.cmd**. Choose **1** for Vencord or **2** for Equicord.
+2. Choose the number beside your existing source folder. For a default Vencord setup, look for `%LOCALAPPDATA%\StreamWindows\clients\Vencord`. If missing, use **P** to paste the folder that contains package.json and src. **N** downloads another checkout.
+3. Confirm the build with **Y**. Press Enter to reuse working dependencies. If dependencies are missing or outdated, repeat with a refresh.
+4. If Discord already loads that checkout, choose **N** at the final installer prompt. Fully quit Discord from its system tray icon, then reopen it.
+5. Enable **StreamWindows** on your mod's Plugins page. Click outside chat and press **Ctrl+Alt+M**. You can also use the plugin settings, the **Streams** button during a call, or the context menu on a watched stream.
+
+Keep the active source checkout in place. The installer leaves other user plugins in the chosen checkout and does not automatically pull new upstream code. It refuses to overwrite an unrecognized version of StreamWindows.
+
+## First installation
+
+Use desktop Discord on Windows 10 or 11 x64 or ARM64. Fresh installations require internet access. Select **N** at the folder menu for a separate source build from [Vencord](https://github.com/Vendicated/Vencord) or [Equicord](https://github.com/Equicord/Equicord). Setup uses these locations under `%LOCALAPPDATA%\StreamWindows`.
+
+| Folder | Contents |
+| --- | --- |
+| clients | Fresh client source builds, kept separately |
+| tools | Portable Node.js, npm and project-specific pnpm versions |
+| backups | Previous plugin source and build files when available |
+
+Setup uses existing tools when compatible. If needed, it installs Git through Windows Package Manager, downloads a SHA-256-checked Node.js 24.24.0 archive with npm, and installs the checkout's pinned pnpm version and lockfile dependencies. If winget is unavailable, install [Git for Windows](https://git-scm.com/install/windows) first. Only build trusted source folders. Run `Setup.cmd --check` to check tools or `Setup.cmd --tools-only` to prepare tools without building.
+
+To apply a new build, quit Discord completely and answer **Y** to the final prompt. Use one mod per Discord installation. When switching, remove the previous mod with its own installer before applying the new one. The plugin does not transfer settings between mods.
+
+## Using the manager
+
+Start watching screen shares in the same call. **Streams** lists watched shares, excluding your own. Use **Pop out**, **Focus**, **Pin**, **Fullscreen**, **Move to** or **Return** for individual windows. **Return all** brings watched streams back into the call. Commands also affect matching native Discord stream popouts.
+
+| Default shortcut | Action |
+| --- | --- |
+| Ctrl+Alt+M | Open Stream Manager |
+| Ctrl+Alt+P | Pop out all watched shares |
+| Ctrl+Alt+G | Tile two or more windowed popouts per display |
+| Ctrl+Alt+H | Bring windowed streams to Discord's monitor |
+| Ctrl+Alt+R | Return all watched streams to the call |
+| F11 | Toggle fullscreen in a focused popout with Borderless enabled |
+| Escape | Leave fullscreen or dismiss the manager |
+
+Change bindings under **Shortcuts**. Click a binding and press a new combination. Escape cancels. Main shortcuts require focus in Discord outside text fields.
+
+- **Layouts** saves up to 24 named arrangements of visible, windowed streams. Applying a layout turns off auto-tile, matches streamers first and assigns remaining slots to other watched shares. Extra streams stay where they are. Applying never subscribes you to an unwatched share.
+- **Set default** on a popped-out stream saves its size, position and pin for that streamer across calls. Up to 50 defaults are stored. Forget individual defaults on the Layouts page. Use the manager pin for consistent saved pin states.
+- **General** controls the call button, pinning new windows and whether to apply streamer defaults. If Discord changes its call controls, the plugin can show a separate Streams button while watching.
+- **Appearance** controls borderless fullscreen, an optional compact drag handle, bottom-center floating controls and their opacity. Borderless keeps a draggable title bar visible in windowed mode. Double-click the picture or use the configured shortcut for video fullscreen. Alt-click Maximize to maximize normally. If fullscreen from the manager is blocked, focus the popout first.
+- **Windows** enables edge snapping within 12 pixels and fits the video ratio after resizing settles. It uses 16:9 until video dimensions load. Remember stores up to 50 call-specific positions per account. Streamer defaults take priority. Auto-tile overrides saved positioning and sizing.
+- **Find displays** requests screen information when supported. If denied or unavailable, drag a popout onto the other monitor to make it appear in the picker. Windows can enforce minimum sizes and positioning limits. Exit fullscreen and use Bring here to recover windows after unplugging a monitor.
+- **Automation** can open streams as you start watching, tile on open and close, and restore interrupted popouts. Recovery waits up to two minutes for Discord to resume viewing in the same call. If the stream ended, you may need to click Watch again. The plugin does not join a call or start another viewer.
+- **Audio** is experimental and off by default. Volume and mute require a unique stream-only connection for that streamer. If unavailable, use Discord's stream volume control. The plugin never targets the default voice connection.
+- **Advanced** reduces polling frequency or displays up to 30 diagnostic events in memory. Slower checks delay snapping and recovery. This does not change video decoding or resolution.
+
+Preferences and layouts are stored locally using the client's settings and data store. Saved layouts include streamer IDs, window sizes, positions and pin states. The plugin does not record streams.
+
+## Testing and recovery
+
+Run `node --test test.mjs` with Node.js 24 for offline tests against simulated Discord stores, windows and UI elements. These tests cannot confirm live client compatibility. This version still needs a Windows call test on each mod.
+
+1. Open two watched streams, drag one to a second display, pin it, and save a layout.
+2. Return both, reapply the layout and check their positions. Try fullscreen and Escape. Verify the title bar returns.
+3. Enable recovery and have a stream restart. Resume viewing if necessary. Check that manual Return keeps it closed.
+4. If isolated audio is available, change one share's volume and verify the other share and voice chat are unaffected.
+
+A failed build attempts to restore the previous plugin and bundle. To return to version 0.3.0 after a successful upgrade, run this same setup again, select the same checkout and choose **R** when offered. This option requires an intact 0.3.0 source backup for the selected mod and an unchanged 0.4.0 plugin. It rebuilds the older plugin against the current checkout. It does not downgrade the client or change Discord settings.
+
+## Repository contents
+
+Keep the source in `streamWindows/index.ts`, the installer, tests, and documentation together. Keep client checkouts, builds, personal settings, logs and release archives outside version control. Preserve the specified line endings to allow installer version checks.
