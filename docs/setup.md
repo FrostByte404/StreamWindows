@@ -13,9 +13,31 @@ Each [download](../README.md#download) includes the installer and plugin. You do
 
 If your operating system blocks the download, check the file against its SHA-256 digest under [release assets](https://github.com/FrostByte404/StreamWindows/releases/latest) and review the source before proceeding. Keep system protections enabled.
 
+## Verify your download
+
+Before opening the installer, open [SHA256SUMS.txt](https://github.com/FrostByte404/StreamWindows/releases/download/v1.1.2/SHA256SUMS.txt) for v1.1.2. Find the line for your exact file. These commands assume the installer is in **Downloads** with its original name.
+
+**Windows** · Open PowerShell and run
+
+```powershell
+Get-FileHash -Algorithm SHA256 -LiteralPath "$HOME\Downloads\StreamWindows-1.1.2-Windows.exe" | Select-Object -ExpandProperty Hash
+```
+
+**macOS** · Open Terminal and run the command for your Mac before unzipping the download.
+
+```sh
+# Apple silicon
+shasum -a 256 ~/Downloads/StreamWindows-1.1.2-macOS-arm64.zip
+
+# Intel
+shasum -a 256 ~/Downloads/StreamWindows-1.1.2-macOS-x86_64.zip
+```
+
+Compare all 64 characters of the result with the value next to the same filename. Uppercase and lowercase letters are equivalent. If the values differ, leave the installer closed and download it again from the [release page](https://github.com/FrostByte404/StreamWindows/releases/tag/v1.1.2).
+
 ## Updating StreamWindows
 
-Choose **Check for updates** in either installer to query GitHub for the latest stable version. You can also [open Releases](https://github.com/FrostByte404/StreamWindows/releases/latest) directly. Download the matching installer. In **Standard**, unchanged v0.5.0, v0.7.0, v0.8.0, v0.9.0, v1.0.0, v1.1.0 and v1.1.1 builds can be upgraded in place. The v1.1.2 installer also recognizes unchanged v1.1.1 Windows previews through Test Build 6 and both v1.1.2 test builds. If setup detects edited source files, keep those edits and choose a separate source folder under **Advanced**.
+Choose **Check for updates** in either installer to query GitHub for the latest stable version. You can also [open Releases](https://github.com/FrostByte404/StreamWindows/releases/latest) directly. Download the matching installer. In **Standard**, unchanged v0.5.0, v0.7.0, v0.8.0, v0.9.0, v1.0.0, v1.1.0 and v1.1.1 builds can be upgraded in place. The v1.1.2 installer also recognizes unchanged v1.1.1 Windows previews through Test Build 6 and both v1.1.2 test builds, along with the first v1.1.2 release candidate. If setup detects edited source files, keep those edits and choose a separate source folder under **Advanced**.
 
 ## Standard setup in v1.1.2
 
@@ -71,7 +93,7 @@ If another modification is detected, use its own installer to remove it before r
 ## The manager is missing or empty
 
 - **No plugin entry** — Verify Discord is using the build you selected. Check the installer log, run **Repair connection** if needed, and fully restart Discord.
-- **No split-window icon** — Enable StreamWindows, fully restart Discord and watch a screen share or join a call with a live camera. Look at the upper left of the video or popout. Your own preview, disabled cameras and unwatched shares do not show the button. Right-click the share or use **Open Stream Manager** in the plugin’s settings. Under **General**, check **Show Stream Manager button**.
+- **No split-window icon** — Enable StreamWindows, fully restart Discord and watch a screen share or join a call with a live camera. Move the pointer over the video or popout to reveal the button in the upper left. It fades after 2.5 seconds of inactivity. Your own preview, disabled cameras and unwatched shares do not show the button. Right-click the share or use **Open Stream Manager** in the plugin’s settings. Under **General**, check **Show Stream Manager button**.
 - **No shares listed** — Start watching someone else’s screen share in the current call. Your own share is excluded.
 - **Window off-screen** — Leave fullscreen and choose **Bring here**. See the [window controls](manager.md) for more options.
 

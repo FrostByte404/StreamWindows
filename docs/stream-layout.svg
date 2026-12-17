@@ -1,9 +1,15 @@
-<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="1080" height="264" viewBox="0 0 1080 264" role="img" aria-labelledby="title desc">
-  <title id="title">From one call to two displays</title>
-  <desc id="desc">Three screen shares in one call become three independent windows. One fills the left display and two are stacked on the right.</desc>
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="1240" height="304" viewBox="0 0 1240 304" role="img" aria-labelledby="title desc">
+  <title id="title">StreamWindows</title>
+  <desc id="desc">Three video windows from one Discord call span two monitors. One fills the left display and two are stacked on the right.</desc>
   <defs>
     <linearGradient id="bg" x2="1" y2=".5">
-      <stop stop-color="#171932"/><stop offset="1" stop-color="#0b152a"/>
+      <stop stop-color="#101326"/><stop offset=".49" stop-color="#191b40"/><stop offset="1" stop-color="#10182e"/>
+    </linearGradient>
+    <radialGradient id="halo">
+      <stop stop-color="#7166e9" stop-opacity=".42"/><stop offset="1" stop-color="#5353da" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="icon" x2=".65" y2="1">
+      <stop stop-color="#998cff"/><stop offset="1" stop-color="#535bee"/>
     </linearGradient>
     <linearGradient id="sky" x2="0" y2="1">
       <stop stop-color="#5543c2"/><stop offset=".54" stop-color="#fc86ad"/><stop offset="1" stop-color="#ffc887"/>
@@ -49,32 +55,32 @@
       <path stroke="#dde4ff" stroke-width="2" d="M299 6l8 8m0-8-8 8"/>
     </g>
   </defs>
-  <rect width="1080" height="264" rx="20" fill="url(#bg)"/>
-  <rect width="1080" height="264" rx="20" fill="url(#dots)"/>
-  <g transform="translate(46 39)">
-    <rect width="292" height="186" rx="12" fill="#101426" stroke="#626e9e" stroke-width="2"/>
-    <rect x="8" y="8" width="32" height="170" rx="6" fill="#222847"/>
-    <circle cx="24" cy="28" r="10" fill="#8a85ff"/>
-    <path stroke="#596087" stroke-width="18" stroke-linecap="round" d="M24 57v1m0 27v1m0 27v1"/>
-    <rect x="12" y="147" width="24" height="24" rx="6" fill="#645cf6"/>
-    <path fill="none" stroke="white" stroke-width="1.6" d="M16 153h16v12H16zM25 153v12m0-6h7"/>
-    <use xlink:href="#sunset" transform="translate(52 16) scale(.35)"/>
-    <use xlink:href="#code" transform="translate(168 16) scale(.35)"/>
-    <use xlink:href="#peaks" transform="translate(110 83) scale(.35)"/>
-    <path stroke="#586180" stroke-width="15" stroke-linecap="round" d="M134 165h1m22 0h1"/>
-    <path stroke="#ee6283" stroke-width="15" stroke-linecap="round" d="M181 165h13"/>
+  <rect width="1240" height="304" rx="22" fill="url(#bg)"/>
+  <ellipse cx="901" cy="152" rx="338" ry="152" fill="url(#halo)"/>
+  <rect width="1240" height="304" rx="22" fill="url(#dots)"/>
+  <g transform="translate(54 90)">
+    <rect width="76" height="76" rx="20" fill="url(#icon)" stroke="#afaaff" stroke-width="1.5"/>
+    <g fill="none" stroke="white" stroke-width="4" stroke-linejoin="round">
+      <rect x="14" y="18" width="48" height="40" rx="5"/>
+      <path d="M41 18V58M41 38H62"/>
+    </g>
   </g>
-  <path d="M366 132h82m-18-18 18 18-18 18" fill="none" stroke="#a5a4ff" stroke-linecap="round" stroke-linejoin="round" stroke-width="6"/>
-  <path fill="#48547f" d="M627 216h40l6 20h-52zM922 216h38l6 20h-50z"/>
-  <path stroke="#94a4ca" stroke-width="6" stroke-linecap="round" d="M592 236h110m189 0h99"/>
-  <g fill="#0c1020" stroke="#8593ba" stroke-width="2.5">
-    <rect x="478" y="20" width="338" height="200" rx="10"/>
-    <rect x="836" y="20" width="210" height="200" rx="10"/>
+  <g font-family="Inter, Segoe UI, Helvetica, Arial, sans-serif">
+    <text x="148" y="149" textLength="438" lengthAdjust="spacingAndGlyphs" font-size="61" font-weight="700" letter-spacing="-2.3" fill="#fff">Stream<tspan fill="#b1b8ff">Windows</tspan></text>
+    <text x="56" y="213" textLength="494" lengthAdjust="spacingAndGlyphs" font-size="24" fill="#e2e6ff">Watch screen shares and cameras side by side.</text>
   </g>
-  <use xlink:href="#bar" transform="translate(487 28) scale(1 .8)"/>
-  <use xlink:href="#sunset" transform="translate(487 44) scale(1 .93)"/>
-  <use xlink:href="#bar" transform="translate(845 28) scale(.6 .5)"/>
-  <use xlink:href="#code" transform="translate(845 38) scale(.6 .44)"/>
-  <use xlink:href="#bar" transform="translate(845 122) scale(.6 .5)"/>
-  <use xlink:href="#peaks" transform="translate(845 132) scale(.6 .44)"/>
+  <g transform="translate(158 29) scale(.98)">
+    <path fill="#48547f" d="M627 216h40l6 20h-52zM922 216h38l6 20h-50z"/>
+    <path stroke="#94a4ca" stroke-width="6" stroke-linecap="round" d="M592 236h110m189 0h99"/>
+    <g fill="#0c1020" stroke="#8593ba" stroke-width="2.5">
+      <rect x="478" y="20" width="338" height="200" rx="10"/>
+      <rect x="836" y="20" width="210" height="200" rx="10"/>
+    </g>
+    <use xlink:href="#bar" transform="translate(487 28) scale(1 .8)"/>
+    <use xlink:href="#sunset" transform="translate(487 44) scale(1 .93)"/>
+    <use xlink:href="#bar" transform="translate(845 28) scale(.6 .5)"/>
+    <use xlink:href="#code" transform="translate(845 38) scale(.6 .44)"/>
+    <use xlink:href="#bar" transform="translate(845 122) scale(.6 .5)"/>
+    <use xlink:href="#peaks" transform="translate(845 132) scale(.6 .44)"/>
+  </g>
 </svg>

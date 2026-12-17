@@ -1,64 +1,73 @@
-# StreamWindows
+<h1 align="center"><img src="docs/stream-layout.svg" alt="StreamWindows — watch Discord screen shares and cameras side by side" width="100%"></h1>
 
-Watch Discord screen shares and live cameras in separate windows. Keep one stream large, tile the others on a second monitor, and save the arrangement for your next call.
+<p align="center">
+  <strong><a href="#download">Download</a></strong> ·
+  <a href="#install-or-update">Install</a> ·
+  <a href="docs/manager.md">Guide</a> ·
+  <a href="docs/setup.md">Help</a> ·
+  <a href="https://github.com/FrostByte404/StreamWindows/releases/tag/v1.1.2">v1.1.2</a>
+</p>
 
-**[Download v1.1.2](#download)** · [Setup help](docs/setup.md) · [Stream Manager guide](docs/manager.md) · [Release notes](https://github.com/FrostByte404/StreamWindows/releases/tag/v1.1.2)
+**StreamWindows** is an independent plugin that opens Discord screen shares and live cameras in separate windows. Keep a friend’s camera above your game, tile several shares across monitors, or save a layout to use again next time.
 
-![Stream Manager showing two popped-out streams with separate window and audio controls](docs/streams.png)
-
-StreamWindows is an independent desktop plugin for [Vencord](https://github.com/Vendicated/Vencord) and [Equicord](https://github.com/Equicord/Equicord). Discord handles playback. You choose which shares to watch. Screenshots show the manager with sample stream data and the full scrollable content expanded.
+Works with [Vencord](https://github.com/Vendicated/Vencord) and [Equicord](https://github.com/Equicord/Equicord) on **Discord desktop (Electron)**. Web, mobile and Phoenix are unsupported.
 
 ## Download
 
-Choose **one** installer for your computer. Each includes the plugin and setup tools for both clients.
+Choose **one installer** for your computer. Each includes StreamWindows and can set up either client.
 
-| Platform | Download | How to open |
-| --- | --- | --- |
-| Windows 10 or 11 | [Windows EXE](https://github.com/FrostByte404/StreamWindows/releases/download/v1.1.2/StreamWindows-1.1.2-Windows.exe) | Run the EXE with .NET Framework 4.8 installed. |
-| macOS 12+ · Apple silicon | [Apple silicon ZIP](https://github.com/FrostByte404/StreamWindows/releases/download/v1.1.2/StreamWindows-1.1.2-macOS-arm64.zip) | Unzip and open **StreamWindows Installer.app**. |
-| macOS 12+ · Intel | [Intel ZIP](https://github.com/FrostByte404/StreamWindows/releases/download/v1.1.2/StreamWindows-1.1.2-macOS-x86_64.zip) | Unzip and open **StreamWindows Installer.app**. |
+| Download v1.1.2 | Requirements |
+| --- | --- |
+| **[↓ Windows (EXE)](https://github.com/FrostByte404/StreamWindows/releases/download/v1.1.2/StreamWindows-1.1.2-Windows.exe)** | Windows 10 or 11 with .NET Framework 4.8 |
+| **[↓ Mac · Apple silicon (ZIP)](https://github.com/FrostByte404/StreamWindows/releases/download/v1.1.2/StreamWindows-1.1.2-macOS-arm64.zip)** | macOS 12 or later with an Apple M-series chip |
+| **[↓ Mac · Intel (ZIP)](https://github.com/FrostByte404/StreamWindows/releases/download/v1.1.2/StreamWindows-1.1.2-macOS-x86_64.zip)** | macOS 12 or later with an Intel processor |
 
-**Which Mac?** Open the Apple menu and select **About This Mac**. Choose Apple silicon for an Apple M-series chip or Intel for an Intel processor.
+Unsure which Mac you have? Check **Apple menu → About This Mac**. [What’s new in v1.1.2](https://github.com/FrostByte404/StreamWindows/releases/tag/v1.1.2)
 
 > [!IMPORTANT]
-> Setup needs **Git and internet access** to build your chosen client and connect it to Discord. The Windows installer is unsigned. The Mac apps are ad hoc signed and have not been notarized. [Check the SHA-256 digests](https://github.com/FrostByte404/StreamWindows/releases/download/v1.1.2/SHA256SUMS.txt) before running the installer.
+> Setup downloads and builds your chosen client and can modify Discord’s app files. The Windows installer is unsigned. The Mac apps are ad hoc signed and unnotarized. [Verify your download](docs/setup.md#verify-your-download) using the [published SHA-256 checksums](https://github.com/FrostByte404/StreamWindows/releases/download/v1.1.2/SHA256SUMS.txt).
 
 ## Install or update
 
-1. Open the installer. **Standard** checks your current setup and recommends an action. Choose **Vencord** or **Equicord** if prompted. Use **Advanced** if you keep your own client source folder.
-2. Quit Discord completely with **Command + Q** on Mac or **Quit Discord** in the Windows system tray. Review the selected folders and confirm the action.
-3. Reopen Discord, go to **User Settings → Plugins** for your client and enable **StreamWindows**. Restart if prompted.
+You’ll need internet access. Open Discord desktop once and let it finish updating.
 
-If a Discord update disconnects the plugin, reopen the installer and choose **Repair connection**. [Missing Git, invalid Discord install or macOS permission error?](docs/setup.md)
+1. **Open the installer.** On Windows, run the EXE. On Mac, unzip the download and open **StreamWindows Installer.app**. If Git is missing, choose **Get Git** on Windows or **Install Tools** on Mac, then reopen the installer.
+2. **Choose Standard** in the installer. Select the client you already use, or pick Vencord or Equicord for a new installation. Use one client per Discord installation.
+3. **Quit Discord completely** using **Quit Discord** in the Windows system tray or <kbd>⌘</kbd> + <kbd>Q</kbd> on Mac. Review the recommended action and folders, then confirm. Keep the installed client folder in place.
+4. **Reopen Discord** and enable **StreamWindows** under **User Settings → Plugins** in your client.
 
-### Update Vencord or Equicord
+Already using StreamWindows? The same installer can [upgrade an existing installation](docs/setup.md#updating-streamwindows). If you manage your own client source, use [Advanced setup](docs/setup.md#which-folder-goes-where).
 
-In **Advanced**, choose **Update client** to review the latest client revision. Setup warns you if that revision hasn't been verified for this installer. It builds a separate copy and keeps the previous one. If something breaks, quit Discord and choose **Restore previous** for the same managed folder.
+## Your first call
 
-[When to repair, update or restore](docs/compatibility.md) · [Client build checks](https://github.com/FrostByte404/StreamWindows/actions/workflows/compatibility.yml)
+Join a call with someone else’s camera on, or start watching a screen share. Move your pointer over the video and click the **split-window icon** in the upper left. It fades after 2.5 seconds of inactivity. Move over the video or tab to the button to reveal it again.
 
-## Try it in a call
+| Open Stream Manager | Shortcut outside text fields |
+| --- | --- |
+| Windows | <kbd>Ctrl</kbd> + <kbd>Alt</kbd> + <kbd>M</kbd> |
+| macOS | <kbd>Control</kbd> + <kbd>Command</kbd> + <kbd>M</kbd> |
 
-Join a call with a live camera or watch a friend’s screen share. Move your pointer over the video to reveal the controls. Click the split-window icon at the upper left of the video or its popout, or press **Ctrl + Alt + M** on Windows or **Control + Command + M** on Mac outside the chat box.
+Choose **Pop out** on a video or **Pop out all** for the whole group. Use **Move to…** to choose a display and **Tile windows** to fit the windows together. **Return all** puts the videos back in the call.
 
-- **Arrange windows.** Choose **Pop out all**, then **Tile windows**. Use **Move to…** for another display or **Pin** to stay on top.
-- **Focus on one stream.** Select **Focus mode** to enlarge one window and shrink the others on that monitor. **Restore windows** returns to the previous arrangement.
-- **Recover a window.** Choose **Bring here** to move popouts to Discord’s display. **Return all** puts the videos back into the call.
+![Stream Manager with two screen shares open in separate windows and a camera still in the call](docs/streams.png)
 
-### Save a layout
+*Stream Manager in v1.1.2 with sample participants. [See all keyboard shortcuts](docs/manager.md#default-shortcuts).*
 
-Open **Layouts → Design layout**. Pick a template for each display, drag streams into slots and save. You can rename, duplicate and share layouts. [Learn about display recovery](docs/manager.md#keep-streams-on-the-right-display).
+### Make the layout yours
 
-![Layout editor with one large window on the first display and two stacked slots on the second](docs/layouts.png)
+- **Keep a video in view.** Use **Pin** to keep a window on top. [Focus mode](docs/manager.md#focus-mode-and-the-stream-mixer) enlarges one stream and arranges the others alongside it.
+- **Reuse a setup.** Open **Layouts**, name your arrangement and select **Save current**. You can also [design a layout](docs/manager.md#design-a-layout) before the call.
+- **Balance stream audio.** Under **Audio**, turn on **Enable stream volume** to adjust or solo individual shares. The [experimental mixer](docs/manager.md#focus-mode-and-the-stream-mixer) needs separate audio connections. Camera audio stays in Discord voice chat.
 
-### Mix stream audio
+## Help and privacy
 
-Under **Audio**, enable stream volume to adjust individual shares, save levels or solo a stream. Cameras use Discord voice chat and have no mixer controls. Audio controls are experimental and require separate stream connections. If a connection is unavailable, use Discord’s own stream volume.
+| What happened? | Try this |
+| --- | --- |
+| The button or a video is missing | [Check the plugin and video settings](docs/setup.md#the-manager-is-missing-or-empty). |
+| A window is on a disconnected monitor | Exit fullscreen and choose **Bring here**. [Recover a layout](docs/manager.md#keep-streams-on-the-right-display). |
+| Discord updated and the plugin disappeared | Reopen the installer, **Rescan**, then use [Repair connection](docs/compatibility.md) if recommended. |
+| I want to switch clients or uninstall | [Review the repair, restore and removal options](docs/setup.md#update-repair-or-remove). |
 
-![Stream mixer showing two independent sliders and controls for Solo, Mute and Reset](docs/audio.png)
+StreamWindows saves preferences locally, including streamer IDs for saved positions and levels. It doesn’t record video, join calls or start watching shares for you. **Check for updates** contacts GitHub on request. [Preview diagnostics](docs/manager.md#updates-and-diagnostics) before sharing them.
 
-## Privacy and support
-
-Preferences are stored locally, including streamer IDs for saved placements and levels. StreamWindows doesn’t record streams or join calls for you. **Check for updates** contacts GitHub on request. Under **Advanced**, you can [preview a diagnostic report](docs/manager.md#updates-and-diagnostics) before sharing it.
-
-[Setup and recovery](docs/setup.md) · [Shortcuts and settings](docs/manager.md) · [Build from source](docs/development.md) · [Report a problem](https://github.com/FrostByte404/StreamWindows/issues)
+[Report a problem](https://github.com/FrostByte404/StreamWindows/issues/new) · [Setup guide](docs/setup.md) · [Build from source](docs/development.md) · [Client compatibility checks](https://github.com/FrostByte404/StreamWindows/actions/workflows/compatibility.yml)

@@ -46,6 +46,8 @@ To remember one person’s window across calls, choose **Set default** on their 
 
 In **Audio**, turn on **Enable stream volume**. This experimental mixer works only when Discord exposes an independent connection for the watched stream. It excludes voice connections. If controls are unavailable, try **Refresh audio** or use Discord’s own stream volume.
 
+![Audio panel with separate volume, mute and solo controls for two sample screen shares](audio.png)
+
 - Move a slider from 0% to 200%. **Reset** sets it to 100%. **Mute** silences one share and **Restore** recalls the last positive level for that share.
 - **Auto · Discord** uses Discord’s stream volume setting. Moving a slider follows the same volume curve as Discord and can persist in Discord’s settings. **Auto · Connection** uses the individual stream connection when that setting is unavailable. For an incorrect connection reading, **Gain (0–2)** treats 1 as normal and **Percent (0–200)** treats 100 as normal. The override resets on reconnect or when you disable the mixer.
 - **Solo** temporarily silences other available streams. **Mute all streams** silences all available shares. **Restore mix** brings back the previous levels. Adjusting a slider ends the temporary mix. Levels changed outside the plugin and replacement connections keep their own values.
@@ -62,6 +64,8 @@ In **Audio**, turn on **Enable stream volume**. This experimental mixer works on
 5. Name the layout and choose **Save layout**. Saving leaves live windows unchanged. **Apply now** moves watched streams immediately and turns off auto-tile. **Cancel** discards edits and leaves any applied changes in place.
 
 Use **Edit / rename** to change an existing layout, **Duplicate** to create a new one, or **Update** to replace it with the current windows. To share a layout, choose **Export** and copy the selected text. It includes relative positions, display order and pins. It omits names and Discord IDs. On the other computer, select **Import**, paste the text and choose **Preview import**. Check display assignments, then give it a name and save.
+
+![Sample layout with Alex’s share on display 1 and Sam’s share above Alex’s camera on display 2](layouts.png)
 
 ### Keep streams on the right display
 

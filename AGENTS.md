@@ -4,9 +4,9 @@ StreamWindows is a desktop user plugin for Vencord and Equicord on Electron Disc
 
 ## Start here
 
-- **Published baseline** — [v1.1.1](https://github.com/FrostByte404/StreamWindows/releases/tag/v1.1.1) is the stable release at this handoff. Tag `v1.1.1` points to `1efce7a` on `main`. Its parent `cdb9313` is the tested source on `feature/standalone-installers`. The release commit changed only the README, [release notes](releases/v1.1.1.md) and publishing workflow.
-- **v1.1.2 release candidate** follows the successful Windows Test Build 2 report. Repeat live checks on the refactored build, especially for disappearing video launchers and popout controls after opening Stream Manager. Publication requires separate authorization.
-- **Live testing** — The Windows tester confirmed the in-call button fix in Test Build 6. The plugin changes from that build to the release were the footer and build identifiers. The original four issues are now regression checks. `eb6b2df` is an early preview kept for upgrades.
+- **Published baseline** — [v1.1.2](https://github.com/FrostByte404/StreamWindows/releases/tag/v1.1.2) is the stable release. Tag `v1.1.2` points to `a2119b8`. Its parent `66532eb` is the tested source. The release commit changed only the README, client compatibility guide, [release notes](releases/v1.1.2.md) and publishing workflow.
+- **Live testing** — The tester reported that the final Windows candidate worked after the launcher auto-hide change. Repeat the in-call and popout checks after changes to React roots, pointer handling or focus. Test with floating controls on and off. The previous Windows candidate was `4c0cd96`.
+- **Documentation** — Keep the GitHub README download links, the verification commands in `docs/setup.md` and the release filenames in sync. The sample screenshots use the v1.1.2 components with fictional participants.
 - Check `git status --short --branch`, `git log -3 --oneline --decorate` and newer tags before relying on this snapshot. Preserve local edits. Start new work from the intended source, including release changes on `main`. Use a linked worktree for independent experiments and a separate client checkout for builds.
 - See the [manager guide](docs/manager.md), [setup and recovery](docs/setup.md), [client baselines](docs/compatibility.md) and [upstream submission checklist](SUBMISSION.md).
 
@@ -48,7 +48,7 @@ StreamWindows is a desktop user plugin for Vencord and Equicord on Electron Disc
 
 Use Git, Node.js 24 and esbuild from the repository root. See [local development](docs/development.md#local-development-with-codex) for the shared tooling cache and `STREAMWINDOWS_TEST_ROOT`. Add a failing regression test in `test.mjs` for plugin changes or `native/test.mjs` for installer changes.
 
-| Command | v1.1.1 baseline |
+| Command | v1.1.2 baseline |
 | --- | --- |
 | `node scripts/check.mjs --plugin` | 132 plugin and React tests with the DOM dependencies |
 | `node scripts/check.mjs` | 193 total with the DOM dependencies, including simulated installs and upgrades from Git history |
@@ -81,5 +81,7 @@ Publishing is a separate task. Keep versions, build markers, tests, platform met
 1. Test the exact source on `feature/standalone-installers`. Verify `native.yml` on Windows, Apple silicon and Intel Mac, and `compatibility.yml` against pinned and current Vencord and Equicord revisions.
 2. Pin that source SHA, both successful run IDs and the three installer SHA-256 hashes in `.github/workflows/release.yml`. Hash the installer files after extracting the Actions archives. Never reuse a prior release's artifacts.
 3. Keep the release commit directly above the tested source. The workflow checks its parent and allowed file changes. A push to `main` changing the configured release notes path triggers publication. After publishing, verify the tag, latest stable status, all three downloads and `SHA256SUMS.txt`.
+
+v1.1.2 verification history — [installers](https://github.com/FrostByte404/StreamWindows/actions/runs/49970077356) · [client compatibility](https://github.com/FrostByte404/StreamWindows/actions/runs/49970077354) · [publication](https://github.com/FrostByte404/StreamWindows/actions/runs/49971062522) · [main compatibility](https://github.com/FrostByte404/StreamWindows/actions/runs/49971062607).
 
 v1.1.1 verification history — [installers](https://github.com/FrostByte404/StreamWindows/actions/runs/49955450118) · [client compatibility](https://github.com/FrostByte404/StreamWindows/actions/runs/49955450066) · [publication](https://github.com/FrostByte404/StreamWindows/actions/runs/49956780656) · [main compatibility](https://github.com/FrostByte404/StreamWindows/actions/runs/49956780722).
