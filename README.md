@@ -2,7 +2,7 @@
 
 Watch Discord screen shares and live cameras in separate windows. Keep one stream large, tile the others on a second monitor, and save the arrangement for your next call.
 
-**[Download v1.1.1](#download)** · [Setup help](docs/setup.md) · [Stream Manager guide](docs/manager.md) · [Release notes](https://github.com/FrostByte404/StreamWindows/releases/tag/v1.1.1)
+**[Download v1.1.2](#download)** · [Setup help](docs/setup.md) · [Stream Manager guide](docs/manager.md) · [Release notes](https://github.com/FrostByte404/StreamWindows/releases/tag/v1.1.2)
 
 ![Stream Manager showing two popped-out streams with separate window and audio controls](docs/streams.png)
 
@@ -14,14 +14,14 @@ Choose **one** installer for your computer. Each includes the plugin and setup t
 
 | Platform | Download | How to open |
 | --- | --- | --- |
-| Windows 10 or 11 | [Windows EXE](https://github.com/FrostByte404/StreamWindows/releases/download/v1.1.1/StreamWindows-1.1.1-Windows.exe) | Run the EXE with .NET Framework 4.8 installed. |
-| macOS 12+ · Apple silicon | [Apple silicon ZIP](https://github.com/FrostByte404/StreamWindows/releases/download/v1.1.1/StreamWindows-1.1.1-macOS-arm64.zip) | Unzip and open **StreamWindows Installer.app**. |
-| macOS 12+ · Intel | [Intel ZIP](https://github.com/FrostByte404/StreamWindows/releases/download/v1.1.1/StreamWindows-1.1.1-macOS-x86_64.zip) | Unzip and open **StreamWindows Installer.app**. |
+| Windows 10 or 11 | [Windows EXE](https://github.com/FrostByte404/StreamWindows/releases/download/v1.1.2/StreamWindows-1.1.2-Windows.exe) | Run the EXE with .NET Framework 4.8 installed. |
+| macOS 12+ · Apple silicon | [Apple silicon ZIP](https://github.com/FrostByte404/StreamWindows/releases/download/v1.1.2/StreamWindows-1.1.2-macOS-arm64.zip) | Unzip and open **StreamWindows Installer.app**. |
+| macOS 12+ · Intel | [Intel ZIP](https://github.com/FrostByte404/StreamWindows/releases/download/v1.1.2/StreamWindows-1.1.2-macOS-x86_64.zip) | Unzip and open **StreamWindows Installer.app**. |
 
 **Which Mac?** Open the Apple menu and select **About This Mac**. Choose Apple silicon for an Apple M-series chip or Intel for an Intel processor.
 
 > [!IMPORTANT]
-> Setup needs **Git and internet access** to build your chosen client and connect it to Discord. The Windows installer is unsigned. The Mac apps are ad hoc signed and have not been notarized. [Check the SHA-256 digests](https://github.com/FrostByte404/StreamWindows/releases/download/v1.1.1/SHA256SUMS.txt) before running the installer.
+> Setup needs **Git and internet access** to build your chosen client and connect it to Discord. The Windows installer is unsigned. The Mac apps are ad hoc signed and have not been notarized. [Check the SHA-256 digests](https://github.com/FrostByte404/StreamWindows/releases/download/v1.1.2/SHA256SUMS.txt) before running the installer.
 
 ## Install or update
 
@@ -39,7 +39,7 @@ In **Advanced**, choose **Update client** to review the latest client revision. 
 
 ## Try it in a call
 
-Join a call with a live camera or watch a friend’s screen share. Click the split-window icon at the upper left of the video or its popout, or press **Ctrl + Alt + M** on Windows or **Control + Command + M** on Mac outside the chat box.
+Join a call with a live camera or watch a friend’s screen share. Move your pointer over the video to reveal the controls. Click the split-window icon at the upper left of the video or its popout, or press **Ctrl + Alt + M** on Windows or **Control + Command + M** on Mac outside the chat box.
 
 - **Arrange windows.** Choose **Pop out all**, then **Tile windows**. Use **Move to…** for another display or **Pin** to stay on top.
 - **Focus on one stream.** Select **Focus mode** to enlarge one window and shrink the others on that monitor. **Restore windows** returns to the previous arrangement.

@@ -1,4 +1,4 @@
-# Updates and recovery in v1.1.1
+# Updates and recovery in v1.1.2
 
 ## Choose the right action
 
@@ -27,7 +27,9 @@ The [client compatibility workflow](https://github.com/FrostByte404/StreamWindow
 | Vencord | [a27255465f](https://github.com/Vendicated/Vencord/commit/a27255465f7c22389c6347a666dce4d70153e520) |
 | Equicord | [3237f6c6ee](https://github.com/Equicord/Equicord/commit/3237f6c6ee13ee1bd836b38a003d9d58a26276f3) |
 
-The v1.1.1 installer checks that the desktop build includes both the Stream Manager and its matching Electron helper. Fully quit and reopen Discord after upgrading so it loads both parts. The helper lists connected displays and moves or toggles fullscreen for call popouts.
+The [v1.1.2 compatibility run](https://github.com/FrostByte404/StreamWindows/actions/runs/49970077354) passed 132 plugin tests per client with no skips. Each baseline matched its upstream main revision at the time of the run. The [installer run](https://github.com/FrostByte404/StreamWindows/actions/runs/49970077356) passed 193 tests on Windows, Apple silicon and Intel Mac and verified the three packaged downloads.
+
+The v1.1.2 installer checks that the desktop build includes both the Stream Manager and its matching Electron helper. Fully quit and reopen Discord after upgrading so it loads both parts. The helper lists connected displays and moves or toggles fullscreen for call popouts.
 
 The plugin checks for required stream, account and window functions at startup and pauses stream actions when it detects an incompatibility. Diagnostics list affected functions without raw Discord errors. Independent audio still depends on Discord exposing a usable connection for a stream. Test a real voice call after updating, including opening and returning a stream, moving windows, and changing stream volume.
 
