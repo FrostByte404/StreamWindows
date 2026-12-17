@@ -1,6 +1,6 @@
 # StreamWindows
 
-Watch Discord screen shares in separate windows. Keep one stream large, tile the others on a second monitor, and save the arrangement for your next call.
+Watch Discord screen shares and live cameras in separate windows. Keep one stream large, tile the others on a second monitor, and save the arrangement for your next call.
 
 **[Download v1.1.0](#download)** · [Setup help](docs/setup.md) · [Stream Manager guide](docs/manager.md) · [Release notes](https://github.com/FrostByte404/StreamWindows/releases/tag/v1.1.0)
 
@@ -39,11 +39,11 @@ In **Advanced**, choose **Update client** to review the latest client revision. 
 
 ## Try it in a call
 
-Watch a friend’s screen share. Click the split-window icon in the server list, or press **Ctrl + Alt + M** on Windows or **Control + Command + M** on Mac outside the chat box.
+Join a call with a live camera or watch a friend’s screen share. Click the split-window icon at the upper left of the video or its popout, or press **Ctrl + Alt + M** on Windows or **Control + Command + M** on Mac outside the chat box.
 
 - **Arrange windows.** Choose **Pop out all**, then **Tile windows**. Use **Move to…** for another display or **Pin** to stay on top.
 - **Focus on one stream.** Select **Focus mode** to enlarge one window and shrink the others on that monitor. **Restore windows** returns to the previous arrangement.
-- **Recover a window.** Choose **Bring here** to move popouts to Discord’s display. **Return all** puts the shares back into the call.
+- **Recover a window.** Choose **Bring here** to move popouts to Discord’s display. **Return all** puts the videos back into the call.
 
 ### Save a layout
 
@@ -53,7 +53,7 @@ Open **Layouts → Design layout**. Pick a template for each display, drag strea
 
 ### Mix stream audio
 
-Under **Audio**, enable stream volume to adjust individual shares, save levels or solo a stream. Audio controls are experimental and require separate stream connections. If a connection is unavailable, use Discord’s own stream volume.
+Under **Audio**, enable stream volume to adjust individual shares, save levels or solo a stream. Cameras use Discord voice chat and have no mixer controls. Audio controls are experimental and require separate stream connections. If a connection is unavailable, use Discord’s own stream volume.
 
 ![Stream mixer showing two independent sliders and controls for Solo, Mute and Reset](docs/audio.png)
 

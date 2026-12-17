@@ -6,6 +6,7 @@ if not defined LOCALAPPDATA exit /b 1
 pushd "%~dp0" || exit /b 1
 if not exist "installer.mjs" goto missing
 if not exist "streamWindows\index.ts" goto missing
+if not exist "streamWindows\native.ts" goto missing
 set "SW_MODE=setup"
 if /i "%~1"=="--tools-only" set "SW_MODE=tools"
 if /i "%~1"=="--check" set "SW_MODE=check"

@@ -11,6 +11,8 @@ const code = ["layout.ts", "index.ts"].map(f => stripTypeScriptTypes(read(f))
     .replace("export default definePlugin", "globalThis.plugin = definePlugin")).join("\n");
 const key = id => "guild:1:7:" + id;
 const handle = id => "DISCORD_CALL_TILE_POPOUT_7_" + key(id);
+const cameraHandle = id => "DISCORD_CALL_TILE_POPOUT_7_" + id;
+const camera = id => ({ id, user: { id }, voiceState: { selfVideo: true, channelId: "7" } });
 function fakeWindow(left = -1920) {
     const hooks = new Map();
     const mount = {
@@ -144,7 +146,7 @@ test("single popout targets only the chosen watched tile and avoids duplicating 
     assert.deepEqual(f.menu("16"), {});
     f.menu("12")["Pop Out This Stream"](); f.flush();
     assert.deepEqual([...f.windows.keys()], [handle("12")]);
-    f.menu("12")["Return This Stream"]();
+    f.menu("12")["Return This Stream"](); f.flush();
     assert.equal(f.windows.size, 0);
 });
 test("pin targets exactly one window after creation", () => {
@@ -160,7 +162,7 @@ test("all skips self, inactive and other calls, ignores repeats and leaves unrel
     f.menu("12")["Pop Out All Watched"](); f.press("KeyP"); f.flush(); f.press("KeyP");
     assert.equal(f.actions.length, 4);
     assert.deepEqual([...f.popped], [key("11"), key("12")]);
-    f.press("KeyR");
+    f.press("KeyR"); f.flush();
     assert.deepEqual([...f.windows.keys()], ["DISCORD_CHANNEL_CALL_POPOUT"]);
 });
 test("tiling supports negative coordinates and leaves a lone window on another monitor untouched", () => {
@@ -502,6 +504,7 @@ test("Mac shortcuts, native title buttons and popout fullscreen", async () => {
     assert.equal(f.press("KeyH", modifiers), true);
     assert.deepEqual(w.xy, [16, 16]);
     assert.equal(f.press("KeyR", modifiers), true);
+    f.flush(); // Clients without flushSync close after the portal commit.
     assert.equal(f.windows.size, 0);
     f.plugin.stop();
 });
@@ -597,6 +600,43 @@ const compiled = compileViews();
 const componentTest = compiled ? test : (name, fn) => test(name, {skip:"Set STREAMWINDOWS_TEST_ROOT to the client source folder with esbuild."}, fn);
 
 // Simulate JSX and hooks so controls exercise the controller without editing Discord.
+function callView(ctx) {
+    let feeds = [], observe, fullscreen;
+    ctx.Element = ctx.HTMLElement;
+    const doc = ctx.document = {
+        documentElement: {}, getElementById: () => ctx.modal,
+        querySelectorAll: selector => feeds.filter(feed => feed.matches(selector)),
+        addEventListener(name, fn) { assert.equal(name, "fullscreenchange"); fullscreen = fn; },
+        removeEventListener(name, fn) { assert.equal(name, "fullscreenchange"); if (fn === fullscreen) fullscreen = null; }
+    };
+    ctx.MutationObserver = class {
+        constructor(callback) { this.callback = callback; }
+        observe(root) { assert.equal(root, doc.documentElement); observe = this.callback; }
+        disconnect() { observe = null; }
+    };
+    return {
+        media(id, tagName = "VIDEO", kind = "tile", host = { isConnected: true, getAttribute: attr => attr === "data-selenium-video-tile" ? id : null }) {
+            host.contains = node => node === host;
+            return Object.assign(new ctx.Element(), {
+                nodeType: 1, tagName, parentElement: host,
+                matches: selector => selector.includes(tagName.toLowerCase()),
+                closest(selector) {
+                    if (kind === "tile" && selector.includes("[data-call-tile]")) return host;
+                    if (kind === "focus" && /callContainer_|videoWrapper_/.test(selector)) return host;
+                    return null;
+                }
+            });
+        },
+        mount(...next) {
+            const old = feeds;
+            feeds = next;
+            observe?.([{type:"childList", addedNodes: next, removedNodes: old}]);
+        },
+        fullscreen(element) { doc.fullscreenElement = element; fullscreen?.(); },
+        get observing() { return !!observe || !!fullscreen; }
+    };
+}
+
 function renderHarness(f) {
     const state=new Map();
     let path, idx, mounted;
@@ -641,15 +681,26 @@ function renderHarness(f) {
     }
     const manager=()=>render(f.ctx.modal);
     const surface=()=>render(f.ctx.rail());
+    let view;
+    function tile(id = "11", stream = true) {
+        view ??= callView(f.ctx);
+        const feed = view.media(stream ? key(id) : id);
+        const video = stream || f.ctx.ChannelRTCStore.getVideoParticipants?.().some(p => p.id === id);
+        view.mount(...video ? [feed] : []);
+        inside(f, "reconcile()"); f.flush();
+        const portal = surface().find(e => e.type === "portal" && e.props.node === feed.parentElement);
+        view.mount(); f.flush();
+        return portal ? render(portal.props.children) : [];
+    }
     const button=name=>manager().find(el=>el.type==="button"&&(el.props.children===name ||
         (Array.isArray(el.props.children) && el.props.children.includes(name))));
     const click=name=>{const b=button(name);assert.ok(b,"Missing "+name);b.props.onClick();};
-    return {model,manager,surface,click,button};
+    return {model,manager,surface,tile,click,button};
 }
 componentTest("manager navigates all nine pages, saves layouts, edits keys and returns windows",async()=>{
     const f=fixture();await settled();
-    const {manager,surface,click,button}=renderHarness(f);
-    surface().find(el=>el.type==="button").props.onClick();
+    const {manager,tile,click,button}=renderHarness(f);
+    f.flush();tile().find(el=>el.type==="button").props.onClick();
     click("Pop out all");f.flush();click("Pin");click("Set default");click("Layouts");
     const input=manager().find(el=>el.props["aria-label"]==="Layout name");
     input.props.onChange({currentTarget:{value:"Gaming"}});
@@ -661,7 +712,7 @@ componentTest("manager navigates all nine pages, saves layouts, edits keys and r
     click("Ctrl+Alt+M");
     button("Press keys…").props.onKeyDown({key:"L",nativeEvent:{code:"KeyL",ctrlKey:true,shiftKey:true},preventDefault(){},stopPropagation(){}});
     assert.ok(button("Ctrl+Shift+L"));
-    click("Streams");click("Return all");
+    click("Streams");click("Return all");f.flush();
     assert.equal(f.windows.size,0);
     f.plugin.stop();
 });
@@ -899,7 +950,7 @@ test("focus respects monitor boundaries, switches targets and restores positions
     const m=f.ctx.rail().props.model,[a,b]=m.watched();
     const first=m.getWindow(a),second=m.getWindow(b);
     const other=fakeWindow(0);f.windows.set(handle("15"),other);
-    first.moveTo(-1600,34);second.moveTo(-904,400);
+    first.resizeTo(854,480);first.moveTo(-1600,34);second.moveTo(-904,400);
     m.setPin(b,true);m.focusMode(a);
     assert.equal(first.outerWidth,1382);assert.equal(second.outerWidth,538);
     assert.deepEqual(first.xy,[-1920,0]);assert.equal(other.xy,undefined);
@@ -987,7 +1038,7 @@ test("leaving focus waits for a fullscreen window before restoring its bounds",a
     const f=fixture();await settled();f.press("KeyP");f.flush();
     const m=f.ctx.rail().props.model;
     const [a,b]=m.watched(),w=m.getWindow(b);
-    w.moveTo(-1530,160);
+    w.resizeTo(854,480);w.moveTo(-1530,160);
     m.focusMode(a);w.document.fullscreenElement={};m.endFocus();
     inside(f,"reconcile()");assert.equal(w.outerWidth,538);
     w.document.fullscreenElement=null;
@@ -1165,7 +1216,7 @@ test("Match video shape ignores launch changes and asynchronous resize feedback"
 
 componentTest("Return all detaches the overlays before Discord destroys either document and the manager reopens",async()=>{
     const f=fixture();await settled();
-    const {model,click,surface}=renderHarness(f);
+    const {model,click,surface,tile}=renderHarness(f);
     model.changeSetting("floating",true);
     model.openManager();click("Pop out all");f.flush();click("Tile windows");
     assert.equal(surface().filter(e=>e.type==="portal").length,2);
@@ -1182,9 +1233,10 @@ componentTest("Return all detaches the overlays before Discord destroys either d
     };
     click("Return all"); f.flush();
     assert.equal(closed,2);
-    assert.ok(surface().some(e=>e.props["aria-label"]==="Stream Manager"));
+    assert.ok(tile().some(e=>e.props["aria-label"]==="Stream Manager"));
+    assert.ok(!surface().some(e=>e.props["aria-label"]==="Stream Manager"));
     f.ctx.modal=null; // Discord remounted without invoking onCloseCallback
-    f.ctx.document={getElementById:()=>null};
+    f.ctx.document.getElementById=()=>null;
     inside(f,"managerOpened=0");
     assert.equal(f.press("KeyM"),true);
     assert.ok(f.ctx.modal);
@@ -1193,7 +1245,7 @@ componentTest("Return all detaches the overlays before Discord destroys either d
     f.plugin.stop();
 });
 
-componentTest("stale Equicord popout document cannot take down the server-list button",async()=>{
+componentTest("stale Equicord popout document cannot take down the other stream button",async()=>{
     const f=fixture();await settled();
     const {model,surface}=renderHarness(f);
     model.changeSetting("floating",true);
@@ -1242,5 +1294,663 @@ test("a percent-based stream stays percent-based at 2 and 1 and reconnects with 
     }
     streams[0]=connect("11",1.25);
     m.refreshAudio();assert.equal(m.level(t),125);
+    f.plugin.stop();
+});
+
+test("Pop out all tiles a fresh batch once without enabling persistent auto-tile",async()=>{
+    const f=fixture();await settled();
+    f.states.set("13","ACTIVE");
+    f.press("KeyP");f.flush();
+    const [a,b,c]=[...f.windows.values()];
+    assert.equal(a.screenX+a.outerWidth,b.screenX);
+    assert.equal(b.screenX+b.outerWidth,0);
+    assert.equal(c.screenY,a.screenY+a.outerHeight);
+    assert.equal(c.outerWidth,1920);
+    assert.equal(f.plugin.settings.store.autoTile,false);
+    a.moveTo(-1500,100);f.ctx.PopoutWindowStore.listener();f.flush();
+    assert.deepEqual(a.xy,[-1500,100]);
+    f.plugin.stop();
+});
+
+test("tiling waits for slow frame measurements, corrects once and leaves a dragged neighbor alone",async()=>{
+    const f=fixture();await settled();
+    const a=fakeWindow(),b=fakeWindow();
+    f.windows.set(handle("11"),a);f.windows.set(handle("12"),b);f.flush();
+    let requests=0;
+    a.resizeTo=(width,height)=>{
+        requests++;
+        const commit=()=>{a.outerWidth=width+8;a.outerHeight=height+16;};
+        if(requests===1) f.ctx.window.setTimeout(()=>f.ctx.window.setTimeout(commit,150),150);
+        else commit();
+    };
+    f.press("KeyG");b.moveTo(-945,8);f.flush();
+    assert.equal(requests,2);
+    assert.equal(a.outerWidth,960);assert.equal(a.outerHeight,1080);
+    assert.deepEqual(b.xy,[-945,8]);
+    f.plugin.stop();
+});
+
+test("late resize acknowledgments never trigger another aspect correction",async()=>{
+    const f=fixture();await settled();
+    const m=f.ctx.rail().props.model;
+    m.changeSetting("aspect",true);
+    f.menu("11")["Pop Out This Stream"]();f.flush();
+    const w=f.windows.get(handle("11"));
+    w.document.querySelector=()=>null;
+    let requests=[];
+    w.resizeTo=(width,height)=>requests.push([width,height]);
+    inside(f,"globalThis.clock=Date.now(); Date.now=()=>clock");
+    const ticks=n=>{for(let i=0;i<n;i++)inside(f,"clock+=260;reconcile()");};
+    w.innerWidth=838;w.innerHeight=448;ticks(6);
+    w.outerWidth=976;w.innerWidth=960;ticks(9);
+    assert.deepEqual(requests,[[976,572]]);
+    w.outerWidth=992;w.innerWidth=976;w.outerHeight=604;w.innerHeight=572;ticks(60);
+    assert.equal(requests.length,1);
+    w.outerHeight=510;w.innerHeight=478;ticks(3);
+    assert.deepEqual(requests[1],[866,510]);
+    f.plugin.stop();
+});
+
+test("a delayed second frame adjustment after synchronous resize cannot grow the popout",async()=>{
+    const f=fixture();await settled();
+    const m=f.ctx.rail().props.model;
+    m.changeSetting("aspect",true);
+    f.menu("11")["Pop Out This Stream"]();f.flush();
+    const w=f.windows.get(handle("11"));
+    w.document.querySelector=()=>null;
+    let requests=0;
+    w.resizeTo=(width,height)=>{
+        requests++;
+        w.outerWidth=width;w.outerHeight=height;w.innerWidth=width-16;w.innerHeight=height-32;
+    };
+    inside(f,"globalThis.clock=Date.now(); Date.now=()=>clock");
+    const ticks=n=>{for(let i=0;i<n;i++)inside(f,"clock+=260;reconcile()");};
+    w.innerWidth=838;w.innerHeight=448;ticks(5);
+    w.outerWidth=976;w.innerWidth=960;ticks(9);
+    assert.equal(requests,1);
+    w.innerWidth=w.outerWidth;w.innerHeight=w.outerHeight;
+    w.outerWidth+=16;w.outerHeight+=32;ticks(60);
+    assert.equal(requests,1);
+    f.plugin.stop();
+});
+
+test("a cancelled opening batch cannot tile replacement windows for the same streams",async()=>{
+    const f=fixture();await settled();
+    f.press("KeyP");f.press("KeyR");
+    const a=fakeWindow(),b=fakeWindow();
+    f.windows.set(handle("11"),a);f.windows.set(handle("12"),b);
+    f.flush();
+    assert.equal(a.size,undefined);assert.equal(b.size,undefined);
+    f.plugin.stop();
+});
+
+componentTest("Return all tolerates delayed store removal, an unavailable flushSync and a fast modal remount",async()=>{
+    const f=fixture();await settled();
+    const {model,click,surface}=renderHarness(f);
+    model.changeSetting("floating",true);
+    model.openManager();click("Pop out all");f.flush();click("Tile windows");
+    const closes=[];
+    f.ctx.FluxDispatcher.dispatch=a=>{
+        if(a.type==="POPOUT_WINDOW_CLOSE") {
+            closes.push(a.key);
+            f.ctx.window.setTimeout(() => f.windows.delete(a.key), 400);
+        }
+    };
+    click("Return all");
+    assert.equal(closes.length,0,"allow React to commit before closing");
+    f.flush();inside(f,"reconcile()");
+    assert.equal(closes.length,2);
+    assert.equal(surface().filter(e=>e.type==="portal").length,0);
+    assert.equal(model.overlays.length,0);
+    f.ctx.modal=null;
+    f.ctx.document={getElementById:()=>null};
+    assert.ok(f.press("KeyM"));f.flush();assert.ok(f.ctx.modal);
+    const replacement=fakeWindow();
+    f.windows.set(handle("11"),replacement);f.ctx.PopoutWindowStore.listener();f.flush();
+    assert.equal(model.overlays.length,1);assert.equal(model.overlays[0].w,replacement);
+    f.plugin.stop();
+});
+
+test("a low initial stream percentage is confirmed by the stream store without touching voice",async()=>{
+    const f=fixture();await settled();
+    const {m,streams,voice}=audioFixture(f,[2,1]);
+    const [a,b]=m.watched();
+    f.ctx.MediaEngineStore.getLocalVolume=(id,context)=>{
+        assert.equal(context,"stream");
+        return id==="11"?2:100;
+    };
+    m.refreshAudio();
+    assert.equal(m.level(a),2);assert.equal(m.level(b),100);
+    m.changeLevel(a,137);m.changeLevel(b,44);m.refreshAudio();
+    assert.equal(streams[0].level,137);assert.equal(streams[1].level,.44);
+    assert.equal(voice.level,85);
+    f.plugin.stop();
+});
+
+test("a stale slider read expires and never masks a new connection or a different manual level",async()=>{
+    const f=fixture();await settled();
+    const {m,streams,connect}=audioFixture(f);
+    const t=m.watched()[0];
+    inside(f,"globalThis.clock=Date.now(); Date.now=()=>clock");
+    streams[0].setLocalVolume=()=>{};
+    m.changeLevel(t,137);m.refreshAudio();assert.equal(m.level(t),137);
+    inside(f,"clock+=1500");m.refreshAudio();assert.equal(m.level(t),70);
+    m.changeLevel(t,44);streams[0].level=88;m.refreshAudio();assert.equal(m.level(t),88);
+    m.changeLevel(t,137);streams[0]=connect("11",88);m.refreshAudio();assert.equal(m.level(t),88);
+    f.plugin.stop();
+});
+
+componentTest("ambiguous volume units can be corrected for just that connection without a test write",async()=>{
+    const f=fixture();await settled();
+    const {model,manager,click}=renderHarness(f);
+    const {streams,writes,voice,connect}=audioFixture(f,[2,1]);
+    model.openManager();click("Audio");
+    const [a,b]=model.watched();
+    const select=()=>manager().find(e=>e.props["aria-label"]==="Volume units for Stream 11").props;
+    select().onChange({currentTarget:{value:"percent"}});
+    assert.equal(writes.length,0);
+    assert.equal(model.level(a),2);assert.equal(model.level(b),100);
+    model.changeLevel(a,44);assert.equal(streams[0].level,44);
+    streams[0]=connect("11",1.37);model.refreshAudio();
+    assert.equal(select().value,"auto");assert.equal(model.level(a),137);
+    assert.equal(voice.level,85);
+    f.plugin.stop();
+});
+
+componentTest("a stale 2 percent read during a drag cannot rewind either slider or hide a subsequent Discord edit",async()=>{
+    const f=fixture();await settled();
+    const {model,manager,surface,click}=renderHarness(f);
+    const {streams,voice}=audioFixture(f);
+    model.changeSetting("floating",true);model.openManager();click("Pop out all");f.flush();
+    const card=()=>manager().find(e=>e.props["aria-label"]==="Volume for Stream 11").props;
+    const overlay=()=>surface().find(e=>e.props["aria-label"]==="Stream volume").props;
+    streams[0].level=2;model.refreshAudio();
+    const writes=[];
+    streams[0].setLocalVolume=(_,v)=>writes.push(v);
+    for(const n of [44,100,137]){
+        card().onChange({currentTarget:{valueAsNumber:n}});f.flush();
+        assert.equal(card().value,n);assert.equal(overlay().value,n);
+    }
+    assert.deepEqual(writes,[44,100,137]);
+    streams[0].level=137;model.refreshAudio();
+    streams[0].level=2;model.refreshAudio();
+    assert.equal(card().value,2);assert.equal(voice.level,85);
+    f.plugin.stop();
+});
+
+componentTest("Discord stream action and store keep both sliders accurate even when the connection always reports 2",async()=>{
+    const f=fixture();await settled();
+    const {model,manager,surface,click}=renderHarness(f);
+    const {streams,voice,writes}=audioFixture(f,[2,75]);
+    const store=new Map([["11",100],["12",75]]);
+    const calls=[];
+    f.ctx.MediaEngineStore.getLocalVolume=(id,context)=>{
+        assert.equal(context,"stream");return store.get(id);
+    };
+    f.ctx.findByProps=(...names)=>names.includes("toggleLocalMute")?{
+        setLocalVolume(id,amp,context){calls.push([id,amp,context]);store.set(id,amp);}
+    }:undefined;
+    model.changeSetting("floating",true);model.openManager();click("Pop out all");f.flush();
+    const card=()=>manager().find(e=>e.props["aria-label"]==="Volume for Stream 11").props;
+    const overlay=()=>surface().find(e=>e.props["aria-label"]==="Stream volume").props;
+    inside(f,"globalThis.clock=Date.now(); Date.now=()=>clock");
+    for(const n of [44,1,2,100,137,200]){
+        (n===137?overlay():card()).onChange({currentTarget:{valueAsNumber:n}});
+        inside(f,"clock+=5000");model.refreshAudio();f.flush();
+        assert.equal(card().value,n);assert.equal(overlay().value,n);
+        assert.equal(calls.at(-1)?.[2],"stream");assert.equal(calls.at(-1)[0],"11");
+    }
+    assert.equal(calls.length,6);
+    assert.equal(JSON.parse(model.diagnosticReport()).discordVolumeStreams,2);
+    assert.ok(Math.abs(calls[0][1]-100*.44**2.8)<.001);
+    assert.ok(Math.abs(calls.at(-1)[1]-199.526)<.01);
+    assert.equal(writes.length,0);
+    store.set("11",100);model.refreshAudio();assert.equal(card().value,100);
+    const [a,b]=model.watched();
+    model.mixMode(a);model.refreshAudio();assert.equal(model.level(b),0);
+    assert.equal(store.get("12"),75);assert.equal(streams[1].level,0);
+    model.restoreMix();assert.equal(streams[1].level,75);assert.equal(calls.length,6);
+    model.mute(a);assert.equal(store.get("11"),0);model.mute(a);assert.equal(store.get("11"),100);
+    assert.equal(voice.level,85);
+    f.plugin.stop();
+});
+
+test("stream settings support the scoped volume action when the action module is unavailable",async()=>{
+    const f=fixture();await settled();
+    const {m,voice,writes}=audioFixture(f,[2,2]);
+    const [a]=m.watched(),localVolumes={"11":100,"12":100};
+    f.ctx.MediaEngineStore.getSettings=context=>context==="stream"?{localVolumes}:undefined;
+    f.ctx.MediaEngineStore.getLocalVolume=(id,context)=>context==="stream"?localVolumes[id]:NaN;
+    const actions=[];
+    f.ctx.FluxDispatcher.dispatch=action=>{
+        actions.push(action);
+        localVolumes[action.userId]=action.volume;
+    };
+    m.refreshAudio();m.changeLevel(a,137);m.refreshAudio();
+    assert.equal(actions.length,1);
+    assert.equal(actions[0].type,"AUDIO_SET_LOCAL_VOLUME");assert.equal(actions[0].context,"stream");
+    assert.equal(actions[0].userId,"11");assert.equal(m.level(a),137);
+    assert.equal(writes.length,0);assert.equal(voice.level,85);
+    f.plugin.stop();
+});
+
+componentTest("blocked manager fullscreen expands only that popout and offers a real in-window fullscreen click",async()=>{
+    const f=fixture();await settled();
+    const {model,surface,click}=renderHarness(f);
+    f.menu("11")["Pop Out This Stream"]();f.flush();model.openManager();
+    const w=f.windows.get(handle("11")),mount=w.document.getElementById("app-mount");
+    const request=mount.requestFullscreen;
+    const element=w.document.getElementById;
+    w.document.getElementById=id=>id==="vc-sw-enter-fullscreen" && surface().some(e=>e.props.id===id)
+        ? {getClientRects:()=>[{}]} : element(id);
+    w.focus=()=>{};
+    mount.requestFullscreen=async()=>{throw Error("activation required");};
+    click("Fullscreen");await settled();f.flush();
+    assert.deepEqual(w.size,[1920,1080]);assert.equal(model.movable(w),false);
+    assert.match(model.status,/popout/i);
+    click("Restore window");assert.deepEqual(w.size,[854,480]);
+    mount.requestFullscreen=async()=>{}; // ignored by the client
+    click("Fullscreen");await settled();f.flush();
+    mount.requestFullscreen=request;
+    surface().find(e=>e.props.children==="Enter fullscreen").props.onClick({stopPropagation(){}});
+    await settled();f.flush();assert.equal(w.document.fullscreenElement,mount);
+    click("Exit fullscreen");await settled();f.flush();
+    assert.equal(w.document.fullscreenElement,null);assert.deepEqual(w.size,[854,480]);
+    mount.requestFullscreen=async()=>{};
+    click("Fullscreen");await settled();f.flush();
+    w.hooks.get("keydown")({key:"Escape"});assert.deepEqual(w.size,[854,480]);
+    assert.equal(w.hooks.has("keydown"),false);
+    click("Fullscreen");await settled();f.flush();
+    click("Return all");f.flush();assert.equal(f.windows.size,0);
+    assert.equal(w.hooks.size,0);
+    f.plugin.stop();
+});
+
+componentTest("Move to retries an ignored absolute move once, confirms the destination and reports a blocked move",async()=>{
+    const f=fixture();await settled();
+    const {model,manager}=renderHarness(f);
+    f.menu("11")["Pop Out This Stream"]();f.flush();model.openManager();
+    const w=f.windows.get(handle("11"));
+    const move=()=>manager().find(e=>e.props["aria-label"]==="Move Stream 11 to display").props;
+    w.moveTo=()=>{};
+    let relative=0;
+    w.moveBy=(dx,dy)=>{relative++;w.screenX+=dx;w.screenY+=dy;};
+    move().onChange({currentTarget:{value:"0"}});f.flush();
+    assert.equal(relative,1);assert.equal(w.screenX,533);assert.equal(w.screenY,300);
+    assert.match(model.status,/moved/i);
+    w.moveBy=()=>{relative++;};
+    move().onChange({currentTarget:{value:"1"}});f.flush();
+    assert.equal(relative,2);assert.match(model.status,/drag/i);
+    f.plugin.stop();
+});
+
+componentTest("a single-display Move to menu can discover a new display and use it from the stream card",async()=>{
+    const f=fixture();await settled();
+    const {model,manager}=renderHarness(f);
+    const w=fakeWindow(0);f.windows.set(handle("11"),w);f.flush();model.openManager();
+    f.ctx.window.getScreenDetails=async()=>({screens:[w.screen,fakeWindow(-1920).screen]});
+    const choose=value=>manager().find(e=>e.props["aria-label"]==="Move Stream 11 to display").props.onChange({currentTarget:{value}});
+    choose("detect");await settled();assert.equal(model.monitors().length,2);
+    choose("1");f.flush();assert.deepEqual(w.xy,[-1387,300]);
+    f.plugin.stop();
+});
+
+test("deferred solo recovery runs before stop or disabling audio", async () => {
+    for (const stop of [true, false]) {
+        const f = fixture(); await settled();
+        const { streams, voice, m } = audioFixture(f);
+        m.mixMode(m.watched()[0]);
+        f.states.set("12", "RECONNECTING"); inside(f, "reconcile()");
+        f.states.set("12", "ACTIVE");
+        if (stop) f.plugin.stop(); else m.changeSetting("audio", false);
+        assert.equal(streams[1].level, 125);
+        assert.equal(voice.level, 85);
+    }
+});
+
+test("ignored Return reattaches the same window and suppresses queued auto-open", async () => {
+    const f = fixture(); await settled();
+    const m = f.ctx.rail().props.model, [a] = m.watched();
+    m.changeSetting("autoOpen", true);
+    f.plugin.flux.STREAM_WATCH({ streamKey: key("11") });
+    m.run("open", a); m.run("return", a); f.flush();
+    assert.equal(f.windows.size, 0);
+    m.run("open", a); f.flush();
+    const w = m.getWindow(a), original = f.ctx.FluxDispatcher.dispatch;
+    f.ctx.FluxDispatcher.dispatch = action => { if (action.type !== "POPOUT_WINDOW_CLOSE") original(action); };
+    m.run("return", a); f.flush();
+    assert.equal(m.getWindow(a), w);
+    assert.equal(m.overlays.length, 1);
+    f.plugin.stop();
+});
+
+test("account changes cancel auto-open and keep separate options, coalescing opacity writes", async () => {
+    const f = fixture(); await settled();
+    const m = f.ctx.rail().props.model;
+    m.changeSetting("autoOpen", true);
+    const save = f.ctx.DataStore.update; let writes = 0;
+    f.ctx.DataStore.update = (...args) => { writes++; return save(...args); };
+    for (let n = 50; n <= 90; n++) m.opacity(n);
+    f.flush(); assert.equal(writes, 1);
+    f.plugin.flux.STREAM_WATCH({ streamKey: key("11") });
+    f.ctx.UserStore.getCurrentUser = () => ({ id: "new" });
+    inside(f, "reconcile()"); await settled(); f.flush();
+    assert.equal(f.windows.size, 0); assert.equal(m.config.autoOpen, false);
+    f.ctx.UserStore.getCurrentUser = () => ({ id: "self" });
+    inside(f, "reconcile()"); await settled();
+    assert.equal(m.config.autoOpen, true); assert.equal(m.profile.opacity, 90);
+    f.plugin.stop();
+});
+
+test("a preset's unpinned slot wins over pin-new even after mount", async () => {
+    const f = fixture(); await settled();
+    const m = f.ctx.rail().props.model;
+    m.changeSetting("pinNew", true);
+    const screen = m.monitors()[0];
+    m.applyPreset({ name: "Free", slots: [{ owner: "11", screen, area: screen, pin: false }] });
+    f.flush();
+    assert.equal(m.isPinned(m.watched()[0]), false);
+    f.plugin.stop();
+});
+
+componentTest("Streams shares one snapshot and auto-tile skips manual peer geometry", async () => {
+    const f = fixture(); await settled();
+    const { model, manager } = renderHarness(f);
+    f.press("KeyP"); f.flush(); model.openManager();
+    const st = f.ctx.ChannelRTCStore, list = st.getStreamParticipants();
+    let scans = 0;
+    st.getStreamParticipants = () => { scans++; return list; };
+    manager(); assert.equal(scans, 1);
+    model.changeSetting("aspect", true); model.changeSetting("autoTile", true); f.flush();
+    inside(f, "globalThis.reads=0; globalThis.oldBounds=bounds; bounds=w=>{reads++;return oldBounds(w)}; reconcile()");
+    assert.equal(f.ctx.reads, 0); assert.notEqual(inside(f, "period"), 260);
+    f.plugin.stop();
+});
+
+test("manager fullscreen is undone on stop, external fullscreen is preserved", async () => {
+    const f = fixture(); await settled();
+    f.press("KeyP"); f.flush();
+    const [w, other] = f.windows.values(), external = other.document.fullscreenElement = {};
+    await f.ctx.rail().props.model.fullscreen(w);
+    assert.ok(w.document.fullscreenElement);
+    f.plugin.stop();
+    assert.equal(w.document.fullscreenElement, null);
+    assert.equal(other.document.fullscreenElement, external);
+});
+
+componentTest("desktop helper discovers empty displays, moves by ID and re-enters fullscreen", async () => {
+    const calls = [];
+    let active = false;
+    const bridge = {
+        snapshot: async keys => ({
+            displays: [-1920, 0, 1920].map((left, id) => ({ id, left, top: 0, width: 1920, height: 1080 })),
+            windows: keys.map(key => Object.freeze({ key, id: 5, full: active }))
+        }),
+        move: async (key, id, display) => { calls.push([key, id, display]); return true; },
+        fullscreen: async (key, id, full) => { active = full; return active; }
+    };
+    const f = fixture(false, new Map(), "Win32", ctx => { ctx.VencordNative = { pluginHelpers: { StreamWindows: bridge } }; });
+    await settled();
+    const { model, surface, manager, click } = renderHarness(f);
+    model.changeSetting("floating", true);
+    f.menu("11")["Pop Out This Stream"](); f.flush(); model.openManager(); await model.detectDisplays();
+    assert.equal(model.monitors().length, 3);
+    const w = f.windows.get(handle("11"));
+    w.document.getElementById("app-mount").requestFullscreen = async () => { throw Error("blocked"); };
+    manager().find(e => e.props["aria-label"] === "Move Stream 11 to display").props.onChange({ currentTarget: { value: "2" } });
+    await settled(); assert.deepEqual(calls, [[handle("11"), 5, 2]]);
+    for (const label of ["Fullscreen", "Exit fullscreen", "Fullscreen"]) {
+        click(label); await settled();
+        assert.equal(active, label === "Fullscreen");
+        assert.equal(model.movable(w), !active);
+    }
+    // Discord's own fullscreen can also appear as native fullscreen.
+    w.document.fullscreenElement = w.document.getElementById("app-mount");
+    active = false;
+    click("Exit fullscreen"); await settled();
+    assert.ok(manager().some(e => e.props.children === "Fullscreen"));
+    click("Fullscreen"); await settled();
+    assert.equal(active, true);
+    const controls = surface().find(e => e.props.className === "vc-sw-controls");
+    controls.props.onPointerEnter();
+    assert.equal(surface().find(e => e.props.className === "vc-sw-controls").props["data-visible"], true);
+    controls.props.onPointerLeave();
+    assert.equal(surface().find(e => e.props.className === "vc-sw-controls").props["data-visible"], false);
+    assert.equal(model.expanded(w), false);
+    f.plugin.stop(); await settled(); assert.equal(active, false);
+});
+
+test("native helper authenticates the opener, rejects ambiguous or replaced children and uses the third display", async () => {
+    const session = {}, mainFrame = { origin: "https://discord.com" };
+    const sender = { session, mainFrame, isDestroyed: () => false, on() {} };
+    const event = { sender, senderFrame: mainFrame };
+    let rect = { x: 0, y: 0, width: 800, height: 450 }, active = false;
+    const child = {
+        webContents: { session, opener: mainFrame, mainFrame: { ...mainFrame, name: handle("11") }, isDestroyed: () => false },
+        id: 34, isDestroyed: () => false, isMaximized: () => false, isMinimized: () => false,
+        setBounds(a) { rect = a; }, getBounds: () => rect,
+        once(name, fn) { this[name] = fn; }, removeListener() {}, focus() {},
+        isFullScreen: () => active, setFullScreen(full) { active = full; this[full ? "enter-full-screen" : "leave-full-screen"](); }
+    };
+    const windows = [child, { ...child, id: 35, webContents: { ...child.webContents, opener: {} } }];
+    const displays = [0,1920,-1920].map((x,id) => ({ id, workArea: { x, y: 0, width: 1920, height: 1080 } }));
+    const ctx = { BrowserWindow: { getAllWindows: () => windows }, setTimeout, clearTimeout,
+        screen: { getAllDisplays: () => displays, getDisplayMatching: () => displays[2], getDisplayNearestPoint: () => displays[2] } };
+    vm.runInNewContext(stripTypeScriptTypes(read("native.ts")).replace(/^import .*;$/gm, "").replace(/^export /gm, ""), ctx);
+    assert.equal(ctx.snapshot(event, [handle("11")]).windows[0].id, 34);
+    assert.throws(() => ctx.snapshot({ ...event, senderFrame: {} }, []));
+    assert.equal(await ctx.move(event, handle("11"), 34, 2), true);
+    assert.equal(rect.x, -1360);
+    await assert.rejects(ctx.fullscreen(event, handle("11"), 35, true));
+    assert.equal(await ctx.fullscreen(event, handle("11"), 34, true), true);
+    assert.equal(await ctx.fullscreen(event, handle("11"), 34, false), false);
+    windows.push({ ...child, id: 36 });
+    await assert.rejects(ctx.move(event, handle("11"), 34, 0));
+    assert.equal(ctx.snapshot(event, [handle("11")]).windows.length, 0);
+});
+
+componentTest("a missing fullscreen prompt restores movement and avoids promising an invisible button", async () => {
+    const f = fixture(); await settled();
+    const { model, click } = renderHarness(f);
+    f.menu("11")["Pop Out This Stream"](); f.flush(); model.openManager();
+    const w = f.windows.get(handle("11"));
+    w.document.getElementById("app-mount").requestFullscreen = async () => { throw Error("blocked"); };
+    w.moveTo = w.resizeTo = () => {};
+    click("Fullscreen"); await settled(); f.flush();
+    assert.equal(model.movable(w), true);
+    assert.doesNotMatch(model.status, /click enter fullscreen/i);
+    f.plugin.stop();
+});
+
+componentTest("show the manager on watched video and popouts only, including with floating controls off", async () => {
+    const f = fixture(); await settled(); f.flush();
+    const { model, surface, tile } = renderHarness(f);
+    const buttons = tree => tree.filter(el => el.props["aria-label"] === "Stream Manager");
+    assert.equal(buttons(surface()).length, 0, "no visible server-list button");
+    assert.equal(buttons(tile("11", false)).length, 0, "camera is off");
+    assert.equal(buttons(tile("self")).length, 0);
+    assert.equal(buttons(tile("13")).length, 0, "ended share");
+    assert.equal(buttons(tile("12")).length, 1, "paused watched stream");
+    const [button] = buttons(tile());
+    assert.match(button.props.title, /Ctrl\+Alt\+M/);
+    button.props.onClick(); assert.ok(f.ctx.modal); f.ctx.closeModal("sw");
+    f.menu("11")["Pop Out This Stream"](); f.flush();
+    assert.equal(buttons(tile()).length, 0, "no duplicate on popped-out stream");
+    assert.equal(buttons(surface()).length, 1);
+    let focused = 0;
+    f.ctx.window.focus = () => focused++;
+    buttons(surface())[0].props.onClick(); assert.equal(focused, 1); assert.ok(f.ctx.modal);
+    f.ctx.closeModal("sw");
+    model.changeSetting("button", false);
+    assert.equal(buttons(surface()).length, 0); assert.equal(buttons(tile("12")).length, 0);
+    assert.ok(f.press("KeyM")); assert.ok(f.ctx.modal);
+    f.ctx.closeModal("sw");
+    model.changeSetting("button", true); model.run("return"); f.flush();
+    assert.equal(buttons(surface()).length, 0); assert.equal(buttons(tile()).length, 1);
+    f.states.set("11","ENDED"); inside(f, "reconcile()");
+    assert.equal(buttons(tile()).length, 0);
+    f.plugin.stop();
+});
+
+componentTest("in-call buttons follow late grid, focused and fullscreen media without a client code patch", async () => {
+    const f = fixture(); await settled();
+    const view = callView(f.ctx);
+    f.ctx.ChannelRTCStore.getVideoParticipants = () => [camera("11")];
+    const {surface, model} = renderHarness(f);
+    f.flush();
+    const hosts = () => surface().filter(e => e.type === "portal").map(e => e.props.node);
+    assert.deepEqual(hosts(), []);
+    const share = view.media("11"), cam = view.media("11"), shared = share.parentElement;
+    view.mount(share, view.media("11", "CANVAS", "tile", shared), cam, view.media("self"), view.media("13"),
+        view.media(null, "VIDEO", "chat"));
+    f.flush();
+    assert.deepEqual(hosts(), [shared, cam.parentElement]);
+    const focus = view.media(null, "VIDEO", "focus");
+    view.mount(focus); f.flush();
+    assert.deepEqual(hosts(), [focus.parentElement]);
+    const full = Object.assign(new f.ctx.HTMLElement(), {isConnected:true, contains:node => node === focus});
+    view.fullscreen(full); f.flush();
+    assert.deepEqual(hosts(), [full]);
+    let stopped = false;
+    surface().find(e => e.props["aria-label"] === "Stream Manager").props.onClick({stopPropagation(){ stopped = true; }});
+    assert.ok(stopped && f.ctx.modal);
+    f.ctx.closeModal("sw");
+    view.fullscreen(null); f.flush();
+    assert.deepEqual(hosts(), [focus.parentElement]);
+    model.changeSetting("button", false); f.flush();
+    assert.equal(view.observing, false);
+    assert.deepEqual(hosts(), []);
+    model.changeSetting("button", true); f.flush();
+    assert.deepEqual(hosts(), [focus.parentElement]);
+    view.mount(); f.flush();
+    assert.deepEqual(hosts(), []);
+    f.plugin.stop();
+    assert.equal(view.observing, false);
+    assert.equal(f.timers.size, 0);
+});
+
+componentTest("a camera and screen share from one person have separate controls, popouts, defaults and layouts", async () => {
+    const f = fixture(); await settled();
+    f.ctx.ChannelRTCStore.getVideoParticipants = () => [camera("11")];
+    f.states.set("12","ENDED"); f.flush();
+    const { tile, model, surface, manager, click } = renderHarness(f);
+    const launch = tree => tree.filter(e => e.props["aria-label"] === "Stream Manager");
+    assert.equal(launch(tile("11", false)).length, 1);
+    assert.equal(launch(tile()).length, 1);
+    launch(tile("11", false))[0].props.onClick();
+    const [share, cam] = model.watched();
+    assert.equal(cam.key, cameraHandle("11")); assert.equal(cam.ownerId, share.ownerId);
+    assert.ok(manager().some(e => e.props.children === "Camera 11"));
+    click("Pop out all"); f.flush();
+    assert.equal(launch(surface()).length, 2);
+    assert.equal(launch(tile("11", false)).length, 0);
+    assert.ok(f.windows.has(handle("11"))); assert.ok(f.windows.has(cameraHandle("11")));
+    const first = model.getWindow(share), second = model.getWindow(cam);
+    assert.notEqual(first.screenX, second.screenX);
+    model.setPin(cam, true); assert.equal(model.isPinned(share), false);
+    model.saveDefault(share); model.saveDefault(cam); assert.equal(model.profile.friends.length, 2);
+    const slots = model.currentSlots();
+    assert.notEqual(slots[0].owner, slots[1].owner);
+    assert.doesNotMatch(model.exportLayout(slots), /camera|guild|owner/i);
+    const old = second.screenX;
+    second.moveTo(899, 9); model.applyPreset({name:"Both",slots:[...slots].reverse()}); f.flush();
+    assert.equal(second.screenX, old);
+    model.run("return", cam); f.flush();
+    assert.equal(model.getWindow(share), first);
+    assert.equal(launch(tile("11", false)).length, 1);
+    click("Return all"); f.flush(); assert.equal(f.windows.size, 0);
+    f.plugin.stop();
+});
+
+test("camera-only calls exclude self, disabled video, wrong channels, duplicate IDs and voice-only people", async () => {
+    const f = fixture(); await settled();
+    f.states.clear();
+    const person = camera("11");
+    f.ctx.ChannelRTCStore.getVideoParticipants = () => [person,person,camera("self"),
+        { ...camera("12"),localVideoDisabled:true }, { ...camera("13"),voiceState:{selfVideo:false} },
+        { ...camera("14"),voiceState:{selfVideo:true,channelId:"99"} }, null];
+    f.ctx.ApplicationStreamingStore.getActiveStreamForStreamKey = id => {
+        assert.ok(id.startsWith("guild:")); return null;
+    };
+    const m = f.ctx.rail().props.model;
+    assert.deepEqual(Array.from(m.watched(), t => t.participantId), ["11"]);
+    m.changeSetting("restore",true); m.run("open"); f.flush();
+    assert.ok(f.windows.has(cameraHandle("11")));
+    f.ctx.ChannelRTCStore.getVideoParticipants = () => [];
+    f.windows.clear(); f.popped.clear(); inside(f,"reconcile()");
+    f.ctx.ChannelRTCStore.getVideoParticipants = () => [person];
+    inside(f,"reconcile()"); f.flush();
+    assert.ok(f.windows.has(cameraHandle("11")));
+    m.run("return"); f.flush(); f.plugin.stop();
+});
+
+componentTest("camera tiles never acquire audio controls, including for a simultaneous share", async () => {
+    const f = fixture(); await settled();
+    f.ctx.ChannelRTCStore.getVideoParticipants = () => [camera("11")];
+    const { m, streams, writes, voice } = audioFixture(f);
+    const { manager, click, surface } = renderHarness(f);
+    m.changeSetting("floating",true);
+    m.openManager(); click("Pop out all"); f.flush();
+    const cam = m.watched().find(t => t.camera);
+    assert.ok(cam); assert.equal(m.level(cam), undefined);
+    m.changeLevel(cam, 0); m.mute(cam); m.saveLevel(cam);
+    assert.equal(writes.length, 0); assert.equal(voice.level, 85);
+    assert.equal(streams[0].level, 70);
+    assert.equal(surface().filter(e => e.props["aria-label"] === "Stream volume").length, 2);
+    click("Audio");
+    assert.equal(manager().filter(e => e.props.children === "Save level").length, 2);
+    f.plugin.stop();
+});
+
+test("camera discovery failures leave watched shares and the stream menu available", async () => {
+    const f = fixture(); await settled();
+    const m = f.ctx.rail().props.model;
+    f.ctx.ChannelRTCStore.getVideoParticipants = () => { throw Error("unavailable"); };
+    assert.equal(m.watched().length, 2); assert.equal(m.health.length, 0);
+    f.ctx.ChannelRTCStore.getVideoParticipants = () => [camera("11")];
+    f.menu("11")["Pop Out This Stream"](); f.flush();
+    assert.ok(f.windows.has(handle("11"))); assert.equal(f.windows.has(cameraHandle("11")), false);
+    f.plugin.stop();
+});
+
+test("camera actions appear only in a video tile's user menu and target the camera, not the share", async () => {
+    const f = fixture(); await settled();
+    f.ctx.ChannelRTCStore.getVideoParticipants = () => [camera("11")];
+    const menu = f.plugin.contextMenus["user-context"];
+    const props = { user: { id: "11" } };
+    const ordinary = [];
+    menu(ordinary, props); assert.equal(ordinary.length, 0);
+    const items = [{props: { id: "call-tile-popout" }}];
+    menu(items, props);
+    assert.ok(items.some(i => i.props?.label === "Stream Manager"));
+    items.find(i => i.props?.label === "Pop Out and Pin").props.action(); f.flush();
+    assert.deepEqual([...f.windows.keys()], [cameraHandle("11")]);
+    f.plugin.stop();
+});
+
+test("auto-opening cameras is independent, opt-in, and leaves a returned camera in the call", async () => {
+    const f = fixture(); await settled(); f.flush();
+    const m = f.ctx.rail().props.model, people = [camera("11")];
+    f.ctx.ChannelRTCStore.getVideoParticipants = () => people;
+    m.changeSetting("autoOpen", true); f.flush(); assert.equal(f.windows.size, 0);
+    m.changeSetting("autoCameras", true); f.flush(); assert.equal(f.windows.size, 0);
+    people.push(camera("12")); inside(f,"reconcile()"); f.flush();
+    assert.deepEqual([...f.windows.keys()],[cameraHandle("12")]);
+    m.run("return"); f.flush(); inside(f,"reconcile()"); f.flush();
+    assert.equal(f.windows.size, 0);
+    f.plugin.stop();
+});
+
+
+componentTest("v1.1.1 reports the release version in the manager and diagnostics", async () => {
+    const f = fixture(); await settled(); f.flush();
+    const {model, manager} = renderHarness(f);
+    model.openManager();
+    const footer = manager().find(el => el.type === "footer").props.children;
+    assert.match(footer, /StreamWindows 1\.1\.1/);
+    assert.doesNotMatch(footer, /test build/i);
+    const data = JSON.parse(model.diagnosticReport());
+    assert.equal(data.build, "SW_RENDERER_111_RELEASE");
+    assert.ok(!("testBuild" in data));
     f.plugin.stop();
 });

@@ -38,6 +38,7 @@ Use a separate checkout when testing. Existing checkouts retain other user plugi
 | Path | Purpose |
 | --- | --- |
 | [streamWindows/index.ts](../streamWindows/index.ts) | Window actions, Discord integration and settings |
+| [streamWindows/native.ts](../streamWindows/native.ts) | Electron display enumeration and window controls for verified stream popouts |
 | [streamWindows/layout.ts](../streamWindows/layout.ts) | Placement and layout calculations |
 | [streamWindows/ui.tsx](../streamWindows/ui.tsx) and [style.css](../streamWindows/style.css) | React manager, popout controls and styles |
 | [installer.mjs](../installer.mjs) | Client selection, build tools, backups and plugin changes |
@@ -56,7 +57,7 @@ node scripts/check.mjs --plugin
 node scripts/check.mjs
 ```
 
-The second command extracts the four plugin files from each historical revision into a temporary folder. It leaves the branch and working files in place. Run both commands from a linked worktree to test that worktree's changes. If a shallow clone lacks a required revision, fetch the missing history before running the full suite.
+The second command extracts the four original plugin files from each historical revision into a temporary folder. It leaves the branch and working files in place. Run both commands from a linked worktree to test that worktree's changes. If a shallow clone lacks a required revision, fetch the missing history before running the full suite.
 
 ## Test the plugin
 
@@ -75,6 +76,7 @@ The bare command skips tests when optional inputs are absent. For manual runs, p
 | `STREAMWINDOWS_RECENT` | `27d8d27` | v0.9.0 |
 | `STREAMWINDOWS_STABLE` | `4be2ea7` | v1.0.0 |
 | `STREAMWINDOWS_CURRENT` | `34048ff` | v1.1.0 |
+| `STREAMWINDOWS_PREVIEW` | `eb6b2df` | Original v1.1.1 test build |
 
 Tests simulate Discord stores, windows, React hooks, button presses and portals. They cannot verify compatibility with a live call.
 
@@ -82,7 +84,7 @@ Tests simulate Discord stores, windows, React hooks, button presses and portals.
 
 Test both clients on macOS and Windows. Record client versions and operating system details.
 
-- [ ] Join a call and check that the server-list icon appears. Watch two shares, move one to another display, resize each edge, pin it and save a layout.
+- [ ] Join a call and verify there is no server-list icon. Watch two shares and check the button appears on each video. Open the manager from a popout, move one to another display, resize each edge, pin it and save a layout.
 - [ ] Return both shares, apply the layout and check their positions. Test fullscreen and Escape, the taskbar or Dock, both drag handles, and macOS Spaces. Check the controls with Discord minimized and with the server list hidden.
 - [ ] Design a two-display layout. Swap streams, edit a custom slot, save and apply. Disconnect one screen and reconnect it at a different scale. Check the restored positions, then export and reimport the layout.
 - [ ] Enable recovery, interrupt a stream and resume watching. Confirm that manually returning a stream keeps its popout closed.

@@ -17,6 +17,7 @@ case "${0##*/}" in
     open) test -x "$1/Contents/MacOS/StreamWindows"; echo opened >> "$TRACE" ;;
     ditto)
         test -x "$4/Contents/MacOS/StreamWindows"
+        cmp streamWindows/native.ts "$4/Contents/Resources/streamWindows/native.ts"
         cmp native/icons/StreamWindows.icns "$4/Contents/Resources/StreamWindows.icns"
         touch "$5" ;;
     uname) echo "$MACHINE" ;;
@@ -56,6 +57,7 @@ check_build() {
     export MACHINE="$1" TRANSLATED="$2" ARM="$3" SUPPORTED="$4"
     : > "$TRACE"
     bash "Build Mac Installer.command"
+    [ -z "$(find dist -maxdepth 1 -name 'build.*' -print)" ]
     [ "$(cat "$TRACE")" = "$(printf '%s\nopened' "$SUPPORTED")" ]
 }
 check_build arm64 0 1 arm64

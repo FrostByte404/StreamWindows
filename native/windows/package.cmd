@@ -11,7 +11,7 @@ if not exist dist mkdir dist
 set "TARGET=dist\StreamWindows-1.1.1-Windows.exe"
 "%CSC%" /nologo /optimize+ /target:winexe /win32icon:native\icons\StreamWindows.ico /platform:anycpu /reference:System.Windows.Forms.dll /reference:System.Drawing.dll /reference:System.Net.Http.dll /reference:System.Web.Extensions.dll ^
  /resource:Setup.cmd,SW.Setup.cmd /resource:installer.mjs,SW.installer.mjs /resource:native\worker.mjs,SW.worker.mjs ^
- /resource:streamWindows\index.ts,SW.index.ts /resource:streamWindows\layout.ts,SW.layout.ts ^
+ /resource:streamWindows\index.ts,SW.index.ts /resource:streamWindows\native.ts,SW.native.ts /resource:streamWindows\layout.ts,SW.layout.ts ^
  /resource:streamWindows\ui.tsx,SW.ui.tsx /resource:streamWindows\style.css,SW.style.css ^
  /out:"%TARGET%" native\windows\Installer.cs || exit /b 1
 pushd dist || exit /b 1

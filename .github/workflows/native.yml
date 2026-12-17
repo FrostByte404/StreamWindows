@@ -53,8 +53,16 @@ jobs:
           path: .current
           persist-credentials: false
           sparse-checkout: streamWindows
+      - uses: actions/checkout@v4
+        with:
+          ref: eb6b2df13e30bdeaffaa8771fdedc6ebc79dae7b
+          path: .preview
+          persist-credentials: false
+          sparse-checkout: streamWindows
+      - run: npm install --no-save --package-lock=false esbuild@0.28.2
       - run: node --test test.mjs native/test.mjs
         env:
+          STREAMWINDOWS_PREVIEW: .preview/streamWindows
           STREAMWINDOWS_CURRENT: .current/streamWindows
           STREAMWINDOWS_STABLE: .stable/streamWindows
           STREAMWINDOWS_RECENT: .recent/streamWindows
@@ -70,7 +78,7 @@ jobs:
           binary="$app/Contents/MacOS/StreamWindows"
           test "$(lipo -archs "$binary")" = "${{ matrix.arch }}"
           "$binary" --smoke-test
-          for file in Setup.command installer.mjs native/worker.mjs streamWindows/{index.ts,layout.ts,ui.tsx,style.css}; do
+          for file in Setup.command installer.mjs native/worker.mjs streamWindows/{index.ts,layout.ts,ui.tsx,style.css,native.ts}; do
             cmp "$file" "$app/Contents/Resources/$file"
           done
           shasum -a 256 dist/*.zip
@@ -119,8 +127,16 @@ jobs:
           path: .current
           persist-credentials: false
           sparse-checkout: streamWindows
+      - uses: actions/checkout@v4
+        with:
+          ref: eb6b2df13e30bdeaffaa8771fdedc6ebc79dae7b
+          path: .preview
+          persist-credentials: false
+          sparse-checkout: streamWindows
+      - run: npm install --no-save --package-lock=false esbuild@0.28.2
       - run: node --test test.mjs native/test.mjs
         env:
+          STREAMWINDOWS_PREVIEW: .preview/streamWindows
           STREAMWINDOWS_CURRENT: .current/streamWindows
           STREAMWINDOWS_STABLE: .stable/streamWindows
           STREAMWINDOWS_RECENT: .recent/streamWindows
@@ -136,7 +152,8 @@ jobs:
           $exe = Copy-Item -PassThru dist/StreamWindows-1.1.1-Windows.exe $folder
           $p = Start-Process $exe.FullName -WorkingDirectory $folder.FullName -ArgumentList '--smoke-test' -PassThru -Wait
           if ($p.ExitCode -ne 0) { throw "Embedded resource check failed" }
-          Get-FileHash $exe.FullName
+          $hash = (Get-FileHash -LiteralPath $exe.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
+          Write-Output "$hash  $($exe.Name)"
       - uses: actions/upload-artifact@v4
         with:
           name: StreamWindows-Windows

@@ -39,7 +39,8 @@ const fixtures = {
     PREVIOUS: "ef936c15c95debb784d204570eb6c0805b5fe75c",
     RECENT: "27d8d27bfc8d7848edea8518982002b7beeb8ff1",
     STABLE: "4be2ea76feb1756194790ad02c5df8edde32b3f0",
-    CURRENT: "34048ff40f30eb0fe051f039ff1fa3bbe1c1f071"
+    CURRENT: "34048ff40f30eb0fe051f039ff1fa3bbe1c1f071",
+    PREVIEW: "eb6b2df13e30bdeaffaa8771fdedc6ebc79dae7b"
 };
 const scratch = mkdtempSync(join(tmpdir(), "streamwindows-check-"));
 try {

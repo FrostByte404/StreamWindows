@@ -20,7 +20,7 @@ sealed class Installer : Form
     // Ship a single executable. Only unpack the fixed resources this build needs.
     static readonly string[] Assets = {
         "Setup.cmd", "installer.mjs", "native/worker.mjs",
-        "streamWindows/index.ts", "streamWindows/layout.ts", "streamWindows/ui.tsx", "streamWindows/style.css"
+        "streamWindows/index.ts", "streamWindows/native.ts", "streamWindows/layout.ts", "streamWindows/ui.tsx", "streamWindows/style.css"
     };
     static readonly string RuntimeDir = Path.Combine(Home, "runtime", Guid.NewGuid().ToString("N"));
     static void PrepareFiles() {
@@ -66,7 +66,7 @@ sealed class Installer : Form
     string logFile;
     bool busy;
     string Mode { get { return Modes[task.SelectedIndex]; } }
-    bool Connect { get { return Mode == "install" || Mode == "link"; } }
+    bool Connect { get { return !Advanced || Mode == "install" || Mode == "link"; } }
     string SourcePath { get { return source.Text.StartsWith("New managed copy") ? "" : source.Text; } }
 
     T Add<T>(T c,int x,int y,int w,int h) where T:Control {
@@ -133,7 +133,7 @@ sealed class Installer : Form
         AcceptButton=start;
         viewMode.SelectedIndexChanged+=delegate {
             DisplayMode();
-            if(!Advanced) { Sources(); Check(false); }
+            if(!Advanced) { Sources(); if(!smoke) Check(false); }
             else { Changed(); status.Text="Review your client, source and Discord selection."; }
         };
         mod.SelectedIndexChanged+=delegate {
@@ -149,6 +149,9 @@ sealed class Installer : Form
             if(!ReleaseMessage("v1.10.0").Contains("available") || !ReleaseMessage("v1.1.1").Contains("No newer"))
                 throw new InvalidOperationException("Version comparison failed.");
             if(!Advanced || advancedViews.Length<8) throw new InvalidOperationException("Advanced controls missing.");
+            task.SelectedIndex=2;
+            viewMode.SelectedIndex=0;
+            if(!Connect) throw new InvalidOperationException("Standard mode lost the Discord check.");
         }
     }
     static string ReleaseMessage(string tag) {
@@ -227,11 +230,22 @@ sealed class Installer : Form
         }
         discord.Enabled=Connect && !busy;
     }
+    static string[] RunningFolders() {
+        var folders=new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach(string name in new []{"Discord","DiscordCanary","DiscordPTB","DiscordDevelopment"}) {
+            foreach(var p in Process.GetProcessesByName(name)) using(p) {
+                try {
+                    var version=Path.GetDirectoryName(p.MainModule.FileName);
+                    folders.Add(Path.GetFileName(version).StartsWith("app-") ? Path.GetDirectoryName(version) : version);
+                } catch(Exception) {
+                    folders.Add(Path.Combine(Local,name));
+                }
+            }
+        }
+        return folders.ToArray();
+    }
     bool Running() {
-        if(discord.Text.Length==0) return false;
-        var processes=Process.GetProcessesByName(Path.GetFileName(discord.Text));
-        foreach(var p in processes) p.Dispose();
-        return processes.Length>0;
+        return discord.Text.Length!=0 && RunningFolders().Contains(discord.Text.TrimEnd(Path.DirectorySeparatorChar),StringComparer.OrdinalIgnoreCase);
     }
     async void Check(bool detect) {
         if(busy) return;
@@ -313,18 +327,29 @@ sealed class Installer : Form
             box.SelectedItem=path; status.Text="Selected "+path;
         }
     }
+    readonly Queue<string> pendingLog=new Queue<string>();
     void Line(string line) {
         if(line==null) return;
-        BeginInvoke(new Action(delegate {
+        lock(pendingLog) {
+            pendingLog.Enqueue(line);
+            if(pendingLog.Count==1) BeginInvoke(new Action(FlushLog));
+        }
+    }
+    void FlushLog() {
+        string[] batch;
+        lock(pendingLog) { batch=pendingLog.ToArray(); pendingLog.Clear(); }
+        if(batch.Length==0) return;
+        foreach(string line in batch) {
             if(busy && !probing && new []{"Checking ","Installing ","Building ","Applying ","Verifying ","Downloading ","Fetching "}.Any(x=>line.StartsWith(x))) {
                 int stage=line.StartsWith("Building ")?60:line.StartsWith("Applying ")||line.StartsWith("Verifying ")?80:40;
                 progress.Value=Math.Max(progress.Value,stage);
                 status.Text="Step "+(progress.Value/20)+" of 5   /   "+line;
             }
-            if(log.TextLength>56000) log.Text=log.Text.Substring(log.TextLength-32000);
-            log.AppendText(line+Environment.NewLine);
-            if(!probing) try { File.AppendAllText(logFile,line+Environment.NewLine); } catch(IOException) {} catch(UnauthorizedAccessException) {}
-        }));
+        }
+        string text=String.Join(Environment.NewLine,batch)+Environment.NewLine;
+        if(log.TextLength>56000) log.Text=log.Text.Substring(log.TextLength-32000);
+        log.AppendText(text);
+        if(!probing) try { File.AppendAllText(logFile,text); } catch(IOException) {} catch(UnauthorizedAccessException) {}
     }
     async void Run(object sender, EventArgs e) {
         if(busy) return;
@@ -373,6 +398,13 @@ sealed class Installer : Form
                 RedirectStandardOutput=true,RedirectStandardError=true,RedirectStandardInput=true,
                 StandardOutputEncoding=Encoding.UTF8, StandardErrorEncoding=Encoding.UTF8
             };
+            if(!check) {
+                var running=RunningFolders();
+                if(Connect && running.Contains(discord.Text.TrimEnd(Path.DirectorySeparatorChar), StringComparer.OrdinalIgnoreCase)) {
+                    status.Text="Exit Discord completely from the system tray, then retry."; return;
+                }
+                info.EnvironmentVariables["SW_RUNNING"]=new System.Web.Script.Serialization.JavaScriptSerializer().Serialize(running);
+            }
             info.EnvironmentVariables["SW_CLIENT"]=mod.Text;
             info.EnvironmentVariables["SW_ACTION"]=check?"probe":Advanced?Mode:"auto";
             info.EnvironmentVariables["SW_DETECT"]=detect?"1":"0";
@@ -386,6 +418,7 @@ sealed class Installer : Form
                 p.OutputDataReceived+=(s,a)=>Line(a.Data); p.ErrorDataReceived+=(s,a)=>Line(a.Data);
                 p.Start(); p.StandardInput.Close(); p.BeginOutputReadLine(); p.BeginErrorReadLine();
                 await System.Threading.Tasks.Task.Run(()=>p.WaitForExit());
+                FlushLog();
                 code=p.ExitCode;
             }
             if(check) {if(!reviewOnly)ShowPlan();return;}

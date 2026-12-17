@@ -366,6 +366,16 @@ final class Installer: NSObject, NSApplicationDelegate, NSWindowDelegate {
         env["SW_REVISION"] = revision
         env["SW_PLAN"] = plan
         env["SW_DETECT"] = detect ? "1" : "0"
+        if !probing {
+            if (!advanced || connects || mode == "client" || mode == "restore") && running {
+                status.stringValue = "Quit Discord with Command-Q, then try again."
+                return
+            }
+            let paths = NSWorkspace.shared.runningApplications.compactMap { $0.bundleURL }
+                .filter { ["Discord.app","Discord Canary.app","Discord PTB.app","Discord Development.app"].contains($0.lastPathComponent) }
+                .map { $0.path }
+            if let json = try? JSONEncoder().encode(paths) { env["SW_RUNNING"] = String(decoding: json, as: UTF8.self) }
+        }
         p.environment = env; p.standardInput = FileHandle.nullDevice
         let logs = base.appendingPathComponent("logs")
         do {
@@ -388,8 +398,12 @@ final class Installer: NSObject, NSApplicationDelegate, NSWindowDelegate {
         } catch { probing = false; reviewing = false; changed(); status.stringValue = error.localizedDescription }
     }
     func readLog() {
-        guard let url = logURL, let data = try? Data(contentsOf:url) else { return }
-        let text = String(decoding:data.suffix(48000),as:UTF8.self)
+        guard let url = logURL, let handle = try? FileHandle(forReadingFrom: url) else { return }
+        defer { try? handle.close() }
+        guard let size = try? handle.seekToEnd() else { return }
+        do { try handle.seek(toOffset: size > 48000 ? size - 48000 : 0) } catch { return }
+        guard let data = try? handle.read(upToCount: 48000) else { return }
+        let text = String(decoding:data,as:UTF8.self)
         if process != nil && !probing, let line = text.split(separator:"\n").last(where: {
             $0.hasPrefix("Checking ") || $0.hasPrefix("Building ") || $0.hasPrefix("Applying ") ||
             $0.hasPrefix("Installing ") || $0.hasPrefix("Downloading ") || $0.hasPrefix("Verifying ")

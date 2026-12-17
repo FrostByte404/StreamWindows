@@ -15,7 +15,7 @@ The author of [Vencord PR 3890](https://github.com/Vendicated/Vencord/pull/3890#
 
 - [ ] Develop in a separate fork and topic branch of each target. Keep the independent installer, platform bootstrap scripts, binaries and user data out of the upstream changes.
 - [ ] Begin with arranging existing popouts and saved layouts. Leave experimental stream audio, window recovery and nonessential automation out of the first review.
-- [x] Remove manual element creation and deletion from the preview. The manager uses a React modal, the launcher uses ServerListAPI and React portals render controls and scoped styles in existing stream windows.
+- [x] Remove manual element creation and deletion from the preview. The manager uses a React modal. An invisible ServerListAPI host renders controls through React portals on watched videos and in popouts.
 - [ ] Review the remaining integration points with maintainers. Both projects prohibit raw DOM manipulation. The preview still finds the app mount, measures videos and title bars, targets Discord classes in CSS and registers window events. Verify the portal and styling approach is acceptable. Check if a supported popout component can host controls independently of the server list.
 - [ ] Follow the target tree's official plugin folder, source headers, author registry, settings, localization, README and styling conventions. Replace the local 0n placeholder with a genuine contributor entry. Keep code reviewable and understand every store, action and cleanup path.
 - [ ] Run formatting, lint, type and desktop build checks against each target checkout. Current scripts include pnpm lint, pnpm fmt:check, pnpm build, plus pnpm test:ts on Vencord and pnpm testTsc on Equicord. Check package.json for changes.

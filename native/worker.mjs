@@ -1,11 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Native launchers supply paths in the environment, never as shell fragments.
 import { createHash } from "node:crypto";
-import { cpSync, mkdtempSync, renameSync, accessSync, constants, existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, realpathSync, writeFileSync, unlinkSync } from "node:fs";
+import { openSync, readSync, closeSync, cpSync, mkdtempSync, renameSync, accessSync, constants, existsSync, lstatSync, readFileSync, readdirSync, realpathSync, writeFileSync } from "node:fs";
 import { basename, dirname, join, resolve, isAbsolute } from "node:path";
 import { pathToFileURL } from "node:url";
 import { spawnSync } from "node:child_process";
-import { checkoutClient, clientRevision, latestClient, rendererPath, base, managed, clients, clone, inspect, buildDesktop, verifyRenderer, installedVersion } from "../installer.mjs";
+import { acquireLock, checkoutClient, clientRevision, latestClient, rendererPath, base, managed, clients, clone, inspect, buildDesktop, verifyRenderer, installedVersion } from "../installer.mjs";
 
 const win = process.platform === "win32";
 const denied = e => ["EPERM", "EACCES"].includes(e.code);
@@ -67,7 +67,6 @@ export function targetAt(path, client, windows = win) {
 export function apply(project, target, run = spawnSync, windows = win) {
     const { root, name, dist } = project;
     verifyRenderer(name, dist);
-    regular(join(dist, ...(name === "Equicord" ? ["desktop"] : []), "patcher.js"));
     const current = targetAt(target.location, name, windows);
     if (current.resources !== target.resources || current.loader !== target.loader)
         throw Error("Discord changed during the build. Rescan and choose Repair connection.");
@@ -102,7 +101,6 @@ function readyBuild(project) {
     if (installedVersion(project.installed) !== "1.1.1") return false;
     try {
         verifyRenderer(project.name, project.dist);
-        regular(join(project.dist, ...(project.name === "Equicord" ? ["desktop"] : []), "patcher.js"));
         return true;
     } catch { return false; }
 }
@@ -173,6 +171,7 @@ function managedRoot(folder, name, parent) {
 }
 
 function digestTree(root) {
+    const chunk = Buffer.allocUnsafe(256 * 1024);
     const hash = createHash("sha256");
     function visit(path, key) {
         const stat = lstatSync(path);
@@ -180,7 +179,12 @@ function digestTree(root) {
             for (const item of readdirSync(path).sort()) visit(join(path, item), key + "/" + item);
         } else {
             if (!stat.isFile() || stat.nlink !== 1) throw Error("Linked or special files are unsupported in managed builds.");
-            hash.update(JSON.stringify([key, stat.size])).update(readFileSync(path));
+            hash.update(JSON.stringify([key, stat.size]));
+            const fd = openSync(path, "r");
+            try {
+                let bytes;
+                while ((bytes = readSync(fd, chunk, 0, chunk.length, null))) hash.update(chunk.subarray(0, bytes));
+            } finally { closeSync(fd); }
         }
     }
     visit(root, "");
@@ -191,7 +195,7 @@ function snapshotClient(root, name) {
     if (!lstatSync(join(root, ".git")).isDirectory()) throw Error("Linked Git folders are unsupported.");
     const project = inspect(root, name);
     const plugin = installedVersion(project.installed);
-    if (!["0.5.0", "0.7.0", "0.8.0", "0.9.0", "1.0.0", "1.1.0", "1.1.1"].includes(plugin))
+    if (!["0.5.0", "0.7.0", "0.8.0", "0.9.0", "1.0.0", "1.1.0", "1.1.1-test", "1.1.1"].includes(plugin))
         throw Error("Install a complete StreamWindows build before updating the client.");
     const pluginDir = join(root, "src", "userplugins", "streamWindows");
     if (readdirSync(pluginDir).some(file => !project.installed.has(file)))
@@ -199,8 +203,9 @@ function snapshotClient(root, name) {
     const renderer = rendererPath(name, project.dist);
     const dist = digestTree(project.dist);
     if (!regular(join(dirname(renderer), "patcher.js")).size || !regular(renderer).size
-        || !readFileSync(renderer, "utf8").includes("StreamWindows " + plugin))
+        || !readFileSync(renderer, "utf8").includes("StreamWindows " + (plugin === "1.1.1-test" ? "1.1.1" : plugin)))
         throw Error("The existing build is incomplete. Rebuild it before updating the client.");
+    if (plugin === "1.1.1") verifyRenderer(name, project.dist);
     return { name, revision: clientRevision(root), plugin, dist, userplugins: digestTree(join(root, "src", "userplugins")) };
 }
 
@@ -212,7 +217,11 @@ export function reviewClient(folder, name, parent = join(base, "clients"), lates
 }
 
 function checkUnchanged(root, name, before) {
-    if (JSON.stringify(snapshotClient(root, name)) !== JSON.stringify(before))
+    const current = snapshotClient(root, name);
+    // New installers relabel older test builds. Their exact plugin and
+    // distribution hashes must still match the original manifest.
+    if (current.plugin === "1.1.1-test" && before.plugin === "1.1.1") current.plugin = before.plugin;
+    if (JSON.stringify(current) !== JSON.stringify(before))
         throw Error("The client changed during setup. Review the selected build again.");
 }
 
@@ -299,6 +308,17 @@ export function recoveryHint(error) {
     return "Review the first error in the log, correct it and rescan.";
 }
 
+export function checkRunning(config, windows = win) {
+    const source = config.SW_SOURCE || managed(config.SW_CLIENT);
+    const loader = expected({ name: config.SW_CLIENT, dist: join(source, "dist") });
+    for (const path of JSON.parse(config.SW_RUNNING || "[]")) {
+        let current;
+        try { current = targetAt(path, undefined, windows); }
+        catch { continue; } // Other clients can have unsupported installations.
+        if (current.loader && same(current.loader, loader, windows))
+            throw Error("Quit Discord before changing the build it is using.");
+    }
+}
 export function main(config = process.env) {
     let action = config.SW_ACTION;
     const { SW_CLIENT: name, SW_SOURCE: requested, SW_DISCORD: path } = config;
@@ -306,6 +326,7 @@ export function main(config = process.env) {
         throw Error("Choose a client and a task in StreamWindows Installer.");
     if (!["darwin", "win32"].includes(process.platform)) throw Error("Use Windows or macOS.");
     console.log("Checking the selected installation…");
+    checkRunning(config);
     if (action === "restore") return restoreClient(requested, name);
     if (action === "client") return updateClient(requested, name, config.SW_FROM, config.SW_REVISION);
     if (action === "auto") {
@@ -358,22 +379,20 @@ if (process.argv[1] && pathToFileURL(resolve(process.argv[1])).href === import.m
     if (process.env.SW_ACTION === "probe") {
         probe(process.env);
     } else {
-        let lock;
+        let unlock, disconnect;
         try {
-            mkdirSync(base, { recursive: true });
-            const file = join(base, "desktop.lock");
-            try { writeFileSync(file, String(process.pid), { flag: "wx", mode: 0o600 }); lock = file; }
-            catch (e) {
-                if (e.code === "EEXIST") throw Error("Another setup is running. If it crashed, remove only the stale lock after checking: " + file);
-                throw e;
-            }
+            const { SW_SOURCE, SW_CLIENT, SW_DISCORD, SW_ACTION } = process.env;
+            if (!Object.hasOwn(clients, SW_CLIENT)) throw Error("Unknown client.");
+            unlock = acquireLock(SW_SOURCE || managed(SW_CLIENT));
+            if (SW_DISCORD && ["auto", "link", "install"].includes(SW_ACTION)) disconnect = acquireLock(SW_DISCORD);
             main();
         } catch (e) {
             console.error("Next step: " + recoveryHint(e));
             console.error("Setup stopped. " + e.message + (denied(e) ? " " + permissionHint : ""));
             process.exitCode = 1;
         } finally {
-            if (lock) unlinkSync(lock);
+            disconnect?.();
+            unlock?.();
         }
     }
 }

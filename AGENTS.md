@@ -1,6 +1,6 @@
 # StreamWindows
 
-StreamWindows is a desktop user plugin for Electron Discord. It manages separate windows for streams the user is already watching in Vencord or Equicord. Discord owns playback, subscriptions and the call. The standalone Windows and macOS installers bundle the same four plugin files.
+StreamWindows is a desktop user plugin for Electron Discord. It manages separate windows for watched screen shares and live camera feeds in Vencord or Equicord. Discord owns playback, subscriptions and the call. The standalone Windows and macOS installers bundle the same five plugin files.
 
 ## Start here
 
@@ -13,6 +13,7 @@ StreamWindows is a desktop user plugin for Electron Discord. It manages separate
 | Area | Start with |
 | --- | --- |
 | Discord stores, stream actions, window lifecycle, shortcuts, local profiles and mixer | `streamWindows/index.ts` |
+| Electron display discovery and native popout controls | `streamWindows/native.ts` |
 | Grid, snapping, display coordinates and portable layouts | `streamWindows/layout.ts` |
 | Manager, stream cards and popout portals | `streamWindows/ui.tsx`, `streamWindows/style.css` |
 | Source recognition, pinned clients, backups and rebuilds | `installer.mjs` |

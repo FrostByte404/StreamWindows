@@ -2,7 +2,7 @@
 
 # Stream Manager
 
-Join a call and start watching someone else’s screen share. Click the split-window icon in the server list, right-click a watched share and choose **Stream Manager**, or use **Open Stream Manager** in the plugin’s settings.
+Join a call with a live camera or start watching someone else’s screen share. Click the split-window icon at the upper left of the video or its popout, right-click a watched share and choose **Stream Manager**, or use **Open Stream Manager** in the plugin’s settings.
 
 ## Default shortcuts
 
@@ -11,19 +11,24 @@ Click outside chat and other text fields first. To change a shortcut, open **Sho
 | Action | Windows | macOS |
 | --- | --- | --- |
 | Stream Manager | Ctrl + Alt + M | Control + Command + M |
-| Pop out all watched shares | Ctrl + Alt + P | Control + Command + P |
+| Pop out all watched shares and live cameras | Ctrl + Alt + P | Control + Command + P |
 | Tile windows on each display | Ctrl + Alt + G | Control + Command + G |
 | Bring windows to Discord’s display | Ctrl + Alt + H | Control + Command + H |
-| Return all shares to the call | Ctrl + Alt + R | Control + Command + R |
+| Return all videos to the call | Ctrl + Alt + R | Control + Command + R |
 | Toggle fullscreen in a focused popout with Borderless enabled | F11 | Control + Command + Return |
 | Exit fullscreen or dismiss the manager | Escape | Escape |
 
 ## Organize your windows
 
-**Streams** lists the shares you’re watching in this call, excluding your own. Use **Pop out** on one share or **Pop out all**. Stream Manager also recognizes matching popouts opened by Discord.
+**Streams** lists the screen shares you’re watching and other participants’ live cameras. It excludes your own previews, locally disabled cameras and people with audio only. Each person’s camera and screen share have separate cards, pins, saved positions and layout assignments.
 
-- **Bring forward** brings a window forward. **Pin** keeps it above other windows. **Return** puts that share back in the call.
-- **Move to…** sends a window to another display. If a monitor is missing, use **Find displays** or drag a window there to make the display appear in the list.
+Choose **Pop out** on one card or **Pop out all** to open both kinds of video. Stream Manager also recognizes popouts opened by Discord. Cameras use Discord voice chat, so the mixer only adjusts screen shares.
+
+When all videos are still in the call, **Pop out all** arranges two or more new windows on the same display once. It skips this step if **Remember each call** is on or a matching streamer default is enabled. **Auto-tile** continues to rearrange windows as you open and close them.
+
+- **Bring forward** brings a window forward. **Pin** keeps it above other windows. **Return** puts that video back in the call.
+- **Fullscreen** switches the selected desktop window in or out of fullscreen. Escape also exits. If the desktop helper is unavailable, Discord may require a click on **Enter fullscreen** in the popout. **Restore window** or Escape cancels that prompt.
+- **Move to…** centers the selected stream on a connected monitor. **Find displays** refreshes the list, including screens with no windows. Menu numbers reflect list order. Check the resolution and coordinates when Windows numbers differ. If the helper is unavailable and display access is denied, only screens currently occupied by Discord or a stream can be listed.
 - **Tile windows** arranges two or more windowed streams on each display. Exit fullscreen first. On macOS, keep the windows on the same Space. Your operating system may limit sizes and positioning.
 - **Bring here** moves windowed shares to Discord’s monitor. Use it after disconnecting a display.
 
@@ -31,7 +36,7 @@ Click outside chat and other text fields first. To change a shortcut, open **Sho
 
 For a repeatable setup, arrange the windows and pins, then open **Layouts**, enter a name and click **Save current**. You can store up to 24 layouts. Use **Update** to replace a saved arrangement.
 
-Next time, watch the shares you want and choose **Apply**. StreamWindows matches streamers first and fills unused slots with other watched shares. Extra shares stay where they are. Applying a layout turns off auto-tiling and never starts watching a new stream.
+Next time, watch the shares you want and choose **Apply**. StreamWindows matches each camera and screen share first and fills unused slots with other available videos. Extra shares stay where they are. Applying a layout turns off auto-tiling and never starts watching a new stream.
 
 To remember one person’s window across calls, choose **Set default** on their open stream. Use **Update default** to change it or **Forget** under **Layouts** to remove it. Up to 50 streamer defaults are saved. Use the manager’s **Pin** control to save the pin state consistently.
 
@@ -42,8 +47,10 @@ To remember one person’s window across calls, choose **Set default** on their 
 In **Audio**, turn on **Enable stream volume**. This experimental mixer works only when Discord exposes an independent connection for the watched stream. It excludes voice connections. If controls are unavailable, try **Refresh audio** or use Discord’s own stream volume.
 
 - Move a slider from 0% to 200%. **Reset** sets it to 100%. **Mute** silences one share and **Restore** recalls the last positive level for that share.
+- **Auto · Discord** uses Discord’s stream volume setting. Moving a slider follows the same volume curve as Discord and can persist in Discord’s settings. **Auto · Connection** uses the individual stream connection when that setting is unavailable. For an incorrect connection reading, **Gain (0–2)** treats 1 as normal and **Percent (0–200)** treats 100 as normal. The override resets on reconnect or when you disable the mixer.
 - **Solo** temporarily silences other available streams. **Mute all streams** silences all available shares. **Restore mix** brings back the previous levels. Adjusting a slider ends the temporary mix. Levels changed outside the plugin and replacement connections keep their own values.
 - **Save level** stores a local preference for that streamer. The next time their share connects, the mixer applies it once if the stream is audible. **Update level** replaces the preference. **Forget level** removes it. Up to 50 streamer levels are stored per signed-in account.
+- The **Stream Manager** button in a popout opens the manager in the main Discord window. It works with Floating controls off. Hide it on all videos in **General → Show Stream Manager button**. The keyboard shortcut stays available.
 - Turn on **Appearance → Floating controls** to adjust supported streams directly in each popout.
 
 ## Design a layout
@@ -60,22 +67,22 @@ Use **Edit / rename** to change an existing layout, **Duplicate** to create a ne
 
 Use **Move to…** and **Set default** on a popped-out stream to remember a person's display, size, position and pin. On a resolution or scaling change, StreamWindows fits the saved placement to the new work area. It identifies displays by their desktop positions, so rearranging monitors may require editing the layout.
 
-With **Find displays** enabled for this session, StreamWindows checks for changes while windows are open. If you unplug a monitor, its windows move to Discord’s display. When the monitor returns, the windows move back unless you repositioned them. Fullscreen and minimized windows wait until they are movable. If Discord cannot report connected displays, use **Bring here** to recover missing windows and reapply the layout after reconnecting.
+With the desktop helper or a successful **Find displays** scan, StreamWindows checks for changes while windows are open. If you unplug a monitor, its windows move to Discord’s display. When the monitor returns, the windows move back unless you repositioned them. Fullscreen and minimized windows wait until they are movable. If Discord cannot report connected displays, use **Bring here** to recover missing windows and reapply the layout after reconnecting.
 
 ## Customize behavior
 
 | Page | Options |
 | --- | --- |
-| **General** | Show the server-list button, pin new popouts or apply streamer defaults. Defaults take priority over call history. |
+| **General** | Show the button on watched videos and popouts, pin new popouts or apply streamer defaults. Defaults take priority over call history. |
 | **Appearance** | Enable **Borderless fullscreen**, then double-click the video or use the fullscreen shortcut. **Compact bar** adds a smaller drag handle. Hover near the bottom center for **Floating controls** and adjust their opacity. |
 | **Windows** | Snap edges within 12 pixels, match the video’s shape after resizing, or remember up to 50 call-specific positions per account. The initial aspect ratio is 16∶9 until video dimensions load. |
-| **Automation** | Open shares when you start watching or tile them as windows open and close. **Auto-tile** overrides saved positions and sizes. |
+| **Automation** | Use **Auto-open** for watched screen shares. **Auto-open cameras** is separate and off by default. It opens cameras as they become available. **Auto-tile** overrides saved positions and sizes. |
 | **Audio** | Experimental volume and mute controls are off by default. They require a separate stream connection. If unavailable, use Discord’s stream volume. Voice chat stays separate. |
 | **Advanced** | Reduce the frequency of background checks or enable **Local diagnostics** for up to 30 events in memory. Slower checks can delay snapping and recovery. |
 
 **Restore after interruption** under **Automation** can reopen a window if viewing resumes in the same call within two minutes. If a stream ended, click **Watch** again.
 
-If fullscreen won’t start, focus the popout first. In windowed mode the title bar stays available for dragging. On Windows, Alt-click Maximize for normal maximization. On macOS, the standard window buttons keep their usual behavior.
+After an upgrade, quit Discord completely and relaunch it so the desktop helper loads. If fullscreen still won’t start, focus the popout first. In windowed mode the title bar stays available for dragging. On Windows, Alt-click Maximize for normal maximization. On macOS, the standard window buttons keep their usual behavior.
 
 Preferences and layouts stay in the client’s local settings and data store. Saved layouts include streamer IDs, window sizes, positions and pin states. Saved volume preferences include streamer IDs and levels. Discord handles video decoding and playback.
 

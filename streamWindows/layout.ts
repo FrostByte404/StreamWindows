@@ -1,6 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-export type Tile = { channelId: string; participantId: string; ownerId: string; key: string; };
+export type Tile = { channelId: string; participantId: string; ownerId: string; key: string; camera?: boolean; };
+
+// Existing saved layouts use the unmodified owner ID for screen shares.
+// Camera assignments have a separate local key and are also stripped on export.
+export function slotOwner(tile: Tile) {
+    return tile.camera ? "camera:" + tile.ownerId : tile.ownerId;
+}
 
 export type Area = { left: number; top: number; width: number; height: number; };
 
@@ -50,7 +56,7 @@ export function constrain(a: Area, s: Area): Area {
 export function matchSlots(tiles: Tile[], slots: Slot[]) {
     const free = [...slots], pairs = new Map<Tile, Slot>();
     for (const t of tiles) {
-        const i = free.findIndex(s => s.owner === t.ownerId);
+        const i = free.findIndex(s => s.owner === slotOwner(t));
         if (i >= 0) pairs.set(t, free.splice(i, 1)[0]);
     }
     for (const t of tiles) if (!pairs.has(t) && free.length) pairs.set(t, free.shift()!);

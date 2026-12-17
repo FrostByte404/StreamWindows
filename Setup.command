@@ -6,7 +6,7 @@ umask 077
 cd -P -- "$(dirname -- "$0")"
 fail() { printf '\n%s\n' "$*" >&2; exit 1; }
 [ "$(uname -s)" = Darwin ] || fail "Use Setup.command on macOS or Setup.cmd on Windows."
-[ -f installer.mjs ] && [ -f streamWindows/index.ts ] || fail "Extract the entire archive before running setup."
+[ -f installer.mjs ] && [ -f streamWindows/index.ts ] && [ -f streamWindows/native.ts ] || fail "Extract the entire archive before running setup."
 case "${1:-}" in
     "") mode=setup ;;
     --desktop) mode=desktop ;;

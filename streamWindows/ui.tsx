@@ -41,7 +41,7 @@ function Toggle({ model, option, label, hint }: Props & {
 }
 
 function Volume({ model, tile }: StreamProps) {
-    if (!model.options.audio) return null;
+    if (!model.options.audio || tile.camera) return null;
     const value = model.level(tile);
     if (value == null) return <small>Independent audio unavailable. Use Discord’s stream volume.</small>;
     const level = Math.round(value);
@@ -63,17 +63,16 @@ function Volume({ model, tile }: StreamProps) {
     );
 }
 
-function StreamCard({ tile, model: m }: StreamProps) {
-    const w = m.getWindow(tile);
-    const name = m.titleFor(tile.ownerId);
+function StreamCard({ tile, model: m, w, screens }: StreamProps & { w?: Window; screens: Area[]; }) {
+    const name = m.titleFor(m.slotOwner(tile));
     const pin = !!w && m.isPinned(tile);
-    const full = !!(w && m.liveDocument(w)?.fullscreenElement);
+    const full = !!(w && m.fullScreen(w));
+    const expanded = !!w && m.expanded(w);
     const position = w ? (full ? "Fullscreen" : w.outerWidth + " × " + w.outerHeight) :
         m.detached(tile) ? "Opening…" : "Watching in call";
-    const screens = m.monitors();
     return (
         <div className="vc-sw-card">
-            <Row title={name} hint={position}>
+            <Row title={name} hint={tile.camera ? position : "Screen share · " + position}>
                 {w
                     ? <button onClick={() => w.focus()}>Bring forward</button>
                     : <button className="vc-sw-primary" disabled={m.detached(tile)}
@@ -84,19 +83,22 @@ function StreamCard({ tile, model: m }: StreamProps) {
                     <button aria-pressed={m.focused === tile.key} disabled={!m.movable(w)}
                         onClick={() => m.act(() => m.focusMode(tile))}>{m.focused === tile.key ? "Exit focus" : "Focus mode"}</button>
                     <button aria-pressed={pin} onClick={() => m.act(() => m.setPin(tile, !pin))}>{pin ? "Unpin" : "Pin"}</button>
-                    <button onClick={() => void m.fullscreen(w)}>{full ? "Exit fullscreen" : "Fullscreen"}</button>
-                    <select aria-label={"Move " + name + " to display"} value="" disabled={!m.movable(w)}
+                    <button onClick={() => void m.fullscreen(w)}>{full ? "Exit fullscreen" : expanded ? "Restore window" : "Fullscreen"}</button>
+                    <select aria-label={"Move " + name + " to display"} value="" disabled={full || expanded}
                         onChange={e => {
-                            const s = screens[Number(e.currentTarget.value)];
-                            if (s) m.act(() => m.moveToDisplay(w, s));
+                            const value = e.currentTarget.value;
+                            if (value === "detect") return void m.detectDisplays();
+                            const s = value && screens[Number(value)];
+                            if (s) m.act(() => m.moveToDisplay(w, s, true));
                         }}>
                         <option value="" disabled>Move to…</option>
                         {screens.map((s, i) => (
-                            <option key={i} value={i}>Display {i + 1} · {s.left}, {s.top}</option>
+                            <option key={i} value={i}>Display {i + 1} · {s.width} × {s.height} · {s.left}, {s.top}</option>
                         ))}
+                        <option value="detect">Find displays…</option>
                     </select>
                     <button onClick={() => m.act(() => m.saveDefault(tile))}>
-                        {m.profile.friends.some(s => s.owner === tile.ownerId) ? "Update default" : "Set default"}
+                        {m.profile.friends.some(s => s.owner === m.slotOwner(tile)) ? "Update default" : "Set default"}
                     </button>
                     <button onClick={() => m.act(() => m.run("return", tile))}>Return</button>
                 </div>
@@ -108,14 +110,16 @@ function StreamCard({ tile, model: m }: StreamProps) {
 
 function Streams({ model: m }: Props) {
     const tiles = m.watched();
-    const count = tiles.filter(t => m.getWindow(t)).length;
+    const windows = tiles.map(m.getWindow);
+    const screens = m.monitors(windows);
+    const count = windows.filter(Boolean).length;
     if (!tiles.length) return <div className="vc-sw-card">
-        <strong>Ready for a screen share</strong>
-        <p>Join a call and watch a friend’s stream to open it here. You can design a layout before the call starts.</p>
+        <strong>Ready for video</strong>
+        <p>Join a call with a live camera or watch a screen share to open it here. You can design a layout before the call starts.</p>
     </div>;
     return (
         <>
-            <p className="vc-sw-count">{count} popped out · {tiles.length} watching · {m.monitors().length} displays detected</p>
+            <p className="vc-sw-count">{count} popped out · {tiles.length} videos · {screens.length} displays detected</p>
             {m.focused && <Row title="Focus mode" hint="Temporarily arranged on one display.">
                 <button onClick={() => m.act(m.endFocus)}>Restore windows</button>
             </Row>}
@@ -123,12 +127,12 @@ function Streams({ model: m }: Props) {
             <div className="vc-sw-actions">
                 {(["open", "grid", "home", "return"] as const).map(id => (
                     <button key={id} className={id === "open" ? "vc-sw-primary" : undefined}
-                        disabled={id === "open" ? tiles.every(m.detached) : count < (id === "grid" ? 2 : 1)}
+                        disabled={id === "open" ? tiles.every((t, i) => windows[i] || m.detached(t)) : count < (id === "grid" ? 2 : 1)}
                         onClick={() => m.act(() => m.run(id))}>{m.labels[id]}</button>
                 ))}
                 <button onClick={() => void m.detectDisplays()}>Find displays</button>
             </div>
-            {tiles.map(t => <StreamCard key={t.key} model={m} tile={t} />)}
+            {tiles.map((t, i) => <StreamCard key={t.key} model={m} tile={t} w={windows[i]} screens={screens} />)}
         </>
     );
 }
@@ -142,7 +146,7 @@ function Editor({ model: m, draft, close }: Props & { draft: Draft; close(): voi
     const tiles = m.watched();
     const screens = m.monitors();
     const active = slots[selected];
-    const watched = tiles.map(t => t.ownerId);
+    const watched = tiles.map(m.slotOwner);
     const owners = [...new Set([...watched, ...slots.map(s => s.owner).filter(Boolean)])];
     const missing = slots.some(s => !m.displayFor(s.screen, screens));
     function update(i: number, change: Partial<Slot>) {
@@ -192,9 +196,9 @@ function Editor({ model: m, draft, close }: Props & { draft: Draft; close(): voi
         <div className="vc-sw-actions">
             <button onClick={() => void m.detectDisplays()}>Find displays</button>
             {tiles.map(t => (
-                <button key={t.key} draggable disabled={!active} aria-pressed={active?.owner === t.ownerId}
-                    onDragStart={e => e.dataTransfer.setData("application/x-streamwindows", t.ownerId)}
-                    onClick={() => assign(selected, t.ownerId)}>{m.titleFor(t.ownerId)}</button>
+                <button key={t.key} draggable disabled={!active} aria-pressed={active?.owner === m.slotOwner(t)}
+                    onDragStart={e => e.dataTransfer.setData("application/x-streamwindows", m.slotOwner(t))}
+                    onClick={() => assign(selected, m.slotOwner(t))}>{m.titleFor(m.slotOwner(t))}</button>
             ))}
         </div>
         {missing && <p>Some slots use missing displays. Select them below to move them to another display.</p>}
@@ -406,11 +410,11 @@ function Shortcuts({ model: m }: Props) {
 }
 
 function Mixer({ model: m }: Props) {
-    const tiles = m.watched();
+    const tiles = m.watched().filter(t => !t.camera);
     const solo = tiles.find(t => t.key === m.solo);
     return <>
         <Toggle model={m} option="audio" label="Enable stream volume"
-            hint="Experimental. Controls appear only for shares with a separate audio connection. Voice chat stays unchanged." />
+            hint="Only screen shares with separate audio appear here. Cameras use Discord voice chat, which stays unchanged." />
         {m.options.audio && <>
             <div className="vc-sw-card">
                 <strong>{solo ? "Solo · " + m.titleFor(solo.ownerId) : m.mixing ? "Streams muted" : "Stream mixer"}</strong>
@@ -424,9 +428,20 @@ function Mixer({ model: m }: Props) {
             </div>
             <p>{m.mixing ? "Changing a slider or the available streams ends the temporary mix."
                 : "Solo silences other available streams. Reset returns one stream to 100%. Save a level to reuse it when that person streams again."}</p>
+            <small>Auto uses Discord’s stream volume when available. Discord may remember changes. Gain and Percent override the connection scale until reconnect.</small>
             {tiles.map(t => (
                 <div key={t.key} className="vc-sw-card">
                     <Row title={m.titleFor(t.ownerId)}>
+                        {m.level(t) != null && <select aria-label={"Volume units for " + m.titleFor(t.ownerId)}
+                            disabled={m.mixing} value={m.volumeUnits(t)}
+                            onChange={e => {
+                                const units = e.currentTarget.value;
+                                m.act(() => m.setVolumeUnits(t, units));
+                            }}>
+                            <option value="auto">{m.discordVolume(t) ? "Auto · Discord" : "Auto · Connection"}</option>
+                            <option value="gain">Gain (0–2)</option>
+                            <option value="percent">Percent (0–200)</option>
+                        </select>}
                         {m.level(t) != null && <button disabled={m.mixing}
                             onClick={() => m.act(() => m.saveLevel(t))}>
                             {m.profile.volumes.some(v => v.owner === t.ownerId) ? "Update level" : "Save level"}
@@ -480,7 +495,7 @@ function PageContent({ page, model: m }: Props & { page: Page; }) {
         case "Layouts": return <Layouts model={m} />;
         case "Shortcuts": return <Shortcuts model={m} />;
         case "General": return <>
-            {toggle("button", "Show Streams button", "Show a shortcut in the server rail while connected to a call.")}
+            {toggle("button", "Show Stream Manager button", "Show the split-window button on screen shares, live cameras and their popouts.")}
             {toggle("pinNew", "Pin new popouts", "Keep streams opened by StreamWindows above other windows.")}
             {toggle("profiles", "Use streamer defaults", "Saved positions, sizes and pins take priority over call history.")}
         </>;
@@ -490,19 +505,20 @@ function PageContent({ page, model: m }: Props & { page: Page; }) {
             {toggle("floating", "Floating controls", "Hover near the bottom center of a popped-out stream to see its controls.")}
             <Row title="Control opacity" hint={m.profile.opacity + "%"}>
                 <input aria-label="Control opacity" type="range" min={40} max={100} value={m.profile.opacity}
-                    onChange={e => m.opacity(e.currentTarget.valueAsNumber)} />
+                    onChange={e => m.opacity(e.currentTarget.valueAsNumber)} onPointerUp={m.flushOpacity} onBlur={m.flushOpacity} />
             </Row>
         </>;
         case "Windows": return <>
             {toggle("snap", "Snap to edges", "Align edges within 12 pixels of another stream or a display after dragging.")}
             {toggle("aspect", "Match video shape", "Fit the video ratio after a resize. Uses 16:9 until video dimensions load.")}
-            {toggle("remember", "Remember each call", "Restore the last window position and size for each share.")}
+            {toggle("remember", "Remember each call", "Restore the last window position and size for each video.")}
             <button onClick={() => void m.detectDisplays()}>Find displays</button>
             <p>If display access is unavailable, drag a popout to the display first. Exit fullscreen before moving windows.</p>
         </>;
         case "Automation": return <>
-            <p>These settings apply only to shares you choose to watch.</p>
-            {toggle("autoOpen", "Auto-open", "Pop out a stream when you start watching it.")}
+            <p>Choose when to open screen shares and cameras in separate windows.</p>
+            {toggle("autoOpen", "Auto-open", "Pop out a screen share when you start watching it.")}
+            {toggle("autoCameras", "Auto-open cameras", "Open a popout when someone starts a camera in your call. Your own preview stays in Discord.")}
             {toggle("autoTile", "Auto-tile", "Rearrange windows on each display after opening or closing a popout. Overrides saved positions and sizing.")}
             {toggle("restore", "Restore after interruption", "Reopen popouts when viewing resumes in this call within two minutes. You may need to click Watch again.")}
         </>;
@@ -551,30 +567,77 @@ export function Manager({ model, modalProps }: Props & { modalProps: RenderModal
                         {model.ready ? <PageContent model={model} page={page} /> : !model.health.length && <p>Loading settings…</p>}
                     </ErrorBoundary>
                 </section>
-                <footer role="status">{model.status || "StreamWindows 1.1.1 · Settings are saved locally"}</footer>
+                <footer role="status">{model.status || "StreamWindows 1.1.1 · Cameras and screen shares · Settings are saved locally"}</footer>
             </div>
         </Modal>
     );
+}
+
+// The popout is a separate document, so share the button styling with it
+// explicitly. A small backdrop keeps the icon legible on bright video.
+const launcherCSS = `
+.vc-sw-launch {
+    position:absolute; top:12px; left:12px; z-index:2147483645;
+    display:grid; place-items:center; width:34px; height:34px;
+    padding:0; border:1px solid #ffffff38; border-radius:10px;
+    background:rgba(20,22,30,.78); color:white; cursor:pointer;
+    pointer-events:auto; -webkit-app-region:no-drag; app-region:no-drag;
+}
+:where(:has(> .vc-sw-launch:not([data-popout]))) {position:relative}
+.vc-sw-launch[data-popout] {position:fixed; top:52px}
+.vc-sw-launch[data-popout="full"] {top:12px}
+.vc-sw-launch:hover,.vc-sw-launch:focus-visible {background:#4958cc}
+.vc-sw-launch:focus-visible {outline:2px solid white; outline-offset:2px}
+`;
+
+function ManagerButton({ model: m, w }: Props & { w?: Window; }) {
+    const shortcut = m.config.shortcuts ? " · " + m.keyLabel(m.profile.keys.manager) : "";
+    return <>
+        <style>{launcherCSS}</style>
+        <button type="button" className="vc-sw-launch" aria-label="Stream Manager"
+            aria-haspopup="dialog" title={"Stream Manager" + shortcut}
+            data-popout={w ? m.fullScreen(w) ? "full" : "window" : undefined}
+            onMouseDown={e => e.stopPropagation()} onDoubleClick={e => e.stopPropagation()}
+            onPointerDown={e => e.stopPropagation()}
+            onClick={e => { e?.stopPropagation(); if (w) m.openFromPopout(); else m.openManager(); }}>
+            <svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                <rect x="3" y="4" width="18" height="16" rx="3" />
+                <path d="M13 4v16m0-8h9" />
+            </svg>
+        </button>
+    </>;
 }
 
 // A portal keeps controls in the same document as the video, including
 // when Discord makes app-mount the fullscreen element.
 function PopoutControls({ tile, model: m, w }: StreamProps & { w: Window; }) {
     const pinned = m.isPinned(tile);
+    const [hover, setHover] = useState(false);
+    const [dragging, setDragging] = useState(false);
     return <>
+        {m.options.button && <ManagerButton model={m} w={w} />}
+        {m.expanded(w) && <button id="vc-sw-enter-fullscreen" type="button"
+            style={{ position: "fixed", top: "12%", left: "50%", transform: "translateX(-50%)", zIndex: 2147483647,
+                padding: "12px 18px", borderRadius: 8, color: "white", background: "#4955c9", cursor: "pointer" }}
+            onClick={e => { e.stopPropagation(); void m.fullscreen(w, true); }}>Enter fullscreen</button>}
+        {!m.config.borderless && m.fullScreen(w) && <style>{m.fullscreenCSS}</style>}
         {m.config.borderless && <>
-            <style>{m.borderlessCSS(m.config.compactBar)}</style>
+            <style>{m.borderlessCSS(m.config.compactBar, m.fullScreen(w))}</style>
             <div id={m.grip} title="Drag to move this stream" />
         </>}
         {m.options.floating && <>
             <style>{controlsCSS}</style>
-            <div className="vc-sw-controls" role="group" aria-label="Stream controls"
+            <div className="vc-sw-controls" role="group" aria-label="Stream controls" data-visible={hover || dragging}
+                onPointerEnter={() => setHover(true)} onPointerMove={() => { if (!hover) setHover(true); }}
+                onPointerLeave={() => setHover(false)} onPointerCancel={() => { setHover(false); setDragging(false); }}
                 onClick={e => e.stopPropagation()} onDoubleClick={e => e.stopPropagation()}>
                 <div style={{ backgroundColor: "rgba(29,32,43," + m.profile.opacity / 100 + ")" }}>
-                    <button onClick={() => void m.fullscreen(w)}>{m.liveDocument(w)?.fullscreenElement ? "Exit fullscreen" : "Fullscreen"}</button>
+                    <button onClick={() => void m.fullscreen(w, !m.expanded(w))}>{m.fullScreen(w) ? "Exit fullscreen" : m.expanded(w) ? "Restore window" : "Fullscreen"}</button>
                     <button onClick={() => m.act(() => m.setPin(tile, !pinned))}>{pinned ? "Unpin" : "Pin"}</button>
-                    {m.options.audio && m.level(tile) != null && <>
-                        <input type="range" aria-label="Stream volume" min={0} max={200} value={Math.round(m.level(tile)!)}
+                    {m.options.audio && !tile.camera && m.level(tile) != null && <>
+                        <input type="range" aria-label="Stream volume"
+                            onPointerDown={e => { e.currentTarget.setPointerCapture(e.pointerId); setDragging(true); }}
+                            onLostPointerCapture={() => setDragging(false)} min={0} max={200} value={Math.round(m.level(tile)!)}
                             onChange={e => {
                                 const level = e.currentTarget.valueAsNumber;
                                 m.act(() => m.changeLevel(tile, level));
@@ -599,17 +662,13 @@ function Overlay({ tile, model: m, doc, w }: StreamProps & { doc: Document; w: W
 export function StreamSurface({ model: m }: Props) {
     useModel(m);
     if (!m.active) return null;
-    const shortcut = m.config.shortcuts ? " · " + m.keyLabel(m.profile.keys.manager) : "";
     return <>
-        {m.options.button && m.inCall && (
-            <button className="vc-sw-launch" title={"Stream Manager" + shortcut} aria-label="Stream Manager" onClick={m.openManager}>
-                <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true">
-                    <rect x="2" y="4" width="20" height="16" rx="3" />
-                    <path d="M13 4v16m0-8h9" />
-                </svg>
-            </button>
-        )}
-        {(m.config.borderless || m.options.floating) && m.overlays.map(({ tile, doc, w }) => (
+        {m.options.button && m.inlineHosts.map((host, i) => host.isConnected && (
+            <ErrorBoundary noop key={"inline-" + i}>
+                {ReactDOM.createPortal(<ManagerButton model={m} />, host)}
+            </ErrorBoundary>
+        ))}
+        {m.overlays.filter(({ w }) => m.options.button || m.config.borderless || m.options.floating || m.expanded(w) || m.fullScreen(w)).map(({ tile, doc, w }) => (
             <ErrorBoundary noop key={tile.key}>
                 <Overlay model={m} tile={tile} doc={doc} w={w} />
             </ErrorBoundary>
@@ -618,9 +677,10 @@ export function StreamSurface({ model: m }: Props) {
 }
 
 const controlsCSS = `
-.vc-sw-controls {position:fixed;left:50%;bottom:0;transform:translateX(-50%);padding:25px 2px 12px;z-index:2147483645;-webkit-app-region:no-drag}
-.vc-sw-controls>div {display:flex;flex-wrap:wrap;max-width:94vw;align-items:center;justify-content:center;gap:4px;border-radius:12px;padding:5px;opacity:0;transition:opacity .15s;pointer-events:none}
-.vc-sw-controls:hover>div,.vc-sw-controls:focus-within>div {opacity:1;pointer-events:auto}
+.vc-sw-controls {position:fixed;inset:auto 0 0;margin:auto;width:max-content;max-width:96vw;min-width:min(360px,92vw);padding:25px 2px 12px;z-index:2147483645;pointer-events:auto;-webkit-app-region:no-drag;app-region:no-drag}
+.vc-sw-controls>div {display:flex;flex-wrap:wrap;max-width:94vw;align-items:center;justify-content:center;gap:4px;border-radius:12px;padding:5px;opacity:0;pointer-events:none}
+.vc-sw-controls:is(:hover,:focus-within,[data-visible="true"])>div {opacity:1;pointer-events:auto}
+.vc-sw-controls:not(:hover,:focus-within,[data-visible="true"])>div * {pointer-events:none!important}
 .vc-sw-controls input {width:88px;accent-color:#929aff;-webkit-app-region:no-drag}
 .vc-sw-controls button {color:#fff;background:transparent;font:600 13px system-ui;padding:7px 10px;white-space:nowrap;border:0;border-radius:7px;cursor:pointer}
 .vc-sw-controls button:hover,.vc-sw-controls button:focus-visible {background:#505bc6}

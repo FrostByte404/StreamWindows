@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // StreamWindows 1.1.1 - run Setup.cmd on Windows or Setup.command on macOS.
-import { rmdirSync, copyFileSync, cpSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, unlinkSync } from "node:fs";
+import { rmdirSync, writeFileSync, mkdtempSync, copyFileSync, cpSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, unlinkSync } from "node:fs";
 import { createHash } from "node:crypto";
 import { spawnSync } from "node:child_process";
 import { homedir } from "node:os";
@@ -13,7 +13,7 @@ const source = join(here, "streamWindows", "index.ts");
 const relative = join("src", "userplugins", "streamWindows", "index.ts");
 const sha = path => createHash("sha256").update(readFileSync(path)).digest("hex");
 const stableHash = "0e36c04bf64a747bd14db2f1e592ea5130d6a5ea1c1392aa9868f1471494c3fb";
-const files = ["index.ts", "layout.ts", "ui.tsx", "style.css"];
+const files = ["index.ts", "layout.ts", "ui.tsx", "style.css", "native.ts"];
 // Exact 0.5.0 files shipped with the 0.6.x graphical installers.
 const shipped05 = new Map([
     ["index.ts", "98733ba01c3ea1a64c7150fbcba125c6443cb25200b60f7db562da4c2089de4d"],
@@ -55,9 +55,59 @@ const shipped11 = new Map([
     ["ui.tsx", "68bd9e1d6d3eb3c0984c3d4157dea1e72121691c87cca48518ce2db0a563deb8"],
     ["layout.ts", "de280459c18160e7c6fd8ae5b27ec7e8ec7bba020398d02d9cc6e632e47b8693"]
 ]);
+// Windows testers received eb6b2df with the same version label as the
+// candidate. Require the complete set and always offer them an upgrade.
+const preview111 = new Map([
+    ...shipped11,
+    ["index.ts", "e62aae3357d4192bd8e9ad18a21e8063277d54352563ae829efa2f959129f4f9"],
+    ["ui.tsx", "8217039a831dfeb3afa3f9d13b68f5c7d5a8cde3c1172f21e95d2901e383fb54"],
+    ["layout.ts", "5597fbeefaae5a5cd6a2f7ada8fc770acb72c6edd5a2584b4d3c9464c803cd1f"]
+]);
+// The next Windows test package was built locally from the working tree.
+const preview111b = new Map([
+    ...preview111,
+    ["index.ts", "0f5293193cd2a5f00b9c8fbed4c20c7f97610bd9cc248b8a7960954b3ad3cad9"],
+    ["ui.tsx", "c5f24460958cbff5dba6ddbe84686e70610a12b4e271c146a5cc5d32143fb291"]
+]);
+const preview111c = new Map([
+    ...preview111,
+    ["index.ts", "9138ae21b3932d1dc1992f0ee89b9bacf9a5b72658d8ef024a0d7b14810624b0"],
+    ["ui.tsx", "473b6692ab2792b18e845ba6b390e3fa0f79454958ebc5af8e440f0265931188"]
+]);
+const preview111d = new Map([
+    ...preview111c,
+    ["index.ts", "10f2486c87367a0b457217cabffdd09cfd1bdc404aeb5c0ab73161430afcbe28"],
+    ["ui.tsx", "0bbbff1c7fd7ac5bcf71218a1ed772daf1625944330bba72a1cf0507aee33180"],
+    ["native.ts", "421d5d830e06fa4d5491cf373f7d53af34fd3b8caf24423103babeff24c0a7ba"]
+]);
+// Earlier local test build before camera support, kept for upgrade safety.
+const preview111e = new Map([
+    ...preview111d,
+    ["index.ts", "32188fe1ad7d955c7ab22faaebefea6b535926dfa7e7dd2eb963bad2da6443ac"],
+    ["ui.tsx", "fb017b81084c60cb117fa4900f01cfe90b1a4f9c5c29602f1ec95232ba8d8385"],
+    ["style.css", "c9b44fe0cf3804503e8392212bd2dc8f962045b96b17df2d27c0dcf33deda0ef"],
+    ["native.ts", "503c2f238ad902eb251c047e06daaa7faab4b4eb86d4952916f134beaa472b79"]
+]);
+// Windows Test Build 5 introduced camera support.
+const preview111f = new Map([
+    ...preview111e,
+    ["index.ts", "2e2cabd8f9fca77ff52efadb1add33d1b8fe20286a0bf81037c0300f62af1ba9"],
+    ["layout.ts", "a112e736fa86299400c501f1e5fc0bba5dc5a3d49e1d0fba0f04a1e3942e34f9"],
+    ["native.ts", "173863d9366af94a32501c0c05c13951fbda37d4c52894b42502a82ea00cf850"],
+    ["ui.tsx", "4e4499eb3fa2be0db771154be55c23d5db1e412419657bd96e8537e964130784"]
+]);
+// Last Windows preview before release. Keep edited copies protected.
+const preview111g = new Map([
+    ...preview111f,
+    ["index.ts", "d5a51358781b82ccdf45ff190370cba756ac01b29e1cd6f19aa0cb465f6e1937"],
+    ["native.ts", "2f8b07b1564fec9011e67031050a2a52b1ae2e352a29e6ccb709c32b95b40161"],
+    ["ui.tsx", "55f3ccc8ec6e2cc4350d79bd54d8dbb8826e4ec91b69518cb66514a6059d13ea"]
+]);
+const previews111 = [preview111, preview111b, preview111c, preview111d, preview111e, preview111f, preview111g];
 export function installedVersion(current) {
     if (!current.size) return "None";
-    const matches = ref => current.size === files.length && files.every(f => current.get(f) === ref.get(f));
+    const matches = ref => current.size === ref.size && [...ref].every(([file, hash]) => current.get(file) === hash);
+    if (previews111.some(matches)) return "1.1.1-test";
     if (matches(shipped11)) return "1.1.0";
     if (matches(shipped10)) return "1.0.0";
     if (matches(shipped09)) return "0.9.0";
@@ -90,6 +140,20 @@ export function dataFolder(platform, home, local) {
 }
 export const base = dataFolder(process.platform, homedir(), process.env.LOCALAPPDATA);
 export const managed = name => join(base, "clients", name);
+// Both entry points acquire the same checkout lock before any mutation.
+// A separate connection lock serializes changes to one Discord installation.
+export function acquireLock(folder, dir = base) {
+    const path = existsSync(folder) ? realpathSync(folder) : resolve(folder);
+    const key = createHash("sha256").update(windows ? path.toLowerCase() : path).digest("hex");
+    mkdirSync(dir, { recursive: true });
+    const file = join(dir, "setup-" + key + ".lock");
+    try { writeFileSync(file, String(process.pid), { flag: "wx", mode: 0o600 }); }
+    catch (error) {
+        if (error.code === "EEXIST") throw Error("Another setup is running. Check for a stale lock only after it exits: " + file);
+        throw error;
+    }
+    return () => unlinkSync(file);
+}
 const official = name => "https://github.com/" + clients[name].repo + ".git";
 const json = path => JSON.parse(readFileSync(path, "utf8"));
 // Use argv on Unix, including for source paths with spaces. Windows needs cmd
@@ -132,7 +196,7 @@ function checkSource(dir) {
     const current = inventory(dir);
     const packaged = inventory(dirname(source));
     if (packaged.size !== files.length) throw Error("Extract the complete StreamWindows archive.");
-    if (["0.5.0", "0.7.0", "0.8.0", "0.9.0", "1.0.0", "1.1.0"].includes(installedVersion(current))) return current;
+    if (["0.5.0", "0.7.0", "0.8.0", "0.9.0", "1.0.0", "1.1.0", "1.1.1-test"].includes(installedVersion(current))) return current;
     for (const [file, hash] of current) {
         if (file === "index.ts" && previous.has(hash)) continue;
         if (packaged.get(file) !== hash) throw Error("Unrecognized edits in " + file + ". Choose a separate build.");
@@ -240,22 +304,29 @@ export function rendererPath(name, dist) {
 }
 
 export function verifyRenderer(name, dist, action = "install") {
-    const renderer = rendererPath(name, dist);
-    if (!existsSync(renderer)) throw Error("Missing desktop build at " + renderer);
+    const renderer = rendererPath(name, dist), patcher = join(dirname(renderer), "patcher.js");
+    if (lstatSync(dirname(renderer), { throwIfNoEntry: false })?.isSymbolicLink())
+        throw Error("Linked desktop build directory.");
+    for (const path of [renderer, patcher]) {
+        const st = lstatSync(path, { throwIfNoEntry: false });
+        if (!st?.isFile() || st.nlink !== 1 || !st.size) throw Error("Missing or incomplete desktop build at " + path);
+    }
     const bundle = readFileSync(renderer, "utf8");
+    const native = readFileSync(patcher, "utf8").includes("SW_NATIVE_111_RELEASE");
     const grip = bundle.includes("vc-stream-windows-grip");
     const manager = bundle.includes("vc-stream-windows-manager");
-    if (!bundle.length || (action === "remove" ? (grip || manager) :
-        !grip || (action === "rollback" ? manager : !manager || !bundle.includes("StreamWindows 1.1.1"))))
-        throw Error("Unexpected StreamWindows version in " + renderer);
+    const current = bundle.includes("SW_RENDERER_111_RELEASE") && /StreamWindows 1\.1\.1(?![.\d])/.test(bundle);
+    const valid = action === "remove" ? !grip && !manager && !native :
+        action === "rollback" ? grip && !manager && !native : grip && manager && current && native;
+    if (!valid) throw Error("Unexpected StreamWindows version in " + renderer + " or " + patcher);
 }
 
 export function buildDesktop(project, action) {
     const env = ensurePnpm(project.version);
     const pnpm = (...args) => packageTool("pnpm", args, project.root, env);
     console.log("Installing dependencies from the lockfile…");
-    pnpm("install", "--frozen-lockfile");
     replaceAndBuild(project, () => {
+        pnpm("install", "--frozen-lockfile");
         console.log("Building " + project.name + "…");
         pnpm("build");
     }, undefined, action === "rollback", action === "remove");
@@ -276,17 +347,20 @@ export function replaceAndBuild(project, build, backupDir = join(base, "backups"
         throw Error("Rollback requires this 1.1.1 build and an intact 0.3.0 source backup for this client.");
     const { name, target, dist } = project;
     const dir = dirname(target);
-    const hadBuild = existsSync(dist);
+    const hadBuild = existsSync(dist), hadDir = existsSync(dir);
     const before = checkSource(dir);
     if (JSON.stringify([...before]) !== JSON.stringify([...project.installed]))
         throw Error("The plugin changed during setup. Please retry.");
 
     if (remove && (!before.size || readdirSync(dir).some(file => !before.has(file))))
         throw Error("Removal requires a recognized StreamWindows folder with no extra files.");
-    const backup = join(backupDir, name + "-" + Date.now());
-    if (before.size || hadBuild) {
+    let backup;
+    function createBackup() {
         mkdirSync(backupDir, { recursive: true });
-        mkdirSync(backup);
+        return mkdtempSync(join(backupDir, name + "-" + Date.now() + "-"));
+    }
+    if (before.size || hadBuild) {
+        backup = createBackup();
         for (const file of before.keys()) copyFileSync(join(dir, file), join(backup, file));
         if (hadBuild) cpSync(dist, join(backup, "dist"), { recursive: true });
         console.log("Backup: " + backup);
@@ -311,6 +385,19 @@ export function replaceAndBuild(project, build, backupDir = join(base, "backups"
             rmdirSync(dir);
             moved = true;
         }
+        // An upstream command that silently does nothing must not pass
+        // validation against the previous build. Both files are backed up.
+        if (hadBuild) {
+            const renderer = rendererPath(name, dist);
+            if (lstatSync(dirname(renderer), { throwIfNoEntry: false })?.isSymbolicLink())
+                throw Error("Linked desktop build directory.");
+            for (const path of [renderer, join(dirname(renderer), "patcher.js")]) {
+                const file = lstatSync(path, { throwIfNoEntry: false });
+                if (!file) continue;
+                if (!file.isFile() || file.nlink !== 1) throw Error("Linked build output.");
+                unlinkSync(path);
+            }
+        }
         build();
         verifyRenderer(name, dist, remove ? "remove" : rollback ? "rollback" : "install");
     } catch (error) {
@@ -320,10 +407,13 @@ export function replaceAndBuild(project, build, backupDir = join(base, "backups"
             if (before.has(file)) copyFileSync(join(backup, file), dest);
             else if (existsSync(dest) && sha(dest) === desired.get(file)) unlinkSync(dest);
         }
-        if (hadBuild) {
-            if (existsSync(dist)) renameSync(dist, join(backup, "failed-dist"));
-            cpSync(join(backup, "dist"), dist, { recursive: true });
+        if (!hadDir && existsSync(dir) && !readdirSync(dir).length) rmdirSync(dir);
+        if (existsSync(dist)) {
+            backup ??= createBackup();
+            renameSync(dist, join(backup, "failed-dist"));
+            console.log("Incomplete build retained in " + backup);
         }
+        if (hadBuild) cpSync(join(backup, "dist"), dist, { recursive: true });
         throw Error("No new build applied. Previous plugin and build files restored where present. " + error.message);
     }
 }
@@ -340,7 +430,7 @@ export async function main(name, mode = "setup") {
     const rl = createInterface({ input: process.stdin, output: process.stdout });
     const ask = async text => (await rl.question(text)).trim();
     const yes = async text => /^y(es)?$/i.test(await ask(text + " [y/N] "));
-    let project, env, rollback = false;
+    let project, env, unlock, rollback = false;
     try {
         console.log("\n" + name + " source builds");
         roots.forEach((path, i) => console.log("  " + (i + 1) + ". " + path));
@@ -349,7 +439,13 @@ export async function main(name, mode = "setup") {
         const choice = (await ask("Choose a number or a letter: ")).toUpperCase();
         if (!choice || choice === "Q") return;
         let root;
-        if (choice === "N") root = clone(name);
+        if (choice === "N") {
+            const folder = existsSync(managed(name)) ? managed(name) + "-" + Date.now() : managed(name);
+            unlock = acquireLock(folder);
+            mkdirSync(dirname(folder), { recursive: true });
+            checkoutClient(name, folder, clients[name].tested);
+            root = folder;
+        }
         else if (choice === "P") {
             let path = (await ask("Existing " + name + " source folder: ")).replace(/^"|"$/g, "");
             if (!windows && path.startsWith("~/")) path = join(homedir(), path.slice(2));
@@ -357,6 +453,7 @@ export async function main(name, mode = "setup") {
             root = realpathSync(resolve(path));
         } else if (/^[1-9]\d*$/.test(choice)) root = roots[Number(choice) - 1];
         if (!root) throw Error("Invalid selection.");
+        unlock ??= acquireLock(root);
         project = inspect(root, name);
         if (project.oldHash === sha(source) && stableSource(name)) {
             console.log("This folder already has StreamWindows 1.1.1.");
@@ -374,8 +471,8 @@ export async function main(name, mode = "setup") {
         env = ensurePnpm(project.version);
         const pnpm = (...args) => packageTool("pnpm", args, root, env);
         const install = fresh || await yes("Dependencies already exist. Refresh them from the lockfile?");
-        if (install) pnpm("install", "--frozen-lockfile");
         replaceAndBuild(project, () => {
+            if (install) pnpm("install", "--frozen-lockfile");
             // An existing build can use the official build entry directly without
             // prompting pnpm to resolve the entire dependency tree again.
             if (!install && project.script === "node --require=./scripts/suppressExperimentalWarnings.js scripts/build/build.mjs")
@@ -390,11 +487,12 @@ export async function main(name, mode = "setup") {
             console.log("No installer launched. To apply later, run " + launcher + " again and choose this checkout.");
             return;
         }
+        packageTool("pnpm", ["inject"], project.root, env);
+        console.log("After installation, reopen Discord and enable StreamWindows in " + name + " > Plugins.");
     } finally {
+        unlock?.();
         rl.close();
     }
-    packageTool("pnpm", ["inject"], project.root, env);
-    console.log("After installation, reopen Discord and enable StreamWindows in " + name + " > Plugins.");
 }
 if (process.argv[1] && pathToFileURL(resolve(process.argv[1])).href === import.meta.url) {
     main(process.argv[2], process.argv[3]).catch(error => {

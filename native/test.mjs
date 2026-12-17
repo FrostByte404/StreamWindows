@@ -4,8 +4,8 @@ import { cpSync, renameSync, readdirSync, realpathSync, mkdirSync, mkdtempSync, 
 import { join, dirname } from "node:path";
 import { tmpdir } from "node:os";
 import { fileURLToPath } from "node:url";
-import { reviewClient, updateClient, restoreClient, apply, targetAt, plan, recoveryHint } from "./worker.mjs";
-import { clients, clientRevision, installedVersion, replaceAndBuild, verifyRenderer, inspect, rendererPath } from "../installer.mjs";
+import { checkRunning, reviewClient, updateClient, restoreClient, apply, targetAt, plan, recoveryHint } from "./worker.mjs";
+import { acquireLock, clients, clientRevision, installedVersion, replaceAndBuild, verifyRenderer, inspect, rendererPath } from "../installer.mjs";
 import { execFileSync } from "node:child_process";
 
 // CI checks out the real v0.7.0 tree alongside this one. In a source ZIP
@@ -15,8 +15,13 @@ const previous = process.env.STREAMWINDOWS_PREVIOUS;
 const recent = process.env.STREAMWINDOWS_RECENT;
 const stable = process.env.STREAMWINDOWS_STABLE;
 const currentRelease = process.env.STREAMWINDOWS_CURRENT;
-const fixtureFor = version => version === "1.1.0" ? currentRelease : version === "1.0.0" ? stable : version === "0.9.0" ? recent : version === "0.8.0" ? previous : legacy;
-const bundle = "vc-stream-windows-grip vc-stream-windows-manager StreamWindows 1.1.1";
+const preview = process.env.STREAMWINDOWS_PREVIEW;
+const upgrades = {
+    "0.5.0": legacy, "0.7.0": legacy, "0.8.0": previous, "0.9.0": recent,
+    "1.0.0": stable, "1.1.0": currentRelease, "1.1.1-test": preview
+};
+const fixtureFor = version => upgrades[version];
+const bundle = "vc-stream-windows-grip vc-stream-windows-manager StreamWindows 1.1.1 SW_RENDERER_111_RELEASE";
 function fixture(t, name="Vencord", windows=false) {
     const root = realpathSync(mkdtempSync(join(tmpdir(), "SW test & paths ")));
     t.after(() => rmSync(root, {recursive:true,force:true}));
@@ -26,7 +31,7 @@ function fixture(t, name="Vencord", windows=false) {
     const file = join(resources,"app.asar"), backup = join(resources,"_app.asar");
     for (const d of [resources, desktop, join(root,"src/plugins"),join(root,"scripts/build")]) mkdirSync(d,{recursive:true});
     writeFileSync(file,"original"); writeFileSync(join(desktop,"renderer.js"),bundle);
-    writeFileSync(join(desktop,"patcher.js"),"patcher");
+    writeFileSync(join(desktop,"patcher.js"),"SW_NATIVE_111_RELEASE");
     const point = (target=name==="Equicord"?desktop:join(dist,"patcher.js")) => {
         writeFileSync(backup,"original");
         writeFileSync(file, "header" + "require("+ JSON.stringify(target) +")"+ "package");
@@ -78,13 +83,16 @@ test("removal restores the previous plugin and dist on failure, preserves neighb
     const dir=join(root,"src/userplugins/streamWindows"), out=rendererPath(name,f.project.dist);
     mkdirSync(dir,{recursive:true});
     const other=join(root,"src/userplugins/other.ts");writeFileSync(other,"untouched");
-    for(const file of ["ui.tsx","style.css","index.ts","layout.ts"])
+    for(const file of ["ui.tsx","style.css","index.ts","layout.ts","native.ts"])
         copyFileSync(new URL("../streamWindows/"+file,import.meta.url),join(dir,file));
     const remove=fn=>replaceAndBuild(inspect(root,name),fn,join(root,"backups"),false,true);
     assert.throws(()=>remove(()=>writeFileSync(out,bundle)), /restored/);
     assert.ok(existsSync(join(dir,"index.ts")));
     assert.equal(readFileSync(out,"utf8"),bundle);
-    remove(()=>writeFileSync(out,"client without plugin"));
+    remove(()=>{
+        writeFileSync(out,"client without plugin");
+        writeFileSync(join(dirname(out),"patcher.js"),"plain patcher");
+    });
     assert.ok(!existsSync(dir));
     assert.equal(readFileSync(other,"utf8"),"untouched");
 });
@@ -135,14 +143,14 @@ function managedFixture(t,name,windows) {
     const loader=join(root,"dist",name==="Vencord"?"patcher.js":"desktop");
     const copy=(version="")=>{
         mkdirSync(plugin,{recursive:true});
-        for(const file of ["index.ts","ui.tsx","style.css","layout.ts"]) {
+        for(const file of ["index.ts","ui.tsx","style.css","layout.ts",...(version ? [] : ["native.ts"])]) {
             const data=readFileSync(version ? join(fixtureFor(version),file) : new URL("../streamWindows/"+file,import.meta.url),"utf8");
             writeFileSync(join(plugin,file),version==="0.5.0"?data.replace("StreamWindows 0.7.0","StreamWindows 0.5.0"):data);
         }
     };
     const build=()=>{
         mkdirSync(dirname(renderer),{recursive:true});
-        writeFileSync(join(dirname(renderer),"patcher.js"),"patch");
+        writeFileSync(join(dirname(renderer),"patcher.js"),"SW_NATIVE_111_RELEASE");
         writeFileSync(renderer,bundle);
     };
     return {...f,root,config,check,plugin,renderer,loader,copy,build};
@@ -152,7 +160,7 @@ for(const name of ["Vencord","Equicord"]) for(const windows of [false,true]) {
         const f=managedFixture(t,name,windows);
         assert.equal(f.check().name,name);
         assert.equal(f.check().action,"install");
-        for (const version of ["0.5.0","0.7.0","0.8.0","0.9.0","1.0.0","1.1.0"]) {
+        for (const version of Object.keys(upgrades)) {
             if (!fixtureFor(version)) continue;
             f.copy(version);
             assert.equal(f.check().version,version);
@@ -171,7 +179,7 @@ for(const name of ["Vencord","Equicord"]) for(const windows of [false,true]) {
         }
     });
 }
-for (const version of ["0.5.0","0.7.0","0.8.0","0.9.0","1.0.0","1.1.0"]) test("upgrade restores "+version+" on failure", {skip:!fixtureFor(version)}, t=>{
+for (const version of Object.keys(upgrades)) test("upgrade restores "+version+" on failure", {skip:!fixtureFor(version)}, t=>{
     const f=managedFixture(t,"Vencord",false);
     f.copy(version); f.build();
     const backups=join(f.root,"backups");
@@ -181,6 +189,24 @@ for (const version of ["0.5.0","0.7.0","0.8.0","0.9.0","1.0.0","1.1.0"]) test("u
     run(f.build);
     assert.equal(installedVersion(inspect(f.root,"Vencord").installed),"1.1.1");
     assert.equal(f.check().action,"link");
+});
+test("the second Windows preview is upgradeable only as a complete set",()=>{
+    const files=new Map([
+        ["index.ts","0f5293193cd2a5f00b9c8fbed4c20c7f97610bd9cc248b8a7960954b3ad3cad9"],
+        ["ui.tsx","c5f24460958cbff5dba6ddbe84686e70610a12b4e271c146a5cc5d32143fb291"],
+        ["layout.ts","5597fbeefaae5a5cd6a2f7ada8fc770acb72c6edd5a2584b4d3c9464c803cd1f"],
+        ["style.css","5a1bd0fd37d487202f630cf8e71a004eaaddb3798126cd72f84ca0357439fc18"]
+    ]);
+    assert.equal(installedVersion(files),"1.1.1-test");
+    files.set("index.ts","e62aae3357d4192bd8e9ad18a21e8063277d54352563ae829efa2f959129f4f9");
+    assert.equal(installedVersion(files),"Older or incomplete");
+});
+test("only the exact Windows test build is eligible for a same-version upgrade", {skip:!preview}, t=>{
+    const f=managedFixture(t,"Equicord",true);
+    f.copy("1.1.1-test");f.build();f.point(f.loader);
+    assert.equal(f.check().action,"update");
+    copyFileSync(new URL("../streamWindows/ui.tsx", import.meta.url),join(f.plugin,"ui.tsx"));
+    assert.throws(f.check,/Unrecognized edits/);
 });
 test("modified plugin, ambiguous copies and external loaders require explicit review",t=>{
     const f=managedFixture(t,"Vencord",false);
@@ -258,7 +284,7 @@ function updateFixture(t, name) {
             replaceAndBuild(p, () => {
                 const file = rendererPath(name,p.dist);
                 mkdirSync(dirname(file),{recursive:true});
-                writeFileSync(join(dirname(file),"patcher.js"),"new patch");
+                writeFileSync(join(dirname(file),"patcher.js"),"new SW_NATIVE_111_RELEASE");
                 writeFileSync(file,bundle);
             },join(parent,"backups"));
         }
@@ -307,3 +333,113 @@ for (const name of ["Vencord","Equicord"]) {
         assert.equal(clientRevision(f.root),f.revision);
     });
 }
+
+for (const name of ["Vencord","Equicord"]) {
+    test(name + " rejects stale bundles and an empty patcher before committing", t => {
+        const f = managedFixture(t, name, true);
+        f.copy(); f.build(); f.point(f.loader);
+        writeFileSync(f.renderer, "vc-stream-windows-grip vc-stream-windows-manager StreamWindows 1.1.1");
+        assert.equal(f.check().action, "rebuild");
+        f.build();
+        const patcher = join(dirname(f.renderer), "patcher.js");
+        const old = readFileSync(patcher, "utf8");
+        assert.throws(() => replaceAndBuild(inspect(f.root, name), () => writeFileSync(patcher, ""), join(f.root,"backups")), /restored/);
+        assert.equal(readFileSync(patcher, "utf8"), old);
+        writeFileSync(patcher, "");
+        assert.equal(f.check().action, "rebuild");
+    });
+    test(name + " quarantines partial output and removes only its own empty directory on failure", t => {
+        const f = managedFixture(t, name, true);
+        assert.throws(() => replaceAndBuild(inspect(f.root, name), () => {
+            f.build(); throw Error("broken");
+        }, join(f.root,"backups")), /restored/);
+        assert.ok(!existsSync(f.plugin)); assert.ok(!existsSync(f.renderer));
+    });
+}
+
+test("Test Build 3 upgrades only as an intact four-file set", () => {
+    const files = new Map([
+        ["index.ts","9138ae21b3932d1dc1992f0ee89b9bacf9a5b72658d8ef024a0d7b14810624b0"],
+        ["ui.tsx","473b6692ab2792b18e845ba6b390e3fa0f79454958ebc5af8e440f0265931188"],
+        ["layout.ts","5597fbeefaae5a5cd6a2f7ada8fc770acb72c6edd5a2584b4d3c9464c803cd1f"],
+        ["style.css","5a1bd0fd37d487202f630cf8e71a004eaaddb3798126cd72f84ca0357439fc18"]
+    ]);
+    assert.equal(installedVersion(files),"1.1.1-test");
+    files.set("native.ts","unexpected");
+    assert.equal(installedVersion(files),"Older or incomplete");
+});
+
+test("a running Discord locks its build but unrelated checkouts remain usable", t => {
+    const f = managedFixture(t, "Equicord", true);
+    f.copy(); f.build(); f.point(f.loader);
+    const config = { SW_CLIENT: "Equicord", SW_SOURCE: f.root, SW_RUNNING: JSON.stringify([f.location]) };
+    assert.throws(() => checkRunning(config, true), /Quit Discord/);
+    checkRunning({ ...config, SW_SOURCE: f.plugin }, true);
+    const release = acquireLock(f.root, dirname(f.root));
+    assert.throws(() => acquireLock(f.root, dirname(f.root)), /Another setup/);
+    acquireLock(f.plugin, dirname(f.root))();
+    release();
+    acquireLock(f.root, dirname(f.root))();
+});
+
+test("a reclassified preview restores with unchanged hashes and a no-op rebuild fails", {skip:!preview}, t => {
+    const f = updateFixture(t,"Vencord");
+    f.copy("1.1.1-test"); f.build();
+    f.update();
+    const path = join(f.parent, readdirSync(f.parent).find(name => name.startsWith(".sw-")), "snapshot.json");
+    const saved = JSON.parse(readFileSync(path,"utf8"));
+    assert.equal(saved.plugin, "1.1.1-test");
+    writeFileSync(path, JSON.stringify({ ...saved, plugin: "1.1.1" }));
+    restoreClient(f.root, "Vencord", f.parent);
+    assert.throws(() => replaceAndBuild(inspect(f.root,"Vencord"), () => {}, join(f.parent,"backups")), /restored/);
+});
+
+test("Test Build 4 upgrades only with the exact five files including the native helper", () => {
+    const files = new Map([
+        ["index.ts","10f2486c87367a0b457217cabffdd09cfd1bdc404aeb5c0ab73161430afcbe28"],
+        ["ui.tsx","0bbbff1c7fd7ac5bcf71218a1ed772daf1625944330bba72a1cf0507aee33180"],
+        ["layout.ts","5597fbeefaae5a5cd6a2f7ada8fc770acb72c6edd5a2584b4d3c9464c803cd1f"],
+        ["style.css","5a1bd0fd37d487202f630cf8e71a004eaaddb3798126cd72f84ca0357439fc18"],
+        ["native.ts","421d5d830e06fa4d5491cf373f7d53af34fd3b8caf24423103babeff24c0a7ba"]
+    ]);
+    assert.equal(installedVersion(files),"1.1.1-test");
+    files.delete("native.ts");
+    assert.equal(installedVersion(files),"Older or incomplete");
+});
+
+
+test("Test Build 5 with camera support upgrades only with the original files", () => {
+    const files = new Map([
+        ["index.ts","2e2cabd8f9fca77ff52efadb1add33d1b8fe20286a0bf81037c0300f62af1ba9"],
+        ["layout.ts","a112e736fa86299400c501f1e5fc0bba5dc5a3d49e1d0fba0f04a1e3942e34f9"],
+        ["native.ts","173863d9366af94a32501c0c05c13951fbda37d4c52894b42502a82ea00cf850"],
+        ["style.css","c9b44fe0cf3804503e8392212bd2dc8f962045b96b17df2d27c0dcf33deda0ef"],
+        ["ui.tsx","4e4499eb3fa2be0db771154be55c23d5db1e412419657bd96e8537e964130784"]
+    ]);
+    assert.equal(installedVersion(files),"1.1.1-test");
+    files.set("ui.tsx","modified");
+    assert.equal(installedVersion(files),"Older or incomplete");
+});
+
+
+test("v1.1.1 upgrades intact Test Build 6 sources and rejects mixed release bundles", t => {
+    const files = new Map([
+        ["index.ts", "d5a51358781b82ccdf45ff190370cba756ac01b29e1cd6f19aa0cb465f6e1937"],
+        ["layout.ts", "a112e736fa86299400c501f1e5fc0bba5dc5a3d49e1d0fba0f04a1e3942e34f9"],
+        ["native.ts", "2f8b07b1564fec9011e67031050a2a52b1ae2e352a29e6ccb709c32b95b40161"],
+        ["style.css", "c9b44fe0cf3804503e8392212bd2dc8f962045b96b17df2d27c0dcf33deda0ef"],
+        ["ui.tsx", "55f3ccc8ec6e2cc4350d79bd54d8dbb8826e4ec91b69518cb66514a6059d13ea"]
+    ]);
+    assert.equal(installedVersion(files), "1.1.1-test");
+    files.set("native.ts", "modified");
+    assert.equal(installedVersion(files), "Older or incomplete");
+    const { project: { dist } } = fixture(t);
+    const renderer = rendererPath("Vencord", dist);
+    const helper = join(dirname(renderer), "patcher.js");
+    verifyRenderer("Vencord", dist);
+    writeFileSync(helper, "SW_NATIVE_111_6");
+    assert.throws(() => verifyRenderer("Vencord", dist), /Unexpected/);
+    writeFileSync(helper, "SW_NATIVE_111_RELEASE");
+    writeFileSync(renderer, bundle.replace("SW_RENDERER_111_RELEASE", "SW_RENDERER_111_6"));
+    assert.throws(() => verifyRenderer("Vencord", dist), /Unexpected/);
+});
