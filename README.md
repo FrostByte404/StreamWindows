@@ -12,6 +12,12 @@
 
 Works with [Vencord](https://github.com/Vendicated/Vencord) and [Equicord](https://github.com/Equicord/Equicord) on **Discord desktop (Electron)**. Web, mobile and Phoenix are unsupported.
 
+> **How AI was used**
+>
+> The project maintainer used ChatGPT and OpenAI Codex to build StreamWindows. Codex wrote substantial portions of the plugin, the Windows and macOS installers, the automated tests and the documentation. The maintainer chose the features, tested builds in Discord, reported bugs and approved releases.
+>
+> StreamWindows itself runs without AI and doesn’t send your video or audio to AI services.
+
 ## Download
 
 Choose **one installer** for your computer. Each includes StreamWindows and can set up either client.
