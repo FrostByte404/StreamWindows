@@ -55,7 +55,7 @@ codesign --verify --strict "$app"
 "$bin/StreamWindows" --smoke-test
 variant=$host
 if [ "$universal" = 1 ]; then variant=universal; fi
-archive="$out/StreamWindows-1.1.0-macOS-$variant.zip"
+archive="$out/StreamWindows-1.1.1-macOS-$variant.zip"
 ditto -c -k --keepParent "$app" "$archive"
 echo "Created $archive"
 if [ "$launch" = 1 ]; then

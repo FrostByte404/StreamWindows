@@ -67,7 +67,7 @@ function StreamCard({ tile, model: m }: StreamProps) {
     const w = m.getWindow(tile);
     const name = m.titleFor(tile.ownerId);
     const pin = !!w && m.isPinned(tile);
-    const full = !!w?.document.fullscreenElement;
+    const full = !!(w && m.liveDocument(w)?.fullscreenElement);
     const position = w ? (full ? "Fullscreen" : w.outerWidth + " × " + w.outerHeight) :
         m.detached(tile) ? "Opening…" : "Watching in call";
     const screens = m.monitors();
@@ -451,7 +451,7 @@ function Support({ model: m }: Props) {
     const [report, setReport] = useState("");
     return <>
         <div className="vc-sw-card">
-            <Row title="StreamWindows 1.1.0" hint={m.updateStatus || "Check GitHub for a newer stable version."}>
+            <Row title="StreamWindows 1.1.1" hint={m.updateStatus || "Check GitHub for a newer stable version."}>
                 <button disabled={m.checking} onClick={() => void m.checkUpdates()}>Check for updates</button>
                 <a href={m.releasePage} target="_blank" rel="noreferrer">Releases ↗</a>
             </Row>
@@ -551,7 +551,7 @@ export function Manager({ model, modalProps }: Props & { modalProps: RenderModal
                         {model.ready ? <PageContent model={model} page={page} /> : !model.health.length && <p>Loading settings…</p>}
                     </ErrorBoundary>
                 </section>
-                <footer role="status">{model.status || "StreamWindows 1.1.0 · Settings are saved locally"}</footer>
+                <footer role="status">{model.status || "StreamWindows 1.1.1 · Settings are saved locally"}</footer>
             </div>
         </Modal>
     );
@@ -571,7 +571,7 @@ function PopoutControls({ tile, model: m, w }: StreamProps & { w: Window; }) {
             <div className="vc-sw-controls" role="group" aria-label="Stream controls"
                 onClick={e => e.stopPropagation()} onDoubleClick={e => e.stopPropagation()}>
                 <div style={{ backgroundColor: "rgba(29,32,43," + m.profile.opacity / 100 + ")" }}>
-                    <button onClick={() => void m.fullscreen(w)}>{w.document.fullscreenElement ? "Exit fullscreen" : "Fullscreen"}</button>
+                    <button onClick={() => void m.fullscreen(w)}>{m.liveDocument(w)?.fullscreenElement ? "Exit fullscreen" : "Fullscreen"}</button>
                     <button onClick={() => m.act(() => m.setPin(tile, !pinned))}>{pinned ? "Unpin" : "Pin"}</button>
                     {m.options.audio && m.level(tile) != null && <>
                         <input type="range" aria-label="Stream volume" min={0} max={200} value={Math.round(m.level(tile)!)}
@@ -590,6 +590,12 @@ function PopoutControls({ tile, model: m, w }: StreamProps & { w: Window; }) {
     </>;
 }
 
+function Overlay({ tile, model: m, doc, w }: StreamProps & { doc: Document; w: Window; }) {
+    if (m.liveDocument(w) !== doc || m.getWindow(tile) !== w) return null;
+    const mount = doc.getElementById("app-mount");
+    return mount ? ReactDOM.createPortal(<PopoutControls model={m} tile={tile} w={w} />, mount, tile.key) : null;
+}
+
 export function StreamSurface({ model: m }: Props) {
     useModel(m);
     if (!m.active) return null;
@@ -603,13 +609,11 @@ export function StreamSurface({ model: m }: Props) {
                 </svg>
             </button>
         )}
-        {(m.config.borderless || m.options.floating) && m.overlays.map(({ tile, doc, w }) => {
-            const mount = !w.closed && doc.getElementById("app-mount");
-            return mount ? ReactDOM.createPortal(
-                <ErrorBoundary noop><PopoutControls model={m} tile={tile} w={w} /></ErrorBoundary>,
-                mount, tile.key
-            ) : null;
-        })}
+        {(m.config.borderless || m.options.floating) && m.overlays.map(({ tile, doc, w }) => (
+            <ErrorBoundary noop key={tile.key}>
+                <Overlay model={m} tile={tile} doc={doc} w={w} />
+            </ErrorBoundary>
+        ))}
     </>;
 }
 

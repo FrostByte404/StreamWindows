@@ -12,7 +12,7 @@ let help = [
     "Connect a previously built copy without downloading dependencies or rebuilding.",
     "Build the plugin without applying it to Discord. An already connected build will update.",
     "Remove only StreamWindows from this build. Keep the client and other plugins.",
-    "Rebuild using a verified 0.3.0 backup for this client. Requires an installed 1.1.0 copy.",
+    "Rebuild using a verified 0.3.0 backup for this client. Requires an installed 1.1.1 copy.",
     "Check the latest client code and build separately. The current managed build is saved.",
     "Restore the full build saved before the last client update. Keep the replaced files."
 ]
@@ -104,7 +104,7 @@ final class Installer: NSObject, NSApplicationDelegate, NSWindowDelegate {
         icon.imageScaling = .scaleProportionallyUpOrDown
         put(icon,30,26,48,46)
         label("StreamWindows",92,18,480,25)
-        label("Installer and plugin  •  v1.1.0",93,53,278,13,secondary:true)
+        label("Installer and plugin  •  v1.1.1",93,53,278,13,secondary:true)
         viewMode.selectedSegment = 0
         viewMode.target = self; viewMode.action = #selector(switchMode)
         put(viewMode,418,31,225,32)
@@ -161,7 +161,7 @@ final class Installer: NSObject, NSApplicationDelegate, NSWindowDelegate {
                 fatalError("Missing or invalid installer icon")
             }
             precondition(releaseMessage("v1.10.0")?.contains("available") == true)
-            precondition(releaseMessage("v1.1.0")?.contains("No newer") == true && releaseMessage("invalid") == nil)
+            precondition(releaseMessage("v1.1.1")?.contains("No newer") == true && releaseMessage("invalid") == nil)
             precondition(task.numberOfItems == 7 && !sources.isEmpty && source.numberOfItems > 0)
             precondition(!advanced && task.isHidden && !summary.isHidden)
             viewMode.selectedSegment = 1; displayMode()
@@ -172,14 +172,14 @@ final class Installer: NSObject, NSApplicationDelegate, NSWindowDelegate {
     }
     func releaseMessage(_ tag: String) -> String? {
         guard tag.range(of: #"^v[0-9]{1,6}\.[0-9]{1,6}\.[0-9]{1,6}\z"#, options:.regularExpression) != nil else { return nil }
-        return tag.compare("v1.1.0", options:.numeric) == .orderedDescending
-            ? "StreamWindows \(tag) is available." : "No newer stable release found. This installer includes v1.1.0."
+        return tag.compare("v1.1.1", options:.numeric) == .orderedDescending
+            ? "StreamWindows \(tag) is available." : "No newer stable release found. This installer includes v1.1.1."
     }
     @objc func releases(_ sender: NSButton) {
         sender.isEnabled = false
         sender.title = "Checking GitHub…"
         var request = URLRequest(url: URL(string:"https://api.github.com/repos/FrostByte404/StreamWindows/releases/latest")!, timeoutInterval:8)
-        request.setValue("StreamWindows/1.1.0", forHTTPHeaderField:"User-Agent")
+        request.setValue("StreamWindows/1.1.1", forHTTPHeaderField:"User-Agent")
         request.cachePolicy = .reloadIgnoringLocalCacheData
         URLSession.shared.dataTask(with:request) { data, response, _ in
             let json = data.flatMap { try? JSONSerialization.jsonObject(with:$0) as? [String:Any] }
@@ -216,7 +216,7 @@ final class Installer: NSObject, NSApplicationDelegate, NSWindowDelegate {
     @objc func changed() {
         hint.stringValue = help[task.indexOfSelectedItem]
         discord.isEnabled = connects && process == nil
-        let titles = ["install":"Install StreamWindows", "update":"Update to 1.1.0", "link":"Repair connection",
+        let titles = ["install":"Install StreamWindows", "update":"Update to 1.1.1", "link":"Repair connection",
                       "rebuild":"Rebuild and repair", "ready":"Open Discord", "blocked":"Rescan",
                       "git":"Install Tools", "prepare":"Prepare and install"]
         startButton.title = advanced ? tasks[task.indexOfSelectedItem] + "…" : titles[plan] ?? "Rescan"
@@ -250,7 +250,7 @@ final class Installer: NSObject, NSApplicationDelegate, NSWindowDelegate {
         plan = parts[1]
         summary.stringValue = "Discord    " + (app as NSString).lastPathComponent +
             "   •   " + ((app as NSString).deletingLastPathComponent as NSString).lastPathComponent +
-            "\nPlugin      " + parts[4] + "   /   1.1.0 included\nSource     " +
+            "\nPlugin      " + parts[4] + "   /   1.1.1 included\nSource     " +
             (plan == "blocked" ? "Review in Advanced" : (root.isEmpty ? "New managed copy" : (root as NSString).lastPathComponent))
         summary.toolTip = app + "\n" + root
         advice.stringValue = parts[5]
@@ -442,7 +442,7 @@ final class Installer: NSObject, NSApplicationDelegate, NSWindowDelegate {
             progress.doubleValue = 5
             if !advanced {
                 plan = "ready"
-                summary.stringValue = mod + "   •   StreamWindows 1.1.0 installed\n" + app
+                summary.stringValue = mod + "   •   StreamWindows 1.1.1 installed\n" + app
                 advice.stringValue = "Open Discord and enable StreamWindows in the client’s Plugins settings."
             }
         } else if !advanced {

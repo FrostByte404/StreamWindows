@@ -31,7 +31,7 @@ Run these commands from the project root as your normal user. The command-line s
 4. If Discord already uses this checkout, answer **N** at the final installer prompt and restart Discord completely. Otherwise, quit Discord and answer **Y** to apply the build. Use only one client modification per Discord installation.
 5. Reopen Discord and enable **StreamWindows** on the client’s **Plugins** page. Keep the active checkout in place.
 
-Use a separate checkout when testing. Existing checkouts retain other user plugins and their current upstream revision. For upgrades from older releases, see [backups and recovery](setup.md#update-repair-or-remove). If a verified 0.3.0 backup is available for the selected client and plugin 1.1.0 is installed, choose **R** when offered to rebuild the older plugin.
+Use a separate checkout when testing. Existing checkouts retain other user plugins and their current upstream revision. For upgrades from older releases, see [backups and recovery](setup.md#update-repair-or-remove). If a verified 0.3.0 backup is available for the selected client and plugin 1.1.1 is installed, choose **R** when offered to rebuild the older plugin.
 
 ## Project map
 

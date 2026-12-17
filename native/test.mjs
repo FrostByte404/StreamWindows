@@ -14,8 +14,9 @@ const legacy = process.env.STREAMWINDOWS_LEGACY;
 const previous = process.env.STREAMWINDOWS_PREVIOUS;
 const recent = process.env.STREAMWINDOWS_RECENT;
 const stable = process.env.STREAMWINDOWS_STABLE;
-const fixtureFor = version => version === "1.0.0" ? stable : version === "0.9.0" ? recent : version === "0.8.0" ? previous : legacy;
-const bundle = "vc-stream-windows-grip vc-stream-windows-manager StreamWindows 1.1.0";
+const currentRelease = process.env.STREAMWINDOWS_CURRENT;
+const fixtureFor = version => version === "1.1.0" ? currentRelease : version === "1.0.0" ? stable : version === "0.9.0" ? recent : version === "0.8.0" ? previous : legacy;
+const bundle = "vc-stream-windows-grip vc-stream-windows-manager StreamWindows 1.1.1";
 function fixture(t, name="Vencord", windows=false) {
     const root = realpathSync(mkdtempSync(join(tmpdir(), "SW test & paths ")));
     t.after(() => rmSync(root, {recursive:true,force:true}));
@@ -151,7 +152,7 @@ for(const name of ["Vencord","Equicord"]) for(const windows of [false,true]) {
         const f=managedFixture(t,name,windows);
         assert.equal(f.check().name,name);
         assert.equal(f.check().action,"install");
-        for (const version of ["0.5.0","0.7.0","0.8.0","0.9.0","1.0.0"]) {
+        for (const version of ["0.5.0","0.7.0","0.8.0","0.9.0","1.0.0","1.1.0"]) {
             if (!fixtureFor(version)) continue;
             f.copy(version);
             assert.equal(f.check().version,version);
@@ -162,7 +163,7 @@ for(const name of ["Vencord","Equicord"]) for(const windows of [false,true]) {
         assert.equal(readFileSync(f.file,"utf8"),"original");
         f.point(f.loader);
         assert.equal(f.check().action,"ready");
-        assert.equal(f.check().version,"1.1.0");
+        assert.equal(f.check().version,"1.1.1");
         rmSync(f.renderer); assert.equal(f.check().action,"rebuild");
         if (name==="Equicord") {
             f.config.SW_DETECT="0";
@@ -170,7 +171,7 @@ for(const name of ["Vencord","Equicord"]) for(const windows of [false,true]) {
         }
     });
 }
-for (const version of ["0.5.0","0.7.0","0.8.0","0.9.0","1.0.0"]) test("upgrade restores "+version+" on failure", {skip:!fixtureFor(version)}, t=>{
+for (const version of ["0.5.0","0.7.0","0.8.0","0.9.0","1.0.0","1.1.0"]) test("upgrade restores "+version+" on failure", {skip:!fixtureFor(version)}, t=>{
     const f=managedFixture(t,"Vencord",false);
     f.copy(version); f.build();
     const backups=join(f.root,"backups");
@@ -178,12 +179,12 @@ for (const version of ["0.5.0","0.7.0","0.8.0","0.9.0","1.0.0"]) test("upgrade r
     assert.throws(()=>run(()=>{throw Error("broken build");}),/restored/);
     assert.equal(f.check().version,version);
     run(f.build);
-    assert.equal(installedVersion(inspect(f.root,"Vencord").installed),"1.1.0");
+    assert.equal(installedVersion(inspect(f.root,"Vencord").installed),"1.1.1");
     assert.equal(f.check().action,"link");
 });
 test("modified plugin, ambiguous copies and external loaders require explicit review",t=>{
     const f=managedFixture(t,"Vencord",false);
-    f.copy(stable ? "1.0.0" : "");
+    f.copy(currentRelease ? "1.1.0" : stable ? "1.0.0" : "");
     writeFileSync(join(f.plugin,"ui.tsx"),"custom work");
     assert.throws(f.check,/Unrecognized edits/);
     const other=f.root+"-2";
@@ -240,9 +241,9 @@ function updateFixture(t, name) {
     const from = commit(f.root, "before");
     cpSync(f.root, fresh, {recursive:true});
     const revision = commit(fresh, "after");
-    f.copy(stable ? "1.0.0" : "");
+    f.copy(currentRelease ? "1.1.0" : stable ? "1.0.0" : "");
     f.build();
-    if (stable) writeFileSync(f.renderer, bundle.replace("1.1.0","1.0.0"));
+    if (currentRelease || stable) writeFileSync(f.renderer, bundle.replace("1.1.1",currentRelease ? "1.1.0" : "1.0.0"));
     const other = join(dirname(f.plugin), "extra.ts");
     writeFileSync(other, "custom");
     const options = {

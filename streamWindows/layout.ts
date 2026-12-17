@@ -23,16 +23,21 @@ export function grid(area: Area, count: number): Area[] {
         if (score >= best) { best = score; columns = c; }
     }
     const rows = Math.ceil(count / columns);
-    const width = Math.floor(area.width / columns);
-    const height = Math.floor(area.height / rows);
-    return Array.from({ length: count }, (_, i) => {
-        const row = Math.floor(i / columns);
-        const inRow = Math.min(columns, count - row * columns);
-        return {
-            left: area.left + Math.floor((area.width - width * inRow) / 2) + i % columns * width,
-            top: area.top + row * height, width, height
-        };
-    });
+    // Use the same rounded boundary for both neighbors, including the last
+    // pixel of a scaled work area. Distribute spare slots across rows.
+    const short = Math.floor(count / rows), extra = count % rows;
+    const cells: Area[] = [];
+    for (let row = 0; row < rows; row++) {
+        const inRow = short + Number(row < extra);
+        const top = Math.round(row * area.height / rows);
+        const bottom = Math.round((row + 1) * area.height / rows);
+        for (let col = 0; col < inRow; col++) {
+            const left = Math.round(col * area.width / inRow);
+            const right = Math.round((col + 1) * area.width / inRow);
+            cells.push({ left: area.left + left, top: area.top + top, width: right - left, height: bottom - top });
+        }
+    }
+    return cells;
 }
 
 
@@ -62,10 +67,10 @@ export function snapArea(a: Area, s: Area, others: Area[]) {
     const nearest = (offsets: number[]) => offsets.filter(d => Math.abs(d) <= 12).sort((x, y) => Math.abs(x) - Math.abs(y))[0] ?? 0;
     return { ...a, left: a.left + nearest(dx), top: a.top + nearest(dy) };
 }
-export function correctedSize(a: Area, old: Area, ratio: number, chrome: number) {
+export function correctedSize(a: Area, old: Area, ratio: number, chrome: number, side = 0) {
     if (Math.abs(a.width - old.width) >= Math.abs(a.height - old.height))
-        return { ...a, height: Math.round(a.width / ratio) + chrome };
-    return { ...a, width: Math.round((a.height - chrome) * ratio) };
+        return { ...a, height: Math.round((a.width - side) / ratio) + chrome };
+    return { ...a, width: Math.round((a.height - chrome) * ratio) + side };
 }
 
 

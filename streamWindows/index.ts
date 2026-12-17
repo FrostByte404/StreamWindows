@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// StreamWindows 1.1.0 for Vencord and Equicord. Userplugin for the Electron Discord desktop client.
+// StreamWindows 1.1.1 for Vencord and Equicord. Userplugin for the Electron Discord desktop client.
 
 import { addServerListElement, removeServerListElement, ServerListRenderPosition } from "@api/ServerList";
 import { findGroupChildrenByChildId, type NavContextMenuPatchCallback } from "@api/ContextMenu";
@@ -8,7 +8,7 @@ import { showNotification } from "@api/Notifications";
 import { definePluginSettings } from "@api/Settings";
 import definePlugin, { OptionType } from "@utils/types";
 import { findByProps } from "@webpack";
-import { ApplicationStreamingStore, ChannelRTCStore, closeModal, FluxDispatcher, MediaEngineStore, Menu, openModal, PopoutWindowStore, React, SelectedChannelStore, UserStore } from "@webpack/common";
+import { ApplicationStreamingStore, ChannelRTCStore, closeModal, FluxDispatcher, MediaEngineStore, Menu, openModal, PopoutWindowStore, React, ReactDOM, SelectedChannelStore, UserStore } from "@webpack/common";
 
 import { type Area, constrain, correctedSize, displayFor, exportLayout, focusAreas, grid, importLayout, matchSlots, sameArea, scaleArea, type Slot, snapArea, template, type Tile, valid } from "./layout";
 import { Manager, StreamSurface } from "./ui";
@@ -233,21 +233,29 @@ function watchWindow(tile: Tile, w: Window) {
     });
 }
 
+function untrack(key: string) {
+    const entry = tracked.get(key);
+    pinned.delete(key);
+    tracked.delete(key);
+    if (entry) {
+        placements.delete(entry.w);
+        try { entry.dispose(); } catch { trace("Window closed during cleanup"); }
+    }
+}
+
 function syncWindows(tiles = watched()) {
     if (!enabled || !account) return;
     let changed = false;
     for (const [key, entry] of tracked) {
-        if (!entry.w.closed && entry.doc === entry.w.document && tiles.some(t => t.key === key && getWindow(t) === entry.w)) continue;
+        if (tiles.some(t => t.key === key && getWindow(t) === entry.w) && entry.doc === liveDocument(entry.w)) continue;
         changed = true;
-        pinned.delete(key);
-        tracked.delete(key);
-        entry.dispose();
+        untrack(key);
     }
     waitingForMount = false;
     for (const t of tiles) {
         const w = getWindow(t);
         if (!w || tracked.has(t.key)) continue;
-        if (!w.document?.getElementById("app-mount")) {
+        if (!liveDocument(w)?.getElementById("app-mount")) {
             waitingForMount = true;
             continue;
         }
@@ -365,10 +373,15 @@ function readTiles(): Tile[] {
     return result;
 }
 
+function liveDocument(w: Window) {
+    try { return w.closed ? undefined : w.document ?? undefined; }
+    catch { return undefined; } // Electron may detach the window before its store updates.
+}
+
 function getWindow(tile: Tile) {
     try {
         const w = PopoutWindowStore?.getWindow?.(tile.key);
-        return w && !w.closed ? w : undefined;
+        return w && liveDocument(w) ? w : undefined;
     } catch { fault("getWindow"); return undefined; }
 }
 
@@ -503,9 +516,22 @@ function tileWindows(tiles: Tile[], quiet = false) {
     let moved = 0;
     for (const { area, windows } of groups.values()) {
         if (windows.length < 2) continue;
-        grid(area, windows.length).forEach(({ width, height, left, top }, i) => {
-            if (place(windows[i], { width, height, left, top })) moved++;
+        const cells = grid(area, windows.length);
+        cells.forEach((cell, i) => {
+            if (place(windows[i], cell)) moved++;
         });
+        // Check once after Chromium commits the window bounds. Compensate for
+        // small frame offsets only, never chase a user drag or an OS minimum.
+        later(() => cells.forEach((cell, i) => {
+            const w = windows[i];
+            if (placements.get(w) !== cell || !movable(w) || !sameArea(area, workArea(w.screen))) return;
+            const actual = bounds(w);
+            const dx = cell.left - actual.left, dy = cell.top - actual.top;
+            const dw = cell.width - actual.width, dh = cell.height - actual.height;
+            if (sameArea(cell, actual) || Math.abs(dx) > 24 || Math.abs(dy) > 48 || Math.abs(dw) > 32 || Math.abs(dh) > 64) return;
+            const corrected = { left: cell.left + dx, top: cell.top + dy, width: cell.width + dw, height: cell.height + dh };
+            if (valid(corrected)) place(w, corrected);
+        }), 200);
     }
     if (!moved && !quiet) notify("Open at least two non-fullscreen stream windows on one monitor.");
 }
@@ -532,11 +558,25 @@ function run(command: Command, selected?: Tile) {
             return;
         }
         if (command === "return") {
+            // Remove React portals while their host documents still exist.
+            // Otherwise one torn-down popout can unmount the server-list button.
+            const closing: Tile[] = [];
             for (const t of tiles) {
                 recovery.delete(t.ownerId);
                 planned.delete(t.key);
-                if (getWindow(t)) dispatch("POPOUT_WINDOW_CLOSE", { key: t.key });
-                else undoPending(t);
+                if (getWindow(t)) {
+                    pending.delete(t.key);
+                    untrack(t.key);
+                    closing.push(t);
+                } else undoPending(t);
+            }
+            if (closing.length) {
+                if (typeof ReactDOM !== "undefined" && typeof ReactDOM.flushSync === "function")
+                    ReactDOM.flushSync(invalidate);
+                else invalidate();
+                for (const t of closing) safely(() => dispatch("POPOUT_WINDOW_CLOSE", { key: t.key }));
+                scheduleSync();
+                queueTile();
             }
             return;
         }
@@ -574,10 +614,11 @@ const patch: NavContextMenuPatchCallback = (children, props) => {
 };
 
 function onKey(e: KeyboardEvent) {
-    if (managerKey || !settings.store.shortcuts || e.defaultPrevented || e.repeat || e.isComposing || e.getModifierState?.("AltGraph")) return;
+    if (!settings.store.shortcuts || e.defaultPrevented || e.repeat || e.isComposing || e.getModifierState?.("AltGraph")) return;
     if (e.target instanceof HTMLElement && (e.target.isContentEditable || e.target.closest("input,textarea,select,[role=textbox]"))) return;
     const keys = chord(e);
     const command = (Object.keys(defaults) as Action[]).find(k => profile.keys[k] === keys);
+    if (managerKey && command !== "manager") return;
     if (!keys || !command || command === "fullscreen" || (command !== "manager" && !voiceChannel())) return;
     e.preventDefault();
     e.stopPropagation();
@@ -720,15 +761,19 @@ async function detectDisplays() {
     feedback("Drag a popout to each screen you want to use. The manager detects screens in use.");
 }
 function movable(w: Window) {
-    return !w.closed && !w.document.fullscreenElement && !w.document.hidden && w.screenX > -30000 && w.screenY > -30000;
+    const doc = liveDocument(w);
+    return !!doc && !doc.fullscreenElement && !doc.hidden && w.screenX > -30000 && w.screenY > -30000;
 }
-const applied = new WeakMap<Window, Area>();
+// A resize can be asynchronous. The OS may also add a frame or round the
+// request to physical pixels, so the observed bounds need not equal a.
+const placements = new WeakMap<Window, Area>();
 function place(w: Window, a: Area) {
     if (!movable(w) || !valid(a)) return false;
     displaced.delete(w);
-    w.resizeTo(a.width, a.height);
+    placements.set(w, a);
+    positions.delete(w);
+    if (w.outerWidth !== a.width || w.outerHeight !== a.height) w.resizeTo(a.width, a.height);
     w.moveTo(a.left, a.top);
-    applied.set(w, a);
     return true;
 }
 function titleVisible(area: Area, screens: Area[]) {
@@ -844,14 +889,22 @@ function applyPreset(p: Preset) {
     feedback("Applied " + p.name + ". Auto-tile is off." + (skipped ? " Skipped " + skipped + " unavailable window(s)." : ""));
 }
 // Wait for movement to settle. Never fight a drag, a tile operation or fullscreen.
-const positions = new WeakMap<Window, { last: Area; before?: Area; }>();
+const positions = new WeakMap<Window, { last: Area; before?: Area; settleUntil?: number; }>();
 function adjust(w: Window, others: Area[]) {
     if (focusView?.originals.has(w) || !movable(w) || settings.store.autoTile) { positions.delete(w); return; }
     const a = bounds(w), s = workArea(w.screen), prev = positions.get(w);
     const same = (b?: Area) => b && b.left === a.left && b.top === a.top && b.width === a.width && b.height === a.height;
-    if (!prev || same(applied.get(w)) || (a.width >= s.width && a.height >= s.height)) {
-        positions.set(w, { last: a });
-        applied.delete(w);
+    // A new or programmatically positioned window must settle before we
+    // listen for a manual resize. Absorb OS adjustments as the new baseline.
+    const now = Date.now();
+    if (!prev || (a.width >= s.width && a.height >= s.height)) {
+        positions.set(w, { last: a, settleUntil: now + 600 });
+        return;
+    }
+    if (prev.settleUntil != null) {
+        if (!same(prev.last)) prev.settleUntil = now + 350;
+        else if (now >= prev.settleUntil) prev.settleUntil = undefined;
+        prev.last = a;
         return;
     }
     if (!same(prev.last)) {
@@ -867,7 +920,16 @@ function adjust(w: Window, others: Area[]) {
         const video = w.document.querySelector("video");
         const ratio = video?.videoWidth && video.videoHeight ? video.videoWidth / video.videoHeight : 16 / 9;
         const chrome = Math.max(0, w.outerHeight - w.innerHeight) + (w.document.querySelector<HTMLElement>(bar)?.offsetHeight ?? 0);
-        target = constrain(correctedSize(a, old, ratio, chrome), s);
+        const side = Math.max(0, w.outerWidth - w.innerWidth);
+        if (a.width > side && a.height > chrome) {
+            const fit = correctedSize(a, old, ratio, chrome, side);
+            if (fit.width > s.width || fit.height > s.height) {
+                const width = Math.min(s.width - side, (s.height - chrome) * ratio);
+                fit.width = Math.round(width) + side;
+                fit.height = Math.round(width / ratio) + chrome;
+            }
+            target = constrain(fit, s);
+        }
     }
     if (profile.options.snap) target = snapArea(target, s, others);
     if (!same(target)) place(w, target);
@@ -927,7 +989,7 @@ function invalidate() {
 function publish(tiles: Tile[], force = false) {
     const next = JSON.stringify([health(), voiceChannel(), tiles.map(t => {
         const w = getWindow(t);
-        return [t.key, !!w, !!w || detached(t), w && isPinned(t), !!w?.document.fullscreenElement,
+        return [t.key, !!w, !!w || detached(t), w && isPinned(t), !!(w && liveDocument(w)?.fullscreenElement),
             w?.outerWidth, w?.outerHeight, w?.screenX, w?.screenY];
     })]);
     if (force || next !== signature) {
@@ -1011,6 +1073,10 @@ type Connection = {
     setLocalVolume?(user: string, value: number): void;
 };
 type AudioTarget = { connection: Connection; read(): number; set(level: number): boolean; };
+// Some desktop stream connections expose a gain (1 = normal, 2 = max).
+// Others use percentages. Keep the unit on the connection, not the user:
+// dragging a percentage slider through 1 or 2 must not change its scale.
+const audioUnits = new WeakMap<Connection, number>();
 function scopedAudio(t: Tile, connections: Connection[]): AudioTarget | undefined {
     const matches = connections.filter(c => c?.context === "stream" && c.streamUserId === t.ownerId && !c.destroyed);
     if (matches.length !== 1) return;
@@ -1018,13 +1084,21 @@ function scopedAudio(t: Tile, connections: Connection[]): AudioTarget | undefine
     const live = () => !c.destroyed && c.context === "stream" && c.streamUserId === t.ownerId
         && (c.connectionState == null || c.connectionState === "CONNECTED");
     if (!live() || typeof c.getLocalVolume !== "function" || typeof c.setLocalVolume !== "function") return;
+    const read = () => {
+        const raw = c.getLocalVolume!(t.ownerId);
+        if (!Number.isFinite(raw) || raw < 0 || raw > 200) return NaN;
+        if (raw > 2) audioUnits.set(c, 1);
+        else if (raw > 0 && !audioUnits.has(c)) audioUnits.set(c, 100);
+        return Math.round(raw * (audioUnits.get(c) ?? 100) * 100) / 100;
+    };
     return {
         connection: c,
-        read: () => c.getLocalVolume!(t.ownerId),
+        read,
         set: n => {
             if (!Number.isFinite(n) || !live()) return false;
             try {
-                c.setLocalVolume!(t.ownerId, Math.min(200, Math.max(0, n)));
+                if (!audioUnits.has(c) && !Number.isFinite(read())) return false;
+                c.setLocalVolume!(t.ownerId, Math.min(200, Math.max(0, n)) / (audioUnits.get(c) ?? 100));
                 return true;
             } catch { return false; }
         }
@@ -1128,6 +1202,8 @@ function changeLevel(t: Tile, value?: number) {
     deferredLevels.delete(t.key);
     const before = channel.level;
     if (!writeLevel(channel, next)) return feedback("Could not adjust this stream. Try refreshing audio.");
+    // Reflect the write in both controlled sliders before React re-renders.
+    mixer = current;
     if (before > 0 && channel.level === 0) levels.set(t.key, before);
     defaultsApplied.add(channel.connection);
     trace("Stream level changed");
@@ -1210,6 +1286,7 @@ async function fullscreen(w: Window) {
 }
 type Setting = keyof typeof options | "autoTile" | "autoOpen" | "shortcuts" | "borderless" | "compactBar" | "remember";
 let managerKey: string | undefined;
+let managerOpened = 0;
 let status = "";
 
 function feedback(text: string) {
@@ -1226,7 +1303,14 @@ function closeManager() {
 }
 
 function openManager(): void {
-    if (!enabled || managerKey) return;
+    if (!enabled) return;
+    if (managerKey) {
+        // A Discord remount can discard the modal without its close callback.
+        // Allow time for the opening animation before treating it as stale.
+        if (Date.now() - managerOpened < 1000 || typeof document === "undefined" ||
+            document.getElementById("vc-stream-windows-manager")) return;
+        try { closeManager(); } catch { trace("Cleared a stale manager"); }
+    }
     if (!IS_DISCORD_DESKTOP) return notify("Use StreamWindows in desktop Discord.");
     status = "";
     syncAudio(watched(), true);
@@ -1238,6 +1322,7 @@ function openManager(): void {
         }
     });
     managerKey = key;
+    managerOpened = Date.now();
     resetPulse();
 }
 
@@ -1249,6 +1334,9 @@ function changeSetting(key: Setting, value: boolean) {
         persist();
     } else {
         settings.store[key as keyof typeof settings.store] = value;
+    }
+    if (key === "autoTile" || key === "snap" || key === "aspect") {
+        for (const { w } of tracked.values()) positions.delete(w);
     }
     if (key === "autoTile") queueTile();
     if (key === "audio" && value) syncAudio(watched(), true);
@@ -1268,7 +1356,7 @@ function saveDefault(t: Tile) {
     feedback("Saved display, position, size and pin for this streamer.");
 }
 
-const version = "1.1.0";
+const version = "1.1.1";
 const releasePage = "https://github.com/FrostByte404/StreamWindows/releases/latest";
 let checking: AbortController | undefined;
 let updateStatus = "";
@@ -1348,7 +1436,7 @@ const model = {
     get overlays() { return Array.from(tracked.values()); },
     get log() { return log; },
     labels, defaults, keyLabel, binding, changeSetting, notify: feedback, openManager,
-    watched, detached, getWindow, titleFor, movable, isPinned, setPin, fullscreen,
+    watched, detached, getWindow, liveDocument, titleFor, movable, isPinned, setPin, fullscreen,
     borderlessCSS, grip, monitors, detectDisplays, moveToDisplay, changeLevel, mute, saveLevel, mixMode,
     focusMode, endFocus,
     get focused() { return focusView?.key; },

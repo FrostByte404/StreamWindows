@@ -1008,7 +1008,7 @@ test("update checks are opt-in, use numeric versions and safely handle offline G
     f.flush();m.openManager();assert.equal(calls,0);
     await Promise.all([m.checkUpdates(),m.checkUpdates()]);
     assert.equal(calls,1);assert.match(m.updateStatus,/Update available.*1.12.0/);
-    assert.match(inside(f,'releaseStatus("v1.1.0")'),/latest stable/);
+    assert.match(inside(f,'releaseStatus("v1.1.1")'),/latest stable/);
     assert.match(inside(f,'releaseStatus("v0.99.0")'),/Latest stable release/);
     assert.throws(()=>inside(f,'releaseStatus("v1.0.1-alpha")'));
     f.ctx.fetch=async()=>{throw Error("offline");};
@@ -1095,4 +1095,152 @@ test("missing popout store or account store does not crash startup or shutdown",
         assert.equal(f.actions.length,0);
         f.plugin.stop();
     }
+});
+
+test("tiles cover odd, scaled work areas exactly with no gaps or overlap",()=>{
+    const f=fixture();
+    for (const [width,height] of [[1537,823],[1919,1031],[1177,1767]]) {
+        for (let count=2;count<=8;count++) {
+            const cells=inside(f,"grid({left:-"+width+",top:-81,width:"+width+",height:"+height+"},"+count+")");
+            assert.equal(cells.length,count);
+            assert.equal(cells.reduce((n,c)=>n+c.width*c.height,0),width*height);
+            for (const [i,c] of cells.entries()) {
+                assert.ok(c.left>=-width && c.top>=-81 && c.left+c.width<=0 && c.top+c.height<=height-81);
+                for(const d of cells.slice(0,i)) assert.ok(c.left+c.width<=d.left || d.left+d.width<=c.left ||
+                    c.top+c.height<=d.top || d.top+d.height<=c.top);
+            }
+        }
+    }
+    f.plugin.stop();
+});
+
+test("Windows tile sizing compensates once for frame offsets and stays put with aspect on",async()=>{
+    const f=fixture();await settled();
+    const m=f.ctx.rail().props.model;
+    m.changeSetting("aspect",true);
+    f.press("KeyP");f.flush();
+    for(const w of f.windows.values()) {
+        w.screen.availWidth=1537;w.screen.availHeight=823;
+        w.document.querySelector=()=>null;
+        w.resizes=0;
+        w.resizeTo=function(width,height){
+            this.resizes++; this.innerWidth=width;this.innerHeight=height;
+            this.outerWidth=width+8;this.outerHeight=height+16;
+        };
+    }
+    f.press("KeyG");f.flush();
+    for(let i=0;i<20;i++)inside(f,"reconcile()");
+    const [a,b]=[...f.windows.values()];
+    assert.equal(a.screenX+a.outerWidth,b.screenX);
+    assert.equal(b.screenX+b.outerWidth,-1920+1537);
+    assert.equal(a.outerHeight,823);
+    for(const w of [a,b])assert.equal(w.resizes,2);
+    f.plugin.stop();
+});
+
+test("Match video shape ignores launch changes and asynchronous resize feedback",async()=>{
+    const f=fixture();await settled();
+    const m=f.ctx.rail().props.model;
+    m.changeSetting("aspect",true);f.press("KeyP");f.flush();
+    const w=f.windows.get(handle("11"));
+    let requested;
+    w.document.querySelector=k=>k==="video"?{videoWidth:1920,videoHeight:1080}:{offsetHeight:28};
+    w.resizeTo=(width,height)=>{assert.equal(requested,undefined,"resize feedback loop");requested=[width,height];};
+    inside(f,"globalThis.clock=Date.now(); Date.now=()=>clock");
+    const tick=(ms=260)=>inside(f,"clock+="+ms+";reconcile()");
+    w.outerWidth=900;w.innerWidth=884;w.outerHeight=550;w.innerHeight=518;
+    tick();tick();tick();
+    assert.equal(requested,undefined);
+    w.outerWidth=976;w.innerWidth=960;
+    tick();tick();tick();
+    assert.deepEqual(requested,[976,600]);
+    w.outerWidth=992;w.innerWidth=976;w.outerHeight=632;w.innerHeight=600;
+    for(let i=0;i<40;i++) tick();
+    assert.equal(w.outerWidth,992);
+    requested=undefined;w.outerHeight=510;w.innerHeight=478;
+    tick();tick();
+    assert.deepEqual(requested,[816,510]);
+    f.plugin.stop();
+});
+
+componentTest("Return all detaches the overlays before Discord destroys either document and the manager reopens",async()=>{
+    const f=fixture();await settled();
+    const {model,click,surface}=renderHarness(f);
+    model.changeSetting("floating",true);
+    model.openManager();click("Pop out all");f.flush();click("Tile windows");
+    assert.equal(surface().filter(e=>e.type==="portal").length,2);
+    const dispatch=f.ctx.FluxDispatcher.dispatch;
+    let closed=0;
+    f.ctx.FluxDispatcher.dispatch=a=>{
+        if(a.type==="POPOUT_WINDOW_CLOSE"){
+            assert.equal(model.overlays.length,0);
+            const w=f.windows.get(a.key);
+            Object.defineProperty(w,"document",{get(){throw Error("detached");}});
+            closed++;
+        }
+        dispatch(a);
+    };
+    click("Return all"); f.flush();
+    assert.equal(closed,2);
+    assert.ok(surface().some(e=>e.props["aria-label"]==="Stream Manager"));
+    f.ctx.modal=null; // Discord remounted without invoking onCloseCallback
+    f.ctx.document={getElementById:()=>null};
+    inside(f,"managerOpened=0");
+    assert.equal(f.press("KeyM"),true);
+    assert.ok(f.ctx.modal);
+    f.ctx.closeModal("sw");
+    assert.ok(f.press("KeyM"));assert.ok(f.ctx.modal);
+    f.plugin.stop();
+});
+
+componentTest("stale Equicord popout document cannot take down the server-list button",async()=>{
+    const f=fixture();await settled();
+    const {model,surface}=renderHarness(f);
+    model.changeSetting("floating",true);
+    f.press("KeyP");f.flush();
+    const w=f.windows.get(handle("11"));
+    Object.defineProperty(w,"document",{get(){throw Error("detached");}});
+    assert.equal(surface().filter(e=>e.type==="portal").length,1);
+    f.ctx.PopoutWindowStore.listener();f.flush();
+    assert.equal(model.health.length,0);
+    assert.ok(surface().some(e=>e.props["aria-label"]==="Stream Manager"));
+    f.plugin.stop();
+});
+
+componentTest("gain-based stream sliders use 0–2 and immediately mirror each other through refresh and mute",async()=>{
+    const f=fixture();await settled();
+    const {model,manager,surface,click}=renderHarness(f);
+    const {streams,voice}=audioFixture(f,[1,0.75]);
+    for(const c of streams)c.setLocalVolume=function(id,n){this.level=Math.min(2,n);};
+    model.changeSetting("floating",true);
+    model.openManager();click("Pop out all");f.flush();
+    const card=()=>manager().find(e=>e.props["aria-label"]==="Volume for Stream 11").props;
+    const overlay=()=>surface().find(e=>e.props["aria-label"]==="Stream volume").props;
+    assert.equal(card().value,100);
+    for(const n of [145,2,84,200,44]){
+        card().onChange({currentTarget:{valueAsNumber:n}});
+        assert.equal(overlay().value,n);
+        assert.equal(streams[0].level,n/100);
+        model.refreshAudio();assert.equal(card().value,n);
+    }
+    overlay().onChange({currentTarget:{valueAsNumber:137}});
+    assert.equal(card().value,137);
+    const tile=model.watched()[0];
+    model.saveLevel(tile);assert.equal(model.profile.volumes[0].level,137);
+    model.mute(tile);model.mute(tile);assert.equal(streams[0].level,1.37);
+    assert.equal(voice.level,85);
+    f.plugin.stop();
+});
+
+test("a percent-based stream stays percent-based at 2 and 1 and reconnects with its own units",async()=>{
+    const f=fixture();await settled();
+    const {m,streams,connect}=audioFixture(f,[92,70]);
+    const t=m.watched()[0];
+    for(const v of [2,1,0,93]){
+        m.changeLevel(t,v);m.refreshAudio();
+        assert.equal(m.level(t),v);assert.equal(streams[0].level,v);
+    }
+    streams[0]=connect("11",1.25);
+    m.refreshAudio();assert.equal(m.level(t),125);
+    f.plugin.stop();
 });
