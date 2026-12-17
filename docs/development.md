@@ -45,6 +45,19 @@ Use a separate checkout when testing. Existing checkouts retain other user plugi
 
 Keep client checkouts, builds, logs, personal settings and release archives out of version control. See the [submission checklist](../SUBMISSION.md) for considerations before proposing upstream inclusion. StreamWindows is an independent user plugin outside the official client catalogs.
 
+## Local development with Codex
+
+Open the folder containing `AGENTS.md` and `.git`. A full clone provides the past plugin versions for the upgrade tests. Use the testing branch for unreleased installer changes. The Codex environment in `.codex/environments/environment.toml` includes actions for both test suites and Git status. Neither test action connects to a live Discord installation.
+
+Use Git, Node.js 24 and npm. If you have an existing client checkout with esbuild, set `STREAMWINDOWS_TEST_ROOT` to its absolute path. Alternatively, from a fresh checkout, install only the development compiler locally with `npm install --no-save --package-lock=false esbuild@0.28.2`. The installer does not ship this test dependency. The configured Windows workspace also supports a shared Git-local tool cache in the common Git directory under `streamwindows`.
+
+```sh
+node scripts/check.mjs --plugin
+node scripts/check.mjs
+```
+
+The second command extracts the four plugin files from each historical revision into a temporary folder. It leaves the branch and working files in place. Run both commands from a linked worktree to test that worktree's changes. If a shallow clone lacks a required revision, fetch the missing history before running the full suite.
+
 ## Test the plugin
 
 Run the offline suite from the project root with Node.js 24.
@@ -53,7 +66,17 @@ Run the offline suite from the project root with Node.js 24.
 node --test test.mjs native/test.mjs
 ```
 
-To check the v0.5.0 and v0.7.0 upgrades, set `STREAMWINDOWS_LEGACY` to the `streamWindows` folder from commit `2a10208`. Set `STREAMWINDOWS_PREVIOUS` to the corresponding folder from `ef936c1` for v0.8.0. Set `STREAMWINDOWS_RECENT` to the folder from `27d8d27` for v0.9.0. CI checks all three folders. To include the optional UI tests, set `STREAMWINDOWS_TEST_ROOT` to the absolute path of a client checkout with esbuild installed. Tests simulate Discord stores, windows, React hooks, button presses and portals. They cannot verify compatibility with a live call.
+The bare command skips tests when optional inputs are absent. For manual runs, point each variable to the `streamWindows` directory in the corresponding revision. Keep these revisions aligned in `scripts/check.mjs` and the native workflow.
+
+| Variable | Git revision | Upgrade coverage |
+| --- | --- | --- |
+| `STREAMWINDOWS_LEGACY` | `2a10208` | v0.5.0 and v0.7.0 |
+| `STREAMWINDOWS_PREVIOUS` | `ef936c1` | v0.8.0 |
+| `STREAMWINDOWS_RECENT` | `27d8d27` | v0.9.0 |
+| `STREAMWINDOWS_STABLE` | `4be2ea7` | v1.0.0 |
+| `STREAMWINDOWS_CURRENT` | `34048ff` | v1.1.0 |
+
+Tests simulate Discord stores, windows, React hooks, button presses and portals. They cannot verify compatibility with a live call.
 
 ### Live call checklist
 

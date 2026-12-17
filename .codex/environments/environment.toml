@@ -1,0 +1,20 @@
+version = 1
+name = "StreamWindows"
+
+[setup]
+script = ""
+
+[[actions]]
+name = "Test plugin and installer"
+icon = "test"
+command = "node scripts/check.mjs"
+
+[[actions]]
+name = "Test plugin"
+icon = "test"
+command = "node scripts/check.mjs --plugin"
+
+[[actions]]
+name = "Review changes"
+icon = "run"
+command = "git status --short --branch"

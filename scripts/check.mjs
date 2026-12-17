@@ -1,0 +1,64 @@
+// Run the same local tests from a full clone or a linked Git worktree.
+import { execFileSync, spawnSync } from "node:child_process";
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { createRequire } from "node:module";
+import { tmpdir } from "node:os";
+import { delimiter, dirname, join, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+
+const root = fileURLToPath(new URL("../", import.meta.url));
+const git = (...args) => execFileSync("git", args, { cwd: root });
+const common = resolve(root, git("rev-parse", "--git-common-dir").toString().trim());
+const tools = join(common, "streamwindows");
+const env = { ...process.env };
+const pluginOnly = process.argv[2] === "--plugin";
+if (process.argv.length > (pluginOnly ? 3 : 2)) throw Error("Usage: node scripts/check.mjs [--plugin]");
+if (Number(process.versions.node.split(".")[0]) < 24) throw Error("Use Node.js 24 or newer.");
+
+// The test process loads the installed esbuild package from this location.
+// An explicit client checkout takes precedence over the local tooling cache.
+const roots = env.STREAMWINDOWS_TEST_ROOT ? [resolve(env.STREAMWINDOWS_TEST_ROOT)] : [root, tools];
+env.STREAMWINDOWS_TEST_ROOT = roots.find(dir => {
+    try { createRequire(join(dir, "package.json")).resolve("esbuild"); return true; }
+    catch { return false; }
+});
+if (!env.STREAMWINDOWS_TEST_ROOT)
+    throw Error("Install esbuild or set STREAMWINDOWS_TEST_ROOT to a client checkout. See docs/development.md.");
+delete env.STREAMWINDOWS_TEST_UI; // Compile this checkout's UI, including uncommitted edits.
+
+const pathKey = Object.keys(env).find(name => name.toUpperCase() === "PATH") ?? "PATH";
+const portable = join(tools, "node-v24.24.0-win-x64");
+const dirs = [dirname(process.execPath), env[pathKey]];
+if (process.platform === "win32" && existsSync(join(portable, "npm.cmd"))) dirs.unshift(portable);
+env[pathKey] = dirs.join(delimiter);
+
+// Match .github/workflows/native.yml. Read only source blobs, never check
+// out a different branch or execute setup scripts from historical commits.
+const fixtures = {
+    LEGACY: "2a1020849545288a0d902350cad0752c8a0140c3",
+    PREVIOUS: "ef936c15c95debb784d204570eb6c0805b5fe75c",
+    RECENT: "27d8d27bfc8d7848edea8518982002b7beeb8ff1",
+    STABLE: "4be2ea76feb1756194790ad02c5df8edde32b3f0",
+    CURRENT: "34048ff40f30eb0fe051f039ff1fa3bbe1c1f071"
+};
+const scratch = mkdtempSync(join(tmpdir(), "streamwindows-check-"));
+try {
+    const files = ["test.mjs"];
+    if (!pluginOnly) {
+        for (const [name, commit] of Object.entries(fixtures)) {
+            const dir = join(scratch, name);
+            mkdirSync(dir);
+            for (const file of ["index.ts", "layout.ts", "style.css", "ui.tsx"]) {
+                const blob = git("cat-file", "blob", commit + ":streamWindows/" + file);
+                writeFileSync(join(dir, file), blob);
+            }
+            env["STREAMWINDOWS_" + name] = dir;
+        }
+        files.push("native/test.mjs");
+    }
+    const result = spawnSync(process.execPath, ["--test", ...files], { cwd: root, env, stdio: "inherit" });
+    if (result.error) throw result.error;
+    process.exitCode = result.status ?? 1;
+} finally {
+    rmSync(scratch, { recursive: true, force: true });
+}
