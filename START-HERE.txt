@@ -1,4 +1,4 @@
-StreamWindows  |  Source package 1.1.2 Test Build 2
+StreamWindows  |  Source package 1.1.2
 Bundled plugin 1.1.2  •  Vencord and Equicord
 
 LOOKING FOR THE INSTALLER?

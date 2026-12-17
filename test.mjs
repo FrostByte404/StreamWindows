@@ -6,8 +6,8 @@ import test from "node:test";
 import vm from "node:vm";
 
 const read = file => readFileSync(new URL("./streamWindows/" + file, import.meta.url), "utf8");
-const code = ["layout.ts", "overlays.ts", "audio.ts", "windows.ts", "video.ts", "profiles.ts", "index.ts"].map(f => stripTypeScriptTypes(read(f))
-    .replace(/^import .*;$/gm, "").replace(/^export (?=(?:function|const|let|class) )/gm, "")
+const code = ["layout.ts", "runtime.ts", "profiles.ts", "windowState.ts", "overlays.ts", "diagnostics.ts", "video.ts", "shortcuts.ts", "audio.ts", "displays.ts", "fullscreen.ts", "windows.ts", "controller.ts", "index.ts"].map(f => stripTypeScriptTypes(read(f))
+    .replace(/^import .*;$/gm, "").replace(/^export (?!default )/gm, "")
     .replace("export default definePlugin", "globalThis.plugin = definePlugin")).join("\n");
 const key = id => "guild:1:7:" + id;
 const handle = id => "DISCORD_CALL_TILE_POPOUT_7_" + key(id);
@@ -1958,16 +1958,16 @@ test("auto-opening cameras is independent, opt-in, and leaves a returned camera 
 });
 
 
-componentTest("v1.1.2 reports the test build in the manager and diagnostics", async () => {
+componentTest("v1.1.2 reports the release version in the manager and diagnostics", async () => {
     const f = fixture(); await settled(); f.flush();
     const {model, manager} = renderHarness(f);
     model.openManager();
     const footer = manager().find(el => el.type === "footer").props.children;
     assert.match(footer, /StreamWindows 1\.1\.2/);
-    assert.match(footer, /test build 2/i);
+    assert.doesNotMatch(footer, /test build/i);
     const data = JSON.parse(model.diagnosticReport());
-    assert.equal(data.build, "SW_RENDERER_112_TEST2");
-    assert.equal(data.testBuild,2);
+    assert.equal(data.build, "SW_RENDERER_112_RELEASE");
+    assert.ok(!("testBuild" in data));
     f.plugin.stop();
 });
 
@@ -2162,26 +2162,44 @@ componentTest("recreate a missing toolbar on the same popout mount without touch
     f.plugin.stop();
 });
 
-test("the minified plugin resolves its actual module imports and both installer markers", t => {
+test("the minified plugin has no import cycles and survives repeated open, tile and return", async t => {
     const require=createRequire(resolve(process.env.STREAMWINDOWS_TEST_ROOT || ".", "package.json"));
     try { require.resolve("esbuild"); } catch { return t.skip("Needs esbuild"); }
     const build=entry=>require("esbuild").buildSync({
         entryPoints:[resolve("streamWindows", entry)],bundle:true,format:"cjs",platform:"node",target:"es2022",
-        packages:"external",loader:{".css":"empty"},jsx:"automatic",minify:true,write:false
-    }).outputFiles[0].text;
-    const renderer=build("index.ts");
-    for(const marker of ["SW_RENDERER_112_TEST2","StreamWindows 1.1.2","vc-stream-windows-grip","vc-stream-windows-manager"])
+        packages:"external",loader:{".css":"empty"},jsx:"automatic",minify:true,write:false,metafile:true
+    });
+    const {metafile:{inputs},outputFiles}=build("index.ts");
+    const active=new Set(),visited=new Set();
+    function visit(path) {
+        if(visited.has(path)) return;
+        assert.ok(!active.has(path), "Import cycle through "+path);
+        active.add(path);
+        for(const dep of inputs[path].imports) if(!dep.external) visit(dep.path);
+        active.delete(path);
+        visited.add(path);
+    }
+    for(const path of Object.keys(inputs)) visit(path);
+    const renderer=outputFiles[0].text;
+    for(const marker of ["SW_RENDERER_112_RELEASE","StreamWindows 1.1.2","vc-stream-windows-grip","vc-stream-windows-manager"])
         assert.ok(renderer.includes(marker),marker);
-    assert.ok(build("native.ts").includes("SW_NATIVE_112_TEST2"));
+    assert.ok(build("native.ts").outputFiles[0].text.includes("SW_NATIVE_112_RELEASE"));
     const f=fixture(false,new Map(),"Win32",undefined,renderer);
-    f.press("KeyP"); f.flush();
-    assert.equal(f.windows.size,2);
-    assert.equal(f.ctx.roots.size,2);
-    f.press("KeyM"); assert.ok(f.ctx.modal);
-    f.ctx.closeModal("sw"); f.flush();
-    assert.equal(f.ctx.roots.size,2);
+    await settled(); f.flush();
+    for(let i=0;i<5;i++){
+        f.press("KeyP"); f.flush();
+        assert.equal(f.windows.size,2);
+        assert.equal(f.ctx.roots.size,2);
+        f.press("KeyM"); assert.ok(f.ctx.modal);
+        f.ctx.closeModal("sw"); f.flush();
+        f.press("KeyG"); f.flush();
+        assert.equal(f.ctx.roots.size,2);
+        f.press("KeyR"); f.flush(); await settled();
+        assert.equal(f.windows.size,0);
+        assert.equal(f.ctx.roots.size,0);
+    }
     f.plugin.stop();
-    assert.equal(f.ctx.roots.size,0);
+    assert.equal(f.events.size+f.timers.size+f.intervals.size,0);
 });
 
 test("stopping during temporary audio loss never writes to an ambiguous or replaced stream connection",async()=>{
@@ -2425,4 +2443,51 @@ test("a stale native snapshot does not confer ownership of an external fullscree
     m.run("open",tile);f.flush();await settled();
     active=true;await m.fullscreen(m.getWindow(tile));
     f.plugin.stop();assert.equal(active,true);
+});
+
+test("legacy behavior migrates once and stays isolated after switching accounts",async()=>{
+    const db=new Map();
+    const f=fixture(false,db,"Win32",ctx=>{ctx.plugin.settings.store.autoTile=true;});
+    await settled();f.flush();
+    assert.equal(db.get("StreamWindows:manager:self").behavior.autoTile,true);
+    assert.equal(db.get("StreamWindows:accountOptions"),true);
+    f.ctx.UserStore.getCurrentUser=()=>({id:"second"});
+    inside(f,"reconcile()"); await settled(); f.flush();
+    assert.equal(inside(f,"model").config.autoTile,false);
+    assert.equal(db.has("StreamWindows:manager:second"),false);
+    f.plugin.stop();
+});
+
+test("one long session releases closed windows, roots, hooks and work across 250 rounds",async()=>{
+    const f=fixture();await settled();f.flush();
+    const m=inside(f,"model"),refs=[];
+    for(const key of ["borderless","floating","remember","restore"]) m.changeSetting(key,true);
+    f.flush();
+    async function round(i) {
+        m.run("open");f.flush();await settled();
+        assert.equal(f.windows.size,2);
+        for(const w of f.windows.values())refs.push(new WeakRef(w));
+        if(i%5===0){m.openManager();f.ctx.closeModal("sw");}
+        m.run("return"); f.flush(); await settled();
+        assert.equal(f.ctx.roots.size,0);
+        assert.equal(f.windows.size,0);
+        assert.equal(m.overlays.length,0);
+        assert.equal(f.timers.size,0);
+        assert.equal(f.intervals.size,0);
+        for(const ref of refs.slice(-2))assert.equal(ref.deref()?.hooks.size??0,0);
+    }
+    for(let i=0;i<250;i++) await round(i);
+    if(global.gc){
+        for(let i=0;i<3;i++){await settled();global.gc();}
+        assert.equal(refs.filter(ref=>ref.deref()).length,0);
+    }
+    f.plugin.stop();assert.equal(f.events.size,0);
+});
+
+test("release entry delegates to focused modules and reports only the release build",()=>{
+    const manifest=readFileSync(new URL("plugin-files.txt",import.meta.url),"utf8").trim().split(/\r?\n/);
+    for(const name of ["windows","displays","fullscreen","audio","profiles","shortcuts","diagnostics"])
+        assert.ok(manifest.includes(name+".ts"),name);
+    assert.match(read("diagnostics.ts"),/SW_RENDERER_112_RELEASE/);
+    assert.match(read("native.ts"),/SW_NATIVE_112_RELEASE/);
 });

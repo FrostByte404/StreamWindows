@@ -2,10 +2,12 @@
 
 import { createRoot, React } from "@webpack/common";
 
-import type { Model } from "./index";
-import type { Tile } from "./layout";
+import { type Model } from "./controller";
+import { type Tile } from "./layout";
+import { profile } from "./profiles";
+import { invalidate, later, timers } from "./runtime";
 import { StreamSurface } from "./ui";
-import { sameValues } from "./windows";
+import { sameValues } from "./windowState";
 
 export type Popout = { tile: Tile; w: Window; doc: Document; };
 type Layer = {
@@ -133,4 +135,86 @@ export function layerCounts() {
         } catch { /* Disconnected between reads. */ }
     }
     return { popoutLayers, popoutButtons, floatingBars, inlineButtons };
+}
+
+// Discord can replace the entire call layout without changing the RTC
+// participants. Follow media mounts independently of the store updates.
+const callTile = "[data-call-tile],[data-selenium-video-tile]";
+const callView = '[class*="callContainer_"],[class*="videoGrid_"],[class*="pictureInPictureVideo_"]';
+const videoFrame = '[class*="tile_"],[class*="tileSizer_"],[class*="videoWrapper_"]';
+let inlineIds = new Set<string>();
+export let inlineHosts: HTMLElement[] = [];
+export let inlineObserver: MutationObserver | undefined;
+let inlineTimer: number | undefined;
+
+export function scanInline() {
+    const hosts = new Set<HTMLElement>();
+    const full = document.fullscreenElement;
+    for (const media of document.querySelectorAll("video,canvas")) {
+        let host = media.closest<HTMLElement>(callTile);
+        if (!host) {
+            // Focused views can omit the tile attributes. Keep this fallback
+            // inside call UI so a chat attachment cannot gain controls.
+            const scope = media.closest(callView);
+            if (!scope || media.tagName !== "VIDEO") continue;
+            host = media.closest<HTMLElement>(videoFrame);
+            if (!host || !scope.contains(host)) host = media.parentElement;
+        }
+        if (!host) continue;
+        const owner = host.getAttribute("data-selenium-video-tile");
+        if (owner && !inlineIds.has(owner)) continue;
+        // The browser only paints descendants of the fullscreen element.
+        if (full && full !== media && full.contains(media) && !full.contains(host) && full instanceof HTMLElement)
+            host = full;
+        hosts.add(host);
+    }
+    if (hosts.size === inlineHosts.length && inlineHosts.every(host => hosts.has(host))) return;
+    inlineHosts = [...hosts];
+    invalidate();
+}
+
+function queueInline() {
+    if (inlineTimer != null) return;
+    inlineTimer = later(() => {
+        inlineTimer = undefined;
+        scanInline();
+    }, 40);
+}
+
+export function stopInline() {
+    if (inlineObserver) {
+        inlineObserver.disconnect();
+        inlineObserver = undefined;
+        document.removeEventListener("fullscreenchange", queueInline);
+    }
+    if (inlineTimer != null) {
+        window.clearTimeout(inlineTimer);
+        timers.delete(inlineTimer);
+        inlineTimer = undefined;
+    }
+    inlineIds.clear();
+    inlineHosts = [];
+}
+
+export function syncInline(ids: Set<string>) {
+    if (!ids.size || !profile.options.button || !IS_DISCORD_DESKTOP || typeof MutationObserver === "undefined")
+        return stopInline();
+    if (inlineObserver && ids.size === inlineIds.size && [...ids].every(id => inlineIds.has(id))) return;
+    inlineIds = ids;
+    if (!inlineObserver) {
+        const hasMedia = (node: Node) => node instanceof Element && (node.matches("video,canvas") ||
+            (node.childElementCount && !node.matches(".vc-sw-layer") && node.querySelector("video,canvas")));
+        inlineObserver = new MutationObserver(records => {
+            if (inlineTimer != null) return;
+            for (const record of records) {
+                if (record.type === "attributes" || Array.from(record.addedNodes).some(hasMedia) || Array.from(record.removedNodes).some(hasMedia))
+                    return queueInline();
+            }
+        });
+        inlineObserver.observe(document.documentElement, {
+            subtree: true, childList: true, attributeFilter: ["data-call-tile", "data-selenium-video-tile"]
+        });
+        document.addEventListener("fullscreenchange", queueInline);
+    }
+    scanInline();
 }

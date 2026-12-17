@@ -17,6 +17,18 @@ export const files = readFileSync(join(here, "plugin-files.txt"), "utf8").trim()
 if (new Set(files).size !== files.length || !files.includes("index.ts") || !files.includes("native.ts")
     || files.some(file => !/^[A-Za-z][A-Za-z0-9_-]*\.(?:tsx?|css)$/.test(file))) throw Error("Invalid plugin file manifest.");
 
+const preview112b = new Map([
+    ["index.ts", "b5fa602ee0569b3621f904fa2148f9171aca405037f7e5a4ff8ee1745dc0dcf5"],
+    ["layout.ts", "a112e736fa86299400c501f1e5fc0bba5dc5a3d49e1d0fba0f04a1e3942e34f9"],
+    ["ui.tsx", "ea5132e316f3e1d445bac56a99eb63d3d7a9bd72ad4dfe71d322345c41e5d857"],
+    ["style.css", "c9b44fe0cf3804503e8392212bd2dc8f962045b96b17df2d27c0dcf33deda0ef"],
+    ["native.ts", "e5c5d10ddeda6bcf9f5d95cd1822474d34e0aa0f2f84744e78077179100904b7"],
+    ["overlays.ts", "20ea37d880f42b90dc79ccf6db835d81c222dcf72dc51bd55157b7ce98f46c33"],
+    ["audio.ts", "472536a3935d15d17dfc729332d344c629ce364ce0f27caf49ebd0d6d5fea2ca"],
+    ["windows.ts", "6a39d0ca3414c088b6d83cb29ef9437e3b817132acf74f6124bc4b1178844e8b"],
+    ["video.ts", "a8657dd3c1bb5ffdb9ab2b0199cc5581e1070b022da29e61c9bd7c88fa1812dc"],
+    ["profiles.ts", "2841bd6ee9b171d072dcc61c400fc8971d80a5164b17860c0ee0efe25af8b990"]
+]);
 const preview112a = new Map([
     ["audio.ts", "472536a3935d15d17dfc729332d344c629ce364ce0f27caf49ebd0d6d5fea2ca"],
     ["index.ts", "b19cc6393dac5585d74c28a15a497c1685e15ce700deb84994a7c39213584a31"],
@@ -129,6 +141,7 @@ const previews111 = [preview111, preview111b, preview111c, preview111d, preview1
 export function installedVersion(current) {
     if (!current.size) return "None";
     const matches = ref => current.size === ref.size && [...ref].every(([file, hash]) => current.get(file) === hash);
+    if (matches(preview112b)) return "1.1.2-test2";
     if (matches(preview112a)) return "1.1.2-test1";
     if (matches(shipped111)) return "1.1.1";
     if (previews111.some(matches)) return "1.1.1-test";
@@ -342,7 +355,7 @@ export function verifyRenderer(name, dist, action = "install") {
     const markers = (source, pattern) => new Set(source.match(pattern) ?? []);
     const natives = markers(helper, /SW_NATIVE_[A-Z0-9_]+/g);
     const renderers = markers(bundle, /SW_RENDERER_[A-Z0-9_]+/g);
-    const build = action === "snapshot111" ? "111_RELEASE" : action === "snapshot112a" ? "112_TEST1" : "112_TEST2";
+    const build = ({ snapshot111: "111_RELEASE", snapshot112a: "112_TEST1", snapshot112b: "112_TEST2" })[action] ?? "112_RELEASE";
     const version = action === "snapshot111" ? /StreamWindows 1\.1\.1(?![.\d])/ : /StreamWindows 1\.1\.2(?![.\d])/;
     const valid = action === "remove" || action === "rollback"
         ? grip === (action === "rollback") && !manager && !natives.size && !renderers.size

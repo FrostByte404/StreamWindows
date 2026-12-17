@@ -43,6 +43,7 @@ const fixtures = {
     RECENT: "27d8d27bfc8d7848edea8518982002b7beeb8ff1",
     STABLE: "4be2ea76feb1756194790ad02c5df8edde32b3f0",
     CURRENT: "34048ff40f30eb0fe051f039ff1fa3bbe1c1f071",
+    TEST112B: "e39f9bce01e9a18a94406df0f4499f53e9ec4c1d",
     RELEASE111: "1efce7a66d0e072366764bc0190f66adfc847943",
     PREVIEW: "eb6b2df13e30bdeaffaa8771fdedc6ebc79dae7b"
 };
@@ -53,7 +54,10 @@ try {
         for (const [name, commit] of Object.entries(fixtures)) {
             const dir = join(scratch, name);
             mkdirSync(dir);
-            for (const file of ["index.ts", "layout.ts", "style.css", "ui.tsx", ...(name === "RELEASE111" ? ["native.ts"] : [])]) {
+            const sources = name === "TEST112B" ? git("cat-file", "blob", commit + ":plugin-files.txt").toString().trim().split(/\r?\n/)
+                : ["index.ts", "layout.ts", "style.css", "ui.tsx", ...(name === "RELEASE111" ? ["native.ts"] : [])];
+            for (const file of sources) {
+                if (!/^[A-Za-z][\w-]*\.(tsx?|css)$/.test(file)) throw Error("Invalid fixture filename");
                 const blob = git("cat-file", "blob", commit + ":streamWindows/" + file);
                 writeFileSync(join(dir, file), blob);
             }
@@ -61,7 +65,7 @@ try {
         }
         files.push("native/test.mjs");
     }
-    const result = spawnSync(process.execPath, ["--test", ...files], { cwd: root, env, stdio: "inherit" });
+    const result = spawnSync(process.execPath, ["--expose-gc", "--test", ...files], { cwd: root, env, stdio: "inherit" });
     if (result.error) throw result.error;
     process.exitCode = result.status ?? 1;
 } finally {

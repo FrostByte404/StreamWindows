@@ -8,3 +8,10 @@ audio.ts
 windows.ts
 video.ts
 profiles.ts
+runtime.ts
+windowState.ts
+shortcuts.ts
+displays.ts
+fullscreen.ts
+diagnostics.ts
+controller.ts

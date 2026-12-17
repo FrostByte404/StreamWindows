@@ -37,9 +37,12 @@ Use a separate checkout when testing. Existing checkouts retain other user plugi
 
 | Path | Purpose |
 | --- | --- |
-| [streamWindows/index.ts](../streamWindows/index.ts) | Window actions, Discord integration and settings |
+| [streamWindows/index.ts](../streamWindows/index.ts) | Plugin entry point and Discord store subscriptions |
+| `streamWindows/controller.ts`, `runtime.ts` | Manager actions, reconciliation, notifications and timers |
+| `streamWindows/windows.ts`, `windowState.ts`, `displays.ts`, `fullscreen.ts` | Popout lifecycle, ownership, display placement and fullscreen transitions |
+| `streamWindows/shortcuts.ts`, `diagnostics.ts` | Key handling, status reports and update checks |
 | [streamWindows/overlays.ts](../streamWindows/overlays.ts) | Per-video React roots, removal observers and control counts |
-| `streamWindows/video.ts`, `audio.ts`, `profiles.ts`, `windows.ts` | Participant lookup, stream volume, profile defaults and window helpers |
+| `streamWindows/video.ts`, `audio.ts`, `profiles.ts` | Participant lookup, stream audio, account migration and validation |
 | [streamWindows/native.ts](../streamWindows/native.ts) | Electron display enumeration and window controls for verified stream popouts |
 | [streamWindows/layout.ts](../streamWindows/layout.ts) | Placement and layout calculations |
 | [streamWindows/ui.tsx](../streamWindows/ui.tsx) and [style.css](../streamWindows/style.css) | React manager, popout controls and styles |
@@ -59,18 +62,18 @@ node scripts/check.mjs --plugin
 node scripts/check.mjs
 ```
 
-The React DOM test runs locally when `dist/dom-tools/node_modules/jsdom` is present. Install its test-only dependencies with `npm install --prefix dist/dom-tools --ignore-scripts --no-save --package-lock=false react@18.3.1 react-dom@18.3.1 jsdom@26.1.0`. Alternatively, set `STREAMWINDOWS_DOM_ROOT` to the directory containing those dependencies. The native CI jobs include this test. It mounts the plugin UI in two documents and exercises repeated modal opening, control removal, host replacement and shutdown.
+The React DOM test runs locally when `dist/dom-tools/node_modules/jsdom` is present. Install its test-only dependencies with `npm install --prefix dist/dom-tools --ignore-scripts --no-save --package-lock=false react@18.3.1 react-dom@18.3.1 jsdom@26.1.0`. Alternatively, set `STREAMWINDOWS_DOM_ROOT` to the directory containing those dependencies. The native and client compatibility jobs include this test. It mounts the plugin UI in two documents and exercises repeated modal opening, control removal, host replacement and shutdown.
 
 Keep the names of all packaged plugin files in [plugin-files.txt](../plugin-files.txt), one filename per line, with LF endings. The installers and packaging scripts read this list. Preserve previous build hashes separately for upgrade checks.
 
-The second command extracts the four original plugin files and, for v1.1.1, the desktop helper from Git history into a temporary folder. It leaves the branch and working files in place. Run both commands from a linked worktree to test that worktree's changes. If a shallow clone lacks a required revision, fetch the missing history before running the full suite.
+Both commands check the minified module graph for cycles and run 250 open and return rounds in one session with garbage collection enabled. The second command extracts historical sources into a temporary folder, including the v1.1.1 helper and the ten files listed in the v1.1.2 Test Build 2 manifest. It leaves the branch and working files in place. Run both commands from a linked worktree to test that worktree's changes. If a shallow clone lacks a required revision, fetch the missing history before running the full suite.
 
 ## Test the plugin
 
 Run the offline suite from the project root with Node.js 24.
 
 ```sh
-node --test test.mjs native/test.mjs
+node --expose-gc --test test.mjs native/test.mjs
 ```
 
 The bare command skips tests when optional inputs are absent. For manual runs, point each variable to the `streamWindows` directory in the corresponding revision. Keep these revisions aligned in `scripts/check.mjs` and the native workflow.
@@ -83,6 +86,7 @@ The bare command skips tests when optional inputs are absent. For manual runs, p
 | `STREAMWINDOWS_STABLE` | `4be2ea7` | v1.0.0 |
 | `STREAMWINDOWS_CURRENT` | `34048ff` | v1.1.0 |
 | `STREAMWINDOWS_RELEASE111` | `1efce7a` | v1.1.1 release with the desktop helper |
+| `STREAMWINDOWS_TEST112B` | `e39f9bc` | v1.1.2 Test Build 2 |
 | `STREAMWINDOWS_PREVIEW` | `eb6b2df` | Original v1.1.1 test build |
 
 Tests simulate Discord stores, windows, React hooks, button presses and portals. They cannot verify compatibility with a live call.

@@ -55,6 +55,12 @@ jobs:
           sparse-checkout: streamWindows
       - uses: actions/checkout@v4
         with:
+          ref: e39f9bce01e9a18a94406df0f4499f53e9ec4c1d
+          path: .test112b
+          persist-credentials: false
+          sparse-checkout: streamWindows
+      - uses: actions/checkout@v4
+        with:
           ref: 1efce7a66d0e072366764bc0190f66adfc847943
           path: .release111
           persist-credentials: false
@@ -66,9 +72,10 @@ jobs:
           persist-credentials: false
           sparse-checkout: streamWindows
       - run: npm install --no-save --package-lock=false esbuild@0.28.2 jsdom@26.1.0 react@18.3.1 react-dom@18.3.1
-      - run: node --test test.mjs native/test.mjs
+      - run: node --expose-gc --test test.mjs native/test.mjs
         env:
           STREAMWINDOWS_DOM_ROOT: .
+          STREAMWINDOWS_TEST112B: .test112b/streamWindows
           STREAMWINDOWS_RELEASE111: .release111/streamWindows
           STREAMWINDOWS_PREVIEW: .preview/streamWindows
           STREAMWINDOWS_CURRENT: .current/streamWindows
@@ -140,6 +147,12 @@ jobs:
           sparse-checkout: streamWindows
       - uses: actions/checkout@v4
         with:
+          ref: e39f9bce01e9a18a94406df0f4499f53e9ec4c1d
+          path: .test112b
+          persist-credentials: false
+          sparse-checkout: streamWindows
+      - uses: actions/checkout@v4
+        with:
           ref: 1efce7a66d0e072366764bc0190f66adfc847943
           path: .release111
           persist-credentials: false
@@ -151,9 +164,10 @@ jobs:
           persist-credentials: false
           sparse-checkout: streamWindows
       - run: npm install --no-save --package-lock=false esbuild@0.28.2 jsdom@26.1.0 react@18.3.1 react-dom@18.3.1
-      - run: node --test test.mjs native/test.mjs
+      - run: node --expose-gc --test test.mjs native/test.mjs
         env:
           STREAMWINDOWS_DOM_ROOT: .
+          STREAMWINDOWS_TEST112B: .test112b/streamWindows
           STREAMWINDOWS_RELEASE111: .release111/streamWindows
           STREAMWINDOWS_PREVIEW: .preview/streamWindows
           STREAMWINDOWS_CURRENT: .current/streamWindows
@@ -178,3 +192,24 @@ jobs:
           name: StreamWindows-Windows
           path: dist/StreamWindows-1.1.2-Windows.exe
           if-no-files-found: error
+  verify:
+    name: Verify packaged downloads
+    needs: [mac, windows]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: StreamWindows-*
+          merge-multiple: true
+      - name: Check extracted installer files and calculate release hashes
+        run: |
+          set -euo pipefail
+          files=(StreamWindows-1.1.2-Windows.exe StreamWindows-1.1.2-macOS-{arm64,x86_64}.zip)
+          for file in "${files[@]}"; do
+            test -s "$file" && test ! -L "$file" || exit 1
+          done
+          for archive in *.zip; do unzip -tq "$archive"; done
+          sha256sum "${files[@]}" | tee SHA256SUMS.txt
+          sha256sum --check --strict SHA256SUMS.txt
+          sed 's/^/    /' SHA256SUMS.txt >> "$GITHUB_STEP_SUMMARY"

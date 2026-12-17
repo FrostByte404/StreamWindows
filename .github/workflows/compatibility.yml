@@ -25,6 +25,7 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 24
+      - run: npm install --no-save --package-lock=false jsdom@26.1.0 react@18.3.1 react-dom@18.3.1
       - name: Build the installer baseline and current upstream
         run: |
           node --input-type=module <<'NODE'
@@ -46,8 +47,8 @@ jobs:
               verifyRenderer(name, project.dist);
               const file = join(dirname(rendererPath(name, project.dist)), "patcher.js");
               if (!statSync(file).size) throw Error("Empty desktop patcher");
-              execFileSync(process.execPath, ["--test", "test.mjs"], {
-                stdio: "inherit", env: { ...process.env, STREAMWINDOWS_TEST_ROOT: root }
+              execFileSync(process.execPath, ["--expose-gc", "--test", "test.mjs"], {
+                stdio: "inherit", env: { ...process.env, STREAMWINDOWS_TEST_ROOT: root, STREAMWINDOWS_DOM_ROOT: "." }
               });
               summary("- Passed `" + revision + "`");
             } catch (error) {

@@ -7,7 +7,7 @@ import type { RenderModalProps } from "@vencord/discord-types";
 import { Modal, React, ReactDOM, useState } from "@webpack/common";
 import type { ReactNode } from "react";
 
-import type { Model } from "./index";
+import type { Model } from "./controller";
 import type { Action, Preset } from "./profiles";
 import type { Popout } from "./overlays";
 import type { Area, Slot, Tile } from "./layout";
@@ -483,7 +483,7 @@ function Support({ model: m }: Props) {
     const [report, setReport] = useState("");
     return <>
         <div className="vc-sw-card">
-            <Row title="StreamWindows 1.1.2 · Test Build 2" hint={m.updateStatus || "Check GitHub for a newer stable version."}>
+            <Row title="StreamWindows 1.1.2" hint={m.updateStatus || "Check GitHub for a newer stable version."}>
                 <button disabled={m.checking} onClick={() => void m.checkUpdates()}>Check for updates</button>
                 <a href={m.releasePage} target="_blank" rel="noreferrer">Releases ↗</a>
             </Row>
@@ -584,7 +584,7 @@ export function Manager({ model, modalProps }: Props & { modalProps: RenderModal
                         {model.ready ? <PageContent model={model} page={page} /> : !model.health.length && <p>Loading settings…</p>}
                     </ErrorBoundary>
                 </section>
-                <footer role="status">{model.status || "StreamWindows 1.1.2 · Test Build 2 · Cameras and screen shares · Settings are saved locally"}</footer>
+                <footer role="status">{model.status || "StreamWindows 1.1.2 · Cameras and screen shares · Settings are saved locally"}</footer>
             </div>
         </Modal>
     );

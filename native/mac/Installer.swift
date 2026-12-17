@@ -104,7 +104,7 @@ final class Installer: NSObject, NSApplicationDelegate, NSWindowDelegate {
         icon.imageScaling = .scaleProportionallyUpOrDown
         put(icon,30,26,48,46)
         label("StreamWindows",92,18,480,25)
-        label("v1.1.2  •  Test Build 2",93,53,278,13,secondary:true)
+        label("Installer and plugin  •  v1.1.2",93,53,278,13,secondary:true)
         viewMode.selectedSegment = 0
         viewMode.target = self; viewMode.action = #selector(switchMode)
         put(viewMode,418,31,225,32)

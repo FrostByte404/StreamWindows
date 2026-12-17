@@ -9,7 +9,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Threading.Tasks;
 
-[assembly: System.Reflection.AssemblyVersion("1.1.2.2")]
+[assembly: System.Reflection.AssemblyVersion("1.1.2.3")]
 [assembly: System.Reflection.AssemblyProduct("StreamWindows Installer")]
 [assembly: System.Reflection.AssemblyDescription("StreamWindows for Vencord and Equicord")]
 
@@ -112,7 +112,7 @@ sealed class Installer : Form
         viewMode.Items.AddRange(new object[]{"Standard","Advanced"}); viewMode.SelectedIndex=0;
         inputs.Add(viewMode);
         TextLine("StreamWindows",95,13,395,43,true).Font=new Font("Segoe UI",21,FontStyle.Bold);
-        TextLine("Installer and plugin   /   v1.1.2 Test Build 2",98,56,393,25);
+        TextLine("Installer and plugin   /   v1.1.2",98,56,393,25);
         Add(new Panel{BackColor=Color.FromArgb(78,76,204)},30,94,644,3);
         mod=SelectBox("Client",117,240); mod.Items.AddRange(new object[]{"Vencord","Equicord"}); mod.SelectedIndex=0;
         Btn("Rescan",565,113,109,delegate { Scan(); });

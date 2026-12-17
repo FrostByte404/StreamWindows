@@ -18,10 +18,11 @@ const currentRelease = process.env.STREAMWINDOWS_CURRENT;
 const preview = process.env.STREAMWINDOWS_PREVIEW;
 const upgrades = {
     "0.5.0": legacy, "0.7.0": legacy, "0.8.0": previous, "0.9.0": recent,
-    "1.0.0": stable, "1.1.0": currentRelease, "1.1.1-test": preview, "1.1.1": process.env.STREAMWINDOWS_RELEASE111
+    "1.0.0": stable, "1.1.0": currentRelease, "1.1.1-test": preview, "1.1.1": process.env.STREAMWINDOWS_RELEASE111,
+    "1.1.2-test2": process.env.STREAMWINDOWS_TEST112B
 };
 const fixtureFor = version => upgrades[version];
-const bundle = "vc-stream-windows-grip vc-stream-windows-manager StreamWindows 1.1.2 SW_RENDERER_112_TEST2";
+const bundle = "vc-stream-windows-grip vc-stream-windows-manager StreamWindows 1.1.2 SW_RENDERER_112_RELEASE";
 function fixture(t, name="Vencord", windows=false) {
     const root = realpathSync(mkdtempSync(join(tmpdir(), "SW test & paths ")));
     t.after(() => rmSync(root, {recursive:true,force:true}));
@@ -31,7 +32,7 @@ function fixture(t, name="Vencord", windows=false) {
     const file = join(resources,"app.asar"), backup = join(resources,"_app.asar");
     for (const d of [resources, desktop, join(root,"src/plugins"),join(root,"scripts/build")]) mkdirSync(d,{recursive:true});
     writeFileSync(file,"original"); writeFileSync(join(desktop,"renderer.js"),bundle);
-    writeFileSync(join(desktop,"patcher.js"),"SW_NATIVE_112_TEST2");
+    writeFileSync(join(desktop,"patcher.js"),"SW_NATIVE_112_RELEASE");
     const point = (target=name==="Equicord"?desktop:join(dist,"patcher.js")) => {
         writeFileSync(backup,"original");
         writeFileSync(file, "header" + "require("+ JSON.stringify(target) +")"+ "package");
@@ -144,17 +145,18 @@ function managedFixture(t,name,windows) {
     const copy=(version="")=>{
         mkdirSync(plugin,{recursive:true});
         const modules = pluginFiles.filter(file => !["index.ts","ui.tsx","style.css","layout.ts","native.ts"].includes(file));
-        const native = !version || version === "1.1.1";
+        const preview2 = version === "1.1.2-test2";
+        const native = !version || version === "1.1.1" || preview2;
         if (version) for (const file of modules) rmSync(join(plugin,file),{force:true});
         if (!native) rmSync(join(plugin,"native.ts"),{force:true});
-        for(const file of ["index.ts","ui.tsx","style.css","layout.ts",...(native ? ["native.ts"] : []),...(version ? [] : modules)]) {
+        for(const file of ["index.ts","ui.tsx","style.css","layout.ts",...(native ? ["native.ts"] : []),...(preview2 ? readdirSync(fixtureFor(version)).filter(file=>modules.includes(file)) : version ? [] : modules)]) {
             const data=readFileSync(version ? join(fixtureFor(version),file) : new URL("../streamWindows/"+file,import.meta.url),"utf8");
             writeFileSync(join(plugin,file),version==="0.5.0"?data.replace("StreamWindows 0.7.0","StreamWindows 0.5.0"):data);
         }
     };
     const build=()=>{
         mkdirSync(dirname(renderer),{recursive:true});
-        writeFileSync(join(dirname(renderer),"patcher.js"),"SW_NATIVE_112_TEST2");
+        writeFileSync(join(dirname(renderer),"patcher.js"),"SW_NATIVE_112_RELEASE");
         writeFileSync(renderer,bundle);
     };
     return {...f,root,config,check,plugin,renderer,loader,copy,build};
@@ -288,7 +290,7 @@ function updateFixture(t, name) {
             replaceAndBuild(p, () => {
                 const file = rendererPath(name,p.dist);
                 mkdirSync(dirname(file),{recursive:true});
-                writeFileSync(join(dirname(file),"patcher.js"),"new SW_NATIVE_112_TEST2");
+                writeFileSync(join(dirname(file),"patcher.js"),"new SW_NATIVE_112_RELEASE");
                 writeFileSync(file,bundle);
             },join(parent,"backups"));
         }
@@ -444,8 +446,8 @@ test("v1.1.1 upgrades intact Test Build 6 sources and rejects mixed release bund
     verifyRenderer("Vencord", dist);
     writeFileSync(helper, "SW_NATIVE_111_6");
     assert.throws(() => verifyRenderer("Vencord", dist), /Unexpected/);
-    writeFileSync(helper, "SW_NATIVE_112_TEST2");
-    writeFileSync(renderer, bundle.replace("SW_RENDERER_112_TEST2", "SW_RENDERER_111_6"));
+    writeFileSync(helper, "SW_NATIVE_112_RELEASE");
+    writeFileSync(renderer, bundle.replace("SW_RENDERER_112_RELEASE", "SW_RENDERER_111_6"));
     assert.throws(() => verifyRenderer("Vencord", dist), /Unexpected/);
 });
 
@@ -482,7 +484,7 @@ for (const name of ["Vencord","Equicord"]) test(name+" updates and restores the 
         const f=updateFixture(t,name);
         f.copy("1.1.1");
         const helper=join(dirname(f.renderer),"patcher.js");
-        writeFileSync(f.renderer,bundle.replace("1.1.2","1.1.1").replace("112_TEST2","111_RELEASE"));
+        writeFileSync(f.renderer,bundle.replace("1.1.2","1.1.1").replace("112_RELEASE","111_RELEASE"));
         assert.throws(()=>reviewClient(f.root,name,f.parent,()=>f.revision),/Unexpected StreamWindows version/);
         writeFileSync(helper,"SW_NATIVE_111_RELEASE");
         f.update();
@@ -528,7 +530,7 @@ test("Test Build 1 requires all ten unmodified files and a matching native helpe
     }
     const f=managedFixture(t,"Vencord",true);
     f.build();
-    writeFileSync(f.renderer,bundle.replace("112_TEST2","112_TEST1"));
+    writeFileSync(f.renderer,bundle.replace("112_RELEASE","112_TEST1"));
     const verify=()=>verifyRenderer("Vencord",dirname(f.renderer),"snapshot112a");
     assert.throws(verify,/Unexpected StreamWindows/);
     writeFileSync(join(dirname(f.renderer),"patcher.js"),"SW_NATIVE_112_TEST1");

@@ -5,7 +5,7 @@ StreamWindows is a desktop user plugin for Vencord and Equicord on Electron Disc
 ## Start here
 
 - **Published baseline** — [v1.1.1](https://github.com/FrostByte404/StreamWindows/releases/tag/v1.1.1) is the stable release at this handoff. Tag `v1.1.1` points to `1efce7a` on `main`. Its parent `cdb9313` is the tested source on `feature/standalone-installers`. The release commit changed only the README, [release notes](releases/v1.1.1.md) and publishing workflow.
-- **v1.1.2 Test Build 2** is in local development on `feature/v1.1.2`. The v1.1.1 tester later reported that opening Stream Manager removed both video launchers and popout controls while the shortcut kept working. Recheck this on a live call before release. Keep the published links on v1.1.1 until publication.
+- **v1.1.2 release candidate** follows the successful Windows Test Build 2 report. Repeat live checks on the refactored build, especially for disappearing video launchers and popout controls after opening Stream Manager. Publication requires separate authorization.
 - **Live testing** — The Windows tester confirmed the in-call button fix in Test Build 6. The plugin changes from that build to the release were the footer and build identifiers. The original four issues are now regression checks. `eb6b2df` is an early preview kept for upgrades.
 - Check `git status --short --branch`, `git log -3 --oneline --decorate` and newer tags before relying on this snapshot. Preserve local edits. Start new work from the intended source, including release changes on `main`. Use a linked worktree for independent experiments and a separate client checkout for builds.
 - See the [manager guide](docs/manager.md), [setup and recovery](docs/setup.md), [client baselines](docs/compatibility.md) and [upstream submission checklist](SUBMISSION.md).
@@ -14,9 +14,12 @@ StreamWindows is a desktop user plugin for Vencord and Equicord on Electron Disc
 
 | Area | Start with |
 | --- | --- |
-| Discord stores, participant discovery, actions, window lifecycle, shortcuts, profiles, mixer and diagnostics | `streamWindows/index.ts` |
+| Plugin lifecycle and Discord store events | `streamWindows/index.ts` |
+| Manager actions, reconciliation, subscriptions and scheduling | `streamWindows/controller.ts`, `runtime.ts` |
+| Popout tracking, Electron window state, displays and fullscreen | `streamWindows/windows.ts`, `windowState.ts`, `displays.ts`, `fullscreen.ts` |
+| Shortcuts and diagnostics | `streamWindows/shortcuts.ts`, `diagnostics.ts` |
 | Host tracking and React roots | `streamWindows/overlays.ts` |
-| Video discovery, connection volume, window helpers and account defaults | `streamWindows/video.ts`, `audio.ts`, `windows.ts`, `profiles.ts` |
+| Video discovery, connection volume and account settings | `streamWindows/video.ts`, `audio.ts`, `profiles.ts` |
 | Electron display discovery, popout ownership, movement and fullscreen | `streamWindows/native.ts` |
 | Tiling, snapping, display coordinates, camera and share layout assignments | `streamWindows/layout.ts` |
 | Manager modal, cards, in-call and popout portals, floating controls | `streamWindows/ui.tsx`, `streamWindows/style.css` |
@@ -47,13 +50,13 @@ Use Git, Node.js 24 and esbuild from the repository root. See [local development
 
 | Command | v1.1.1 baseline |
 | --- | --- |
-| `node scripts/check.mjs --plugin` | 103 plugin and React tests |
-| `node scripts/check.mjs` | 149 total, including simulated installs and upgrades from Git history |
+| `node scripts/check.mjs --plugin` | 132 plugin and React tests with the DOM dependencies |
+| `node scripts/check.mjs` | 192 total with the DOM dependencies, including simulated installs and upgrades from Git history |
 | `native\windows\package.cmd` | Windows EXE and startup check |
 | `bash native/mac/package.sh` | Local Mac architecture, ad hoc signing, startup check and ZIP |
 | `bash native/mac/test-package.sh` | Mock Apple silicon, Rosetta, Intel and universal packaging |
 
-Test Build 2 passed 129 plugin and React tests (including the two-document [React DOM check](docs/development.md#local-development-with-codex)) and 188 total on Windows, with zero skips. The Mac packaging simulation passed with mock tools. Real client builds, Mac compilation and live Discord testing are still pending. Report failures and skips. The raw Node test command can skip missing fixtures. Package on the target OS under `dist/`. The graphical launchers also open the installer. CI checks both clients and all three packages. Live calls require separate testing.
+Run with the React DOM dependencies for release checks. The suites include repeated manager cycles in two documents, 250 open and return cycles with garbage collection, profile migration, and the minified plugin's runtime import graph. Report failures and skips. The raw Node test command can skip missing fixtures. Package on the target OS under `dist/`. The graphical launchers also open the installer. CI checks both clients and all three packages. Live calls require separate testing.
 
 ### Live regression checks
 
@@ -66,10 +69,10 @@ Follow the [Windows and Equicord checklist](native/TESTING.md#windows-and-equico
 
 ## Installer and upgrade safety
 
-- Both test installers use `plugin-files.txt` to ship the same ten plugin files. The manifest is bundled alongside the platform setup script, `installer.mjs` and `native/worker.mjs`. Verify the renderer and desktop patcher together. Test Build 2 uses `SW_RENDERER_112_TEST2` and `SW_NATIVE_112_TEST2`. v1.1.1 uses `SW_RENDERER_111_RELEASE` and `SW_NATIVE_111_RELEASE`. Reject mixed builds. Keep Windows log updates batched and Mac log reads bounded.
+- Both installers use `plugin-files.txt` to ship the same 17 plugin files. The manifest is bundled alongside the platform setup script, `installer.mjs` and `native/worker.mjs`. Verify the renderer and desktop patcher together. v1.1.2 uses `SW_RENDERER_112_RELEASE` and `SW_NATIVE_112_RELEASE`. v1.1.1 uses `SW_RENDERER_111_RELEASE` and `SW_NATIVE_111_RELEASE`. Reject mixed builds. Keep Windows log updates batched and Mac log reads bounded.
 - Preserve checkout and Discord installation locks. Protect the build a running Discord uses while permitting **Build only** on an unrelated checkout. Recheck Standard mode after switching from Advanced. Keep repair independent of rebuilds. Stage and verify managed client updates separately, retain the previous build and test restore after a failed switch.
 - Preserve repository line endings and exact file sets. Recognized Windows previews through Test Build 6 are classified as `1.1.1-test` and can upgrade in place. Reject unknown edits, mixed or incomplete sources. Keep the older four-file fixtures intact.
-- The five exact v1.1.1 hashes are in `shipped111`. `RELEASE111` uses `1efce7a` and includes `native.ts`. Preserve the four-file `CURRENT` and `PREVIEW` fixtures for `34048ff` and `eb6b2df`. The ten Test Build 1 hashes are pinned in `preview112a` as `1.1.2-test1`. Before modifying the plugin again, pin the Test Build 2 hashes saved in `dist/StreamWindows-1.1.2-Windows-Test-2.sources.sha256` for in-place upgrades.
+- The five exact v1.1.1 hashes are in `shipped111`. `RELEASE111` uses `1efce7a` and includes `native.ts`. Preserve the four-file `CURRENT` and `PREVIEW` fixtures for `34048ff` and `eb6b2df`. Both v1.1.2 previews have ten files each, pinned in `preview112a` and `preview112b`. Keep `TEST112B` at `e39f9bc`. Preserve the exact v1.1.2 release hashes before editing a shipped plugin.
 
 ## Release process
 

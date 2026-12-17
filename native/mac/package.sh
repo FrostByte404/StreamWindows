@@ -62,7 +62,7 @@ archive="$out/StreamWindows-1.1.2-macOS-$variant.zip"
 ditto -c -k --keepParent "$app" "$archive"
 echo "Created $archive"
 if [ "$launch" = 1 ]; then
-    launchDir="$out/1.1.2-test-2-$variant"
+    launchDir="$out/1.1.2-$variant"
     mkdir -p "$launchDir"
     target="$launchDir/StreamWindows Installer.app"
     if [ -e "$target" ]; then
