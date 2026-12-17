@@ -46,7 +46,7 @@ if (!process.env.BLOCK) {
     echo x >> builds
     out=dist; if [ "$SW_CLIENT" = Equicord ]; then out=dist/desktop; fi
     mkdir -p "$out"; echo patch > "$out/patcher.js"
-    if [ -d src/userplugins/streamWindows ]; then cat src/userplugins/streamWindows/native.ts > "$out/patcher.js"; cat src/userplugins/streamWindows/{index.ts,ui.tsx} > "$out/renderer.js"; else echo absent > "$out/renderer.js"; fi ;;
+    if [ -d src/userplugins/streamWindows ]; then cat src/userplugins/streamWindows/native.ts > "$out/patcher.js"; cat src/userplugins/streamWindows/{index.ts,ui.tsx,windows.ts} > "$out/renderer.js"; else echo absent > "$out/renderer.js"; fi ;;
  *) exit 55 ;;
  esac''')
   (d/'fake-mac.cjs').write_text('Object.defineProperty(process,"platform",{value:"darwin"});')

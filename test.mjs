@@ -6,8 +6,8 @@ import test from "node:test";
 import vm from "node:vm";
 
 const read = file => readFileSync(new URL("./streamWindows/" + file, import.meta.url), "utf8");
-const code = ["layout.ts", "index.ts"].map(f => stripTypeScriptTypes(read(f))
-    .replace(/^import .*;$/gm, "").replace(/^export function /gm, "function ")
+const code = ["layout.ts", "overlays.ts", "audio.ts", "windows.ts", "video.ts", "profiles.ts", "index.ts"].map(f => stripTypeScriptTypes(read(f))
+    .replace(/^import .*;$/gm, "").replace(/^export (?=(?:function|const|let|class) )/gm, "")
     .replace("export default definePlugin", "globalThis.plugin = definePlugin")).join("\n");
 const key = id => "guild:1:7:" + id;
 const handle = id => "DISCORD_CALL_TILE_POPOUT_7_" + key(id);
@@ -38,7 +38,7 @@ function fakeWindow(left = -1920) {
     };
     return w;
 }
-function fixture(block = false, db = new Map(), platform = "Win32", beforeStart = () => {}) {
+function fixture(block = false, db = new Map(), platform = "Win32", beforeStart = () => {}, bundle) {
     const intervals = new Map();
     const actions = [], messages = [], timers = new Map(), windows = new Map(), popped = new Set();
     const states = new Map([["11", "ACTIVE"], ["12", "PAUSED"], ["13", "ENDED"], ["14", "FAILED"],
@@ -60,9 +60,14 @@ function fixture(block = false, db = new Map(), platform = "Win32", beforeStart 
             addEventListener(event, fn) { if(event==="keydown") listener=fn; else events.set(event,fn); },
             removeEventListener(event, fn) { if(event!=="keydown") return events.delete(event); assert.equal(listener, fn); listener = null; }
         },
-        ServerListRenderPosition: { Above: 0 },
-        addServerListElement(position, fn) { assert.equal(position,0);ctx.rail=fn; },
-        removeServerListElement(position, fn) { assert.equal(fn,ctx.rail);ctx.rail=null; },
+        roots: new Map(), DocumentFragment: class {},
+        createRoot() {
+            const root = {
+                render(element) { root.node = element.props.host; ctx.roots.set(root, element); },
+                unmount() { ctx.roots.delete(root); }
+            };
+            return root;
+        },
         Manager: "Manager", StreamSurface: "StreamSurface",
         openModal(fn, options) {
             assert.ok(!ctx.modal);
@@ -113,7 +118,16 @@ function fixture(block = false, db = new Map(), platform = "Win32", beforeStart 
         React: { createElement: (type, props) => ({ type, props }) }, Menu: { MenuItem: 1, MenuSeparator: 2 },
         findGroupChildrenByChildId: (id, list) => list.find(x => x.props?.id === id)
     };
-    vm.runInNewContext(code, ctx);
+    if (bundle) {
+        ctx.module = { exports: {} };
+        ctx.require = id => {
+            if (id === "@api/DataStore") return ctx.DataStore;
+            if (id === "@utils/types") return { __esModule:true, default:ctx.definePlugin, OptionType:ctx.OptionType };
+            return ctx;
+        };
+        vm.runInNewContext(bundle,ctx);
+        ctx.plugin = ctx.module.exports.default;
+    } else vm.runInNewContext(code, ctx);
     const { plugin } = ctx;
     beforeStart(ctx);
     plugin.start();
@@ -231,7 +245,7 @@ test("windowed streams keep their draggable bar without hover and reserve space 
     f.plugin.stop();
     f.flush();
     assert.equal(inside(f,"model.overlays.length"),0);
-    assert.equal(f.ctx.rail,null);
+    assert.equal(f.ctx.roots.size,0);
     assert.equal(w.hooks.size, 0);
     assert.equal(f.db.size, 0);
 });
@@ -541,8 +555,8 @@ test("React migration contains no direct element edits, shadow roots or HTML inj
 test("manager is a single Discord modal and disabling releases listeners and timers", async () => {
     const f=fixture(); await settled(); f.flush();
     assert.equal(f.intervals.size,0);
-    assert.equal(f.ctx.rail().type,"StreamSurface");
-    const model=f.ctx.rail().props.model;
+    assert.equal(f.ctx.roots.size,0);
+    const model=inside(f,"model");
     let updates=0;
     const unsubscribe=model.subscribe(()=>updates++);
     model.openManager();
@@ -555,7 +569,7 @@ test("manager is a single Discord modal and disabling releases listeners and tim
     const last=updates;
     f.plugin.stop();
     assert.equal(f.ctx.modal,null);
-    assert.equal(f.ctx.rail,null);
+    assert.equal(f.ctx.roots.size,0);
     assert.equal(f.intervals.size,0);
     assert.equal(f.timers.size,0);
     assert.equal(updates,last);
@@ -574,7 +588,7 @@ test("late popout mounts are retried and idle polling ends when the target exist
 });
 test("store pin state wins over a local fallback and model updates stop after disable", async () => {
     const f=fixture();await settled();f.press("KeyP");f.flush();
-    const m=f.ctx.rail().props.model, t=m.watched()[0];
+    const m=inside(f,"model"), t=m.watched()[0];
     f.ctx.PopoutWindowStore.getIsAlwaysOnTop=k=>k===t.key;
     assert.equal(m.isPinned(t),true);
     f.plugin.stop();
@@ -643,6 +657,7 @@ function renderHarness(f) {
     const jsx=(type,props,key)=>({type,props,key});
     const runtime={jsx,jsxs:jsx,Fragment:"fragment"};
     const hooks={
+        useMemo(fn){return fn();},
         useSyncExternalStore(_subscribe,read){return read();},
         useState(initial) {
             const id=path+"/"+idx++;
@@ -660,7 +675,7 @@ function renderHarness(f) {
         assert.ok(id in modules,"Unknown import "+id);return modules[id];
     }});
     Object.assign(f.ctx,mod.exports);
-    const model=f.ctx.rail().props.model;
+    const model=inside(f,"model");
     function render(root) {
         const all=[];
         function visit(el,location) {
@@ -680,7 +695,7 @@ function renderHarness(f) {
         return all;
     }
     const manager=()=>render(f.ctx.modal);
-    const surface=()=>render(f.ctx.rail());
+    const surface=()=>render([...f.ctx.roots.values()].map(el => ({ ...el, type: mod.exports.StreamSurface })));
     let view;
     function tile(id = "11", stream = true) {
         view ??= callView(f.ctx);
@@ -739,7 +754,7 @@ componentTest("React portals isolate each popout and preserve drag, pin and retu
 
 test("template boundaries cover an odd-sized display above and left of the primary", async () => {
     const f=fixture(); await settled();
-    const m=f.ctx.rail().props.model;
+    const m=inside(f,"model");
     const screen={left:-1921,top:-1081,width:1921,height:1081};
     for (const [name,count] of Object.entries({"Side by side":2,"Vertical stack":2,"Four-grid":4,
         "One large + two small":3,Ultrawide:3,Single:1})) {
@@ -757,7 +772,7 @@ test("template boundaries cover an odd-sized display above and left of the prima
 
 test("portable layouts omit identity, remap sizes, and reject invalid inputs",async()=>{
     const f=fixture(); await settled();
-    const m=f.ctx.rail().props.model;
+    const m=inside(f,"model");
     const screen={left:-1920,top:0,width:1920,height:1080};
     const text=m.exportLayout(m.template(screen,"Side by side").map(area=>({screen,area,pin:true,owner:"private-id"})));
     assert.doesNotMatch(text,/private-id|owner|-1920/);
@@ -778,7 +793,7 @@ test("portable layouts omit identity, remap sizes, and reject invalid inputs",as
 
 test("moving to the remaining display preserves the original slot through reconnect and scale changes",async()=>{
     const f=fixture();await settled();f.press("KeyP");f.flush();
-    const m=f.ctx.rail().props.model,w=f.windows.get(handle("11"));
+    const m=inside(f,"model"),w=f.windows.get(handle("11"));
     const home=f.ctx.window.screen,left=w.screen;
     const details={screens:[home,left]};
     f.ctx.window.getScreenDetails=async()=>details;
@@ -803,7 +818,7 @@ test("moving to the remaining display preserves the original slot through reconn
 
 test("layouts and streamer defaults use the resized preferred screen and skip fullscreen",async()=>{
     const f=fixture();await settled();
-    const m=f.ctx.rail().props.model;
+    const m=inside(f,"model");
     const screen={left:-1920,top:0,width:1920,height:1080};
     const slots=m.template(screen,"Side by side").map((area,i)=>({screen,area,pin:false,owner:String(11+i)}));
     f.ctx.window.getScreenDetails=async()=>({screens:[f.ctx.window.screen,
@@ -863,7 +878,7 @@ function audioFixture(f, initial=[70,125]) {
         [voice,...streams].forEach(fn);
     }};
     f.ctx.MediaEngineStore={getMediaEngine:()=>engine};
-    const m=f.ctx.rail().props.model;
+    const m=inside(f,"model");
     m.changeSetting("audio",true);
     return {writes,streams,voice,counts,m,connect,engine};
 }
@@ -947,7 +962,7 @@ test("one shared history timer, one audio enumeration per refresh, no rerender o
 test("focus respects monitor boundaries, switches targets and restores positions and pins", async()=>{
     const f=fixture();await settled();
     f.states.set("15","ACTIVE");f.press("KeyP");f.flush();
-    const m=f.ctx.rail().props.model,[a,b]=m.watched();
+    const m=inside(f,"model"),[a,b]=m.watched();
     const first=m.getWindow(a),second=m.getWindow(b);
     const other=fakeWindow(0);f.windows.set(handle("15"),other);
     first.resizeTo(854,480);first.moveTo(-1600,34);second.moveTo(-904,400);
@@ -967,7 +982,7 @@ test("portrait focus does not overwrite remembered window positions",async()=>{
     const f=fixture();await settled();
     f.plugin.settings.store.remember=true;
     f.press("KeyP");f.flush();await settled();
-    const m=f.ctx.rail().props.model,[a,b]=m.watched();
+    const m=inside(f,"model"),[a,b]=m.watched();
     for (const w of f.windows.values()) {
         w.screen={availTop:-1920,availLeft:0,availWidth:1080,availHeight:1920};
         w.moveTo(80,-1600);
@@ -1036,7 +1051,7 @@ test("a short reconnect restores only the same temporarily muted connection",asy
 
 test("leaving focus waits for a fullscreen window before restoring its bounds",async()=>{
     const f=fixture();await settled();f.press("KeyP");f.flush();
-    const m=f.ctx.rail().props.model;
+    const m=inside(f,"model");
     const [a,b]=m.watched(),w=m.getWindow(b);
     w.resizeTo(854,480);w.moveTo(-1530,160);
     m.focusMode(a);w.document.fullscreenElement={};m.endFocus();
@@ -1048,7 +1063,7 @@ test("leaving focus waits for a fullscreen window before restoring its bounds",a
 });
 
 test("update checks are opt-in, use numeric versions and safely handle offline GitHub",async()=>{
-    const f=fixture();await settled();const m=f.ctx.rail().props.model;
+    const f=fixture();await settled();const m=inside(f,"model");
     let calls=0;
     f.ctx.fetch=async(url,options)=>{
         calls++;
@@ -1059,7 +1074,7 @@ test("update checks are opt-in, use numeric versions and safely handle offline G
     f.flush();m.openManager();assert.equal(calls,0);
     await Promise.all([m.checkUpdates(),m.checkUpdates()]);
     assert.equal(calls,1);assert.match(m.updateStatus,/Update available.*1.12.0/);
-    assert.match(inside(f,'releaseStatus("v1.1.1")'),/latest stable/);
+    assert.match(inside(f,'releaseStatus("v1.1.2")'),/latest stable/);
     assert.match(inside(f,'releaseStatus("v0.99.0")'),/Latest stable release/);
     assert.throws(()=>inside(f,'releaseStatus("v1.0.1-alpha")'));
     f.ctx.fetch=async()=>{throw Error("offline");};
@@ -1068,7 +1083,7 @@ test("update checks are opt-in, use numeric versions and safely handle offline G
 });
 
 test("stopping a plugin during an update check aborts the request",async()=>{
-    const f=fixture();await settled();const m=f.ctx.rail().props.model;
+    const f=fixture();await settled();const m=inside(f,"model");
     f.ctx.fetch=(_url,{signal})=>new Promise((_,reject)=>signal.addEventListener("abort",()=>reject(Error("cancelled"))));
     const pending=m.checkUpdates();assert.equal(m.checking,true);
     f.plugin.stop();await pending;assert.equal(m.updateStatus,"");assert.equal(f.timers.size,0);
@@ -1090,7 +1105,7 @@ componentTest("diagnostic export contains counts without user IDs, names or layo
 test("rapid window events coalesce and shutdown clears listeners and timers across 25 sessions",async()=>{
     for(let i=0;i<25;i++){
         const f=fixture();await settled();f.flush();
-        const m=f.ctx.rail().props.model;m.openManager();
+        const m=inside(f,"model");m.openManager();
         f.plugin.settings.store.remember=true;
         m.run("open");f.flush();await settled();
         for(let j=0;j<200;j++)f.ctx.PopoutWindowStore.listener();
@@ -1108,7 +1123,7 @@ test("missing Discord functions pause stream actions and recover on a local rech
         delete ctx.ChannelRTCStore.getStreamParticipants;
     });
     await settled();
-    const m=f.ctx.rail().props.model;
+    const m=inside(f,"model");
     assert.ok(m.health.includes("getStreamParticipants"));
     assert.equal(m.watched().length,0);
     f.flush();
@@ -1125,7 +1140,7 @@ test("missing Discord functions pause stream actions and recover on a local rech
 
 test("changed stream formats and throwing Discord functions fail closed without leaking errors",async()=>{
     const f=fixture();await settled();
-    const m=f.ctx.rail().props.model;
+    const m=inside(f,"model");
     for(const read of [()=>[{} ,{stream:{}}],()=>{throw Error("private account information");}]){
         f.ctx.ChannelRTCStore.getStreamParticipants=read;
         m.recheck();f.flush();
@@ -1140,7 +1155,7 @@ test("missing popout store or account store does not crash startup or shutdown",
     for(const store of ["PopoutWindowStore","UserStore","SelectedChannelStore","FluxDispatcher"]){
         const f=fixture(false,new Map(),"Win32",ctx=>{ctx[store]=undefined;});
         await settled();f.flush();
-        const m=f.ctx.rail().props.model;
+        const m=inside(f,"model");
         assert.ok(m.health.length);
         assert.equal(m.watched().length,0);
         assert.equal(f.actions.length,0);
@@ -1167,7 +1182,7 @@ test("tiles cover odd, scaled work areas exactly with no gaps or overlap",()=>{
 
 test("Windows tile sizing compensates once for frame offsets and stays put with aspect on",async()=>{
     const f=fixture();await settled();
-    const m=f.ctx.rail().props.model;
+    const m=inside(f,"model");
     m.changeSetting("aspect",true);
     f.press("KeyP");f.flush();
     for(const w of f.windows.values()) {
@@ -1191,7 +1206,7 @@ test("Windows tile sizing compensates once for frame offsets and stays put with 
 
 test("Match video shape ignores launch changes and asynchronous resize feedback",async()=>{
     const f=fixture();await settled();
-    const m=f.ctx.rail().props.model;
+    const m=inside(f,"model");
     m.changeSetting("aspect",true);f.press("KeyP");f.flush();
     const w=f.windows.get(handle("11"));
     let requested;
@@ -1332,7 +1347,7 @@ test("tiling waits for slow frame measurements, corrects once and leaves a dragg
 
 test("late resize acknowledgments never trigger another aspect correction",async()=>{
     const f=fixture();await settled();
-    const m=f.ctx.rail().props.model;
+    const m=inside(f,"model");
     m.changeSetting("aspect",true);
     f.menu("11")["Pop Out This Stream"]();f.flush();
     const w=f.windows.get(handle("11"));
@@ -1353,7 +1368,7 @@ test("late resize acknowledgments never trigger another aspect correction",async
 
 test("a delayed second frame adjustment after synchronous resize cannot grow the popout",async()=>{
     const f=fixture();await settled();
-    const m=f.ctx.rail().props.model;
+    const m=inside(f,"model");
     m.changeSetting("aspect",true);
     f.menu("11")["Pop Out This Stream"]();f.flush();
     const w=f.windows.get(handle("11"));
@@ -1610,7 +1625,7 @@ test("deferred solo recovery runs before stop or disabling audio", async () => {
 
 test("ignored Return reattaches the same window and suppresses queued auto-open", async () => {
     const f = fixture(); await settled();
-    const m = f.ctx.rail().props.model, [a] = m.watched();
+    const m = inside(f,"model"), [a] = m.watched();
     m.changeSetting("autoOpen", true);
     f.plugin.flux.STREAM_WATCH({ streamKey: key("11") });
     m.run("open", a); m.run("return", a); f.flush();
@@ -1626,7 +1641,7 @@ test("ignored Return reattaches the same window and suppresses queued auto-open"
 
 test("account changes cancel auto-open and keep separate options, coalescing opacity writes", async () => {
     const f = fixture(); await settled();
-    const m = f.ctx.rail().props.model;
+    const m = inside(f,"model");
     m.changeSetting("autoOpen", true);
     const save = f.ctx.DataStore.update; let writes = 0;
     f.ctx.DataStore.update = (...args) => { writes++; return save(...args); };
@@ -1644,7 +1659,7 @@ test("account changes cancel auto-open and keep separate options, coalescing opa
 
 test("a preset's unpinned slot wins over pin-new even after mount", async () => {
     const f = fixture(); await settled();
-    const m = f.ctx.rail().props.model;
+    const m = inside(f,"model");
     m.changeSetting("pinNew", true);
     const screen = m.monitors()[0];
     m.applyPreset({ name: "Free", slots: [{ owner: "11", screen, area: screen, pin: false }] });
@@ -1660,7 +1675,7 @@ componentTest("Streams shares one snapshot and auto-tile skips manual peer geome
     const st = f.ctx.ChannelRTCStore, list = st.getStreamParticipants();
     let scans = 0;
     st.getStreamParticipants = () => { scans++; return list; };
-    manager(); assert.equal(scans, 1);
+    manager(); assert.equal(scans, 0, "the open manager already has this snapshot");
     model.changeSetting("aspect", true); model.changeSetting("autoTile", true); f.flush();
     inside(f, "globalThis.reads=0; globalThis.oldBounds=bounds; bounds=w=>{reads++;return oldBounds(w)}; reconcile()");
     assert.equal(f.ctx.reads, 0); assert.notEqual(inside(f, "period"), 260);
@@ -1671,7 +1686,7 @@ test("manager fullscreen is undone on stop, external fullscreen is preserved", a
     const f = fixture(); await settled();
     f.press("KeyP"); f.flush();
     const [w, other] = f.windows.values(), external = other.document.fullscreenElement = {};
-    await f.ctx.rail().props.model.fullscreen(w);
+    await inside(f,"model").fullscreen(w);
     assert.ok(w.document.fullscreenElement);
     f.plugin.stop();
     assert.equal(w.document.fullscreenElement, null);
@@ -1742,8 +1757,9 @@ test("native helper authenticates the opener, rejects ambiguous or replaced chil
     assert.equal(await ctx.move(event, handle("11"), 34, 2), true);
     assert.equal(rect.x, -1360);
     await assert.rejects(ctx.fullscreen(event, handle("11"), 35, true));
-    assert.equal(await ctx.fullscreen(event, handle("11"), 34, true), true);
-    assert.equal(await ctx.fullscreen(event, handle("11"), 34, false), false);
+    assert.deepEqual({...await ctx.fullscreen(event, handle("11"), 34, true)}, {full:true,changed:true});
+    assert.deepEqual({...await ctx.fullscreen(event, handle("11"), 34, true)}, {full:true,changed:false});
+    assert.deepEqual({...await ctx.fullscreen(event, handle("11"), 34, false)}, {full:false,changed:true});
     windows.push({ ...child, id: 36 });
     await assert.rejects(ctx.move(event, handle("11"), 34, 0));
     assert.equal(ctx.snapshot(event, [handle("11")]).windows.length, 0);
@@ -1872,7 +1888,7 @@ test("camera-only calls exclude self, disabled video, wrong channels, duplicate 
     f.ctx.ApplicationStreamingStore.getActiveStreamForStreamKey = id => {
         assert.ok(id.startsWith("guild:")); return null;
     };
-    const m = f.ctx.rail().props.model;
+    const m = inside(f,"model");
     assert.deepEqual(Array.from(m.watched(), t => t.participantId), ["11"]);
     m.changeSetting("restore",true); m.run("open"); f.flush();
     assert.ok(f.windows.has(cameraHandle("11")));
@@ -1904,7 +1920,7 @@ componentTest("camera tiles never acquire audio controls, including for a simult
 
 test("camera discovery failures leave watched shares and the stream menu available", async () => {
     const f = fixture(); await settled();
-    const m = f.ctx.rail().props.model;
+    const m = inside(f,"model");
     f.ctx.ChannelRTCStore.getVideoParticipants = () => { throw Error("unavailable"); };
     assert.equal(m.watched().length, 2); assert.equal(m.health.length, 0);
     f.ctx.ChannelRTCStore.getVideoParticipants = () => [camera("11")];
@@ -1930,7 +1946,7 @@ test("camera actions appear only in a video tile's user menu and target the came
 
 test("auto-opening cameras is independent, opt-in, and leaves a returned camera in the call", async () => {
     const f = fixture(); await settled(); f.flush();
-    const m = f.ctx.rail().props.model, people = [camera("11")];
+    const m = inside(f,"model"), people = [camera("11")];
     f.ctx.ChannelRTCStore.getVideoParticipants = () => people;
     m.changeSetting("autoOpen", true); f.flush(); assert.equal(f.windows.size, 0);
     m.changeSetting("autoCameras", true); f.flush(); assert.equal(f.windows.size, 0);
@@ -1942,15 +1958,471 @@ test("auto-opening cameras is independent, opt-in, and leaves a returned camera 
 });
 
 
-componentTest("v1.1.1 reports the release version in the manager and diagnostics", async () => {
+componentTest("v1.1.2 reports the test build in the manager and diagnostics", async () => {
     const f = fixture(); await settled(); f.flush();
     const {model, manager} = renderHarness(f);
     model.openManager();
     const footer = manager().find(el => el.type === "footer").props.children;
-    assert.match(footer, /StreamWindows 1\.1\.1/);
-    assert.doesNotMatch(footer, /test build/i);
+    assert.match(footer, /StreamWindows 1\.1\.2/);
+    assert.match(footer, /test build 2/i);
     const data = JSON.parse(model.diagnosticReport());
-    assert.equal(data.build, "SW_RENDERER_111_RELEASE");
-    assert.ok(!("testBuild" in data));
+    assert.equal(data.build, "SW_RENDERER_112_TEST2");
+    assert.equal(data.testBuild,2);
     f.plugin.stop();
+});
+
+test("Return all also cancels interrupted shares no longer in the store", async () => {
+    const f = fixture(); await settled(); f.flush();
+    const m = inside(f,"model");
+    m.changeSetting("restore", true); m.run("open"); f.flush();
+    inside(f,"reconcile()");
+    f.states.set("11","ENDED"); f.windows.delete(handle("11")); f.popped.delete(key("11"));
+    inside(f,"reconcile()");
+    m.run("return"); f.flush();
+    f.states.set("11","ACTIVE"); inside(f,"reconcile()"); f.flush();
+    assert.equal(f.windows.size, 0);
+    f.plugin.stop();
+});
+
+test("a camera lookup failure is not a camera restart after a manual return", async () => {
+    const f = fixture(); await settled(); f.flush();
+    const m = inside(f,"model"), rtc = f.ctx.ChannelRTCStore;
+    m.changeSetting("autoCameras",true);
+    const live = () => [camera("11")];
+    rtc.getVideoParticipants = live; inside(f,"reconcile()"); f.flush();
+    assert.ok(f.windows.has(cameraHandle("11")));
+    m.run("return", m.watched().find(t => t.camera)); f.flush();
+    rtc.getVideoParticipants = () => { throw Error("temporarily unavailable"); };
+    inside(f,"reconcile()");
+    rtc.getVideoParticipants = live; inside(f,"reconcile()"); f.flush();
+    assert.equal(f.windows.size,0);
+    f.plugin.stop();
+});
+
+test("Pop Out and Pin beats an unpinned default in either mount order", async () => {
+    for (const early of [true,false]) {
+        const f = fixture(); await settled(); f.flush();
+        const m = inside(f,"model"), tile = m.watched()[0];
+        m.run("open",tile); f.flush(); m.saveDefault(tile); m.run("return",tile); f.flush();
+        m.run("pin",tile);
+        if (early) inside(f,"syncWindows()");
+        f.flush();
+        assert.equal(m.isPinned(tile),true);
+        assert.equal(m.profile.friends[0].pin,false);
+        f.plugin.stop();
+    }
+});
+
+test("manual positioning during Pop out all cancels the delayed arrangement", async () => {
+    const f = fixture(); await settled(); f.flush();
+    const m = inside(f,"model");
+    m.run("open");
+    const w = f.windows.get(handle("11"));
+    w.moveTo(-1770,135); w.resizeTo(735,420); f.flush();
+    assert.deepEqual(w.xy,[-1770,135]);
+    assert.deepEqual(w.size,[735,420]);
+    f.plugin.stop();
+});
+
+test("changing background checks preserves fullscreen, tracking and saved geometry", async () => {
+    let active = false;
+    const bridge = {
+        snapshot:async keys=>({ displays:[{id:1,left:-1920,top:0,width:1920,height:1080}],
+            windows:keys.map(key=>({key,id:3,full:active})) }),
+        fullscreen:async (key,id,full)=>active=full
+    };
+    const f=fixture(false,new Map(),"Win32",ctx=>ctx.VencordNative={pluginHelpers:{StreamWindows:bridge}});
+    await settled(); f.flush();
+    const m=inside(f,"model"); m.run("open",m.watched()[0]); f.flush(); await m.detectDisplays();
+    const entry=m.overlays[0]; await m.fullscreen(entry.w);
+    for (const name of ["eco","profiles","compactBar","remember","borderless","autoTile"]) {
+        m.changeSetting(name,!m.config[name]); f.flush(); await settled();
+        assert.equal(active,true,name);
+        assert.equal(m.fullScreen(entry.w),true,name);
+    }
+    f.plugin.stop(); assert.equal(active,false);
+});
+
+test("temporary mutes survive a missing participant only until the same connection returns", async () => {
+    for (const useDiscord of [false,true]) {
+        const f=fixture(); await settled(); f.flush();
+        const {m,streams,voice}=audioFixture(f,[70,75]);
+        if (useDiscord) {
+            f.ctx.MediaEngineStore.getLocalVolume=id=>id==="11"?70:75;
+            f.ctx.findByProps=()=>({setLocalVolume(){assert.fail("persistent write");}});
+        }
+        m.openManager(); m.mixMode(m.watched()[0]);
+        assert.equal(streams[1].level,0);
+        f.states.set("12","ENDED"); inside(f,"reconcile();reconcile()");
+        f.states.set("12","ACTIVE"); inside(f,"reconcile()");
+        assert.equal(streams[1].level,75);
+        assert.equal(m.mixing,false); assert.equal(voice.level,85);
+        f.plugin.stop();
+    }
+});
+
+test("older slider acknowledgements cannot replace the newest drag value",async()=>{
+    const f=fixture(); await settled(); f.flush();
+    const {m,streams}=audioFixture(f); const a=m.watched()[0]; m.openManager();
+    streams[0].setLocalVolume=()=>{};
+    m.changeLevel(a,44); m.changeLevel(a,137);
+    streams[0].level=44; m.refreshAudio(); assert.equal(m.level(a),137);
+    streams[0].level=86; m.refreshAudio(); assert.equal(m.level(a),86);
+    f.plugin.stop();
+});
+
+componentTest("each overlay recovers independently after modal close and popout mount replacement",async()=>{
+    const f=fixture(); await settled(); const view=callView(f.ctx);
+    const {model:m,surface}=renderHarness(f);
+    const feed=view.media("11"); view.mount(feed); f.flush();
+    m.changeSetting("floating",true); m.changeSetting("borderless",true); m.changeSetting("compactBar",true);
+    m.run("open",m.watched()[1]); f.flush();
+    const buttons=()=>surface().filter(e=>e.props["aria-label"]==="Stream Manager");
+    assert.equal(buttons().length,2);
+    const w=f.windows.get(handle("12"));
+    const original=w.document.getElementById("app-mount");
+    const originalRoots=[...f.ctx.roots.keys()];
+    assert.equal(originalRoots.length,2);
+    buttons()[1].props.onClick(); f.ctx.closeModal("sw");
+    const replacement={};
+    w.document.getElementById=id=>id==="app-mount"?replacement:null;
+    f.flush(); inside(f,"reconcile()");
+    const old=originalRoots.find(root=>root.node===original);
+    assert.ok(old && !f.ctx.roots.has(old));
+    assert.equal(f.ctx.roots.size,2);
+    assert.equal(buttons().length,2);
+    assert.ok(surface().some(e=>e.type==="portal"&&e.props.node===replacement));
+    assert.ok(surface().some(e=>e.props.className==="vc-sw-controls"));
+    assert.ok(surface().some(e=>e.props.id==="vc-stream-windows-grip"));
+    buttons()[0].props.onClick(); f.ctx.closeModal("sw"); f.flush();
+    assert.equal(buttons().length,2);
+    f.plugin.stop(); assert.equal(f.ctx.roots.size,0);
+});
+
+componentTest("each slider combines rapid input into one checked write and flushes on pointer loss", async () => {
+    const f=fixture(); await settled(); f.flush();
+    const {counts,m,voice,streams}=audioFixture(f);
+    const {manager,surface}=renderHarness(f);
+    m.changeSetting("floating",true);
+    m.run("open",m.watched()[0]); f.flush(); m.openManager();
+    inside(f,"globalThis.clock=Date.now(); Date.now=()=>clock");
+    for (const range of [manager().find(e=>e.props["aria-label"]==="Volume for Stream 11"),
+        surface().find(e=>e.props["aria-label"]==="Stream volume")]) {
+        const timers = new Set(f.timers.keys());
+        const start=counts.reads;
+        const {onPointerDown,onChange,onLostPointerCapture}=range.props;
+        onPointerDown({pointerId:1,currentTarget:{setPointerCapture(){}}});
+        for(let i=1;i<=100;i++) onChange({currentTarget:{valueAsNumber:i}});
+        assert.equal(counts.reads,start);
+        assert.equal(m.level(m.watched()[0]),100);
+        const [id,flush]=[...f.timers].find(([id])=>!timers.has(id));
+        f.timers.delete(id);flush();
+        assert.equal(counts.reads-start,1);
+        assert.equal(streams[0].level,100);
+        inside(f,"clock+=100");
+        onChange({currentTarget:{valueAsNumber:123}});
+        onLostPointerCapture();
+        assert.equal(streams[0].level,123);
+        assert.equal(counts.reads-start,2);
+        onChange({currentTarget:{valueAsNumber:124}});
+        assert.equal(counts.reads-start,3);
+        assert.equal(voice.level,85);
+    }
+    f.plugin.stop();
+});
+
+test("concurrent scans share one desktop snapshot until window membership changes", async () => {
+    let snapshots=0;
+    const bridge={snapshot:async keys=>{
+        snapshots++;
+        return {displays:[{id:0,left:0,top:0,width:1920,height:1080}],windows:keys.map(key=>({key,id:1,full:false}))};
+    }};
+    const f=fixture(false,new Map(),"Win32",ctx=>{ctx.VencordNative={pluginHelpers:{StreamWindows:bridge}};});
+    await settled(); f.flush(); await settled();
+    const m=inside(f,"model"),start=snapshots;
+    const requests=[m.detectDisplays(),m.detectDisplays()];
+    assert.equal(snapshots-start,1);
+    m.run("open",m.watched()[0]); f.flush();
+    await Promise.all(requests);
+    assert.equal(snapshots-start,2);
+    assert.equal(inside(f,"nativeWindows.has([...tracked.values()][0].w)"),true);
+    f.plugin.stop();
+});
+
+componentTest("recreate a missing toolbar on the same popout mount without touching the other video",async()=>{
+    const f=fixture(); await settled(); const {model:m,surface}=renderHarness(f);
+    m.changeSetting("floating",true); m.run("open"); f.flush();
+    const [one,two]=f.ctx.roots.keys();
+    one.node.querySelector=()=>({querySelector:selector=>selector===".vc-sw-launch"?{}:null});
+    surface().find(e=>e.props["aria-label"]==="Stream Manager").props.onClick();
+    f.ctx.closeModal("sw"); f.flush();
+    assert.ok(!f.ctx.roots.has(one));
+    assert.ok(f.ctx.roots.has(two));
+    assert.equal(f.ctx.roots.size,2);
+    f.plugin.stop();
+});
+
+test("the minified plugin resolves its actual module imports and both installer markers", t => {
+    const require=createRequire(resolve(process.env.STREAMWINDOWS_TEST_ROOT || ".", "package.json"));
+    try { require.resolve("esbuild"); } catch { return t.skip("Needs esbuild"); }
+    const build=entry=>require("esbuild").buildSync({
+        entryPoints:[resolve("streamWindows", entry)],bundle:true,format:"cjs",platform:"node",target:"es2022",
+        packages:"external",loader:{".css":"empty"},jsx:"automatic",minify:true,write:false
+    }).outputFiles[0].text;
+    const renderer=build("index.ts");
+    for(const marker of ["SW_RENDERER_112_TEST2","StreamWindows 1.1.2","vc-stream-windows-grip","vc-stream-windows-manager"])
+        assert.ok(renderer.includes(marker),marker);
+    assert.ok(build("native.ts").includes("SW_NATIVE_112_TEST2"));
+    const f=fixture(false,new Map(),"Win32",undefined,renderer);
+    f.press("KeyP"); f.flush();
+    assert.equal(f.windows.size,2);
+    assert.equal(f.ctx.roots.size,2);
+    f.press("KeyM"); assert.ok(f.ctx.modal);
+    f.ctx.closeModal("sw"); f.flush();
+    assert.equal(f.ctx.roots.size,2);
+    f.plugin.stop();
+    assert.equal(f.ctx.roots.size,0);
+});
+
+test("stopping during temporary audio loss never writes to an ambiguous or replaced stream connection",async()=>{
+    for (const state of ["unique","duplicate","replacement","manual"]) {
+        const f=fixture(); await settled(); f.flush();
+        const {streams,m,connect,voice}=audioFixture(f);
+        m.mixMode(m.watched()[0]);
+        const original=streams[1];
+        f.states.set("12","ENDED"); inside(f,"reconcile()");
+        if(state==="duplicate") streams.push(connect("12",0));
+        if(state==="replacement") streams[1]=connect("12",0);
+        if(state==="manual") original.level=105;
+        f.plugin.stop();
+        assert.equal(original.level,state==="unique"?125:state==="manual"?105:0,state);
+        if(state==="replacement" || state==="duplicate") assert.equal(streams.at(-1).level,0);
+        assert.equal(voice.level,85);
+    }
+});
+
+test("a replaced popout app mount recovers from a parent mutation without a timer or store event",async()=>{
+    const f=fixture(); await settled(); f.flush();
+    const observers=new Map();
+    f.ctx.MutationObserver=class {
+        constructor(callback){this.callback=callback;}
+        observe(node){observers.set(node,this.callback);}
+        disconnect(){for(const [node,fn] of observers) if(fn===this.callback) observers.delete(node);}
+    };
+    const m=inside(f,"model");
+    m.run("open");
+    for(const w of f.windows.values()){
+        const mount=w.document.getElementById("app-mount");
+        Object.assign(mount,{parentElement:{},ownerDocument:w.document});
+    }
+    f.flush();
+    const [first,second]=f.ctx.roots.keys(), old=first.node;
+    const replacement={ownerDocument:old.ownerDocument,parentElement:old.parentElement};
+    old.ownerDocument.getElementById=()=>replacement;
+    observers.get(old.parentElement)([{addedNodes:[replacement],removedNodes:[old]}]);
+    f.flush();
+    assert.ok(f.ctx.roots.has(second));
+    assert.ok([...f.ctx.roots.keys()].some(root=>root.node===replacement));
+    f.plugin.stop(); assert.equal(observers.size,0);
+});
+
+test("camera lookup interruptions preserve controls and fullscreen until confirmed removal or timeout",async()=>{
+    for(const timeout of [false,true]) {
+        const f=fixture(); await settled(); const m=inside(f,"model"),rtc=f.ctx.ChannelRTCStore;
+        inside(f,"globalThis.clock=Date.now(); Date.now=()=>clock");
+        rtc.getVideoParticipants=()=>[camera("11")]; f.flush();
+        const t=m.watched().find(t=>t.camera);
+        m.run("open",t); f.flush();
+        const w=m.getWindow(t),root=[...f.ctx.roots.keys()][0];
+        await m.fullscreen(w,true);
+        rtc.getVideoParticipants=()=>{throw Error("transient")};
+        inside(f,"reconcile()");
+        assert.ok(m.fullScreen(w)); assert.ok(f.ctx.roots.has(root));
+        if(timeout) inside(f,"clock+=15000");
+        else {
+            rtc.getVideoParticipants=()=>[camera("11")]; inside(f,"reconcile()");
+            assert.ok(f.ctx.roots.has(root)); assert.ok(m.fullScreen(w));
+            rtc.getVideoParticipants=()=>[];
+        }
+        inside(f,"reconcile()");
+        assert.equal(f.ctx.roots.size,0);assert.equal(m.fullScreen(w),false);
+        f.plugin.stop();
+    }
+});
+
+test("drag cannot transfer writes to a replacement, duplicate or detached connection",async()=>{
+    for(const mode of ["replace","duplicate","detach"]) {
+        const f=fixture(); await settled(); f.flush();
+        const {m,streams,connect,writes}=audioFixture(f);
+        const tile=m.watched()[0], old=streams[0];
+        m.beginDrag(tile); m.changeLevel(tile,33);
+        if(mode==="replace") streams[0]=connect("11",22);
+        if(mode==="duplicate") streams.push(connect("11",20));
+        if(mode==="detach") streams.shift();
+        m.changeLevel(tile,140); m.endDrag();
+        assert.equal(old.level,33,mode); assert.equal(writes.length,1,mode);
+        f.plugin.stop();
+    }
+});
+
+test("pending zero volume masks a stale read until acknowledged or expired",async()=>{
+    const f=fixture(); await settled(); f.flush();
+    const {m,streams}=audioFixture(f); const t=m.watched()[0];
+    streams[0].setLocalVolume=()=>{};
+    m.changeLevel(t,0); m.refreshAudio(); assert.equal(m.level(t),0);
+    streams[0].level=0; m.refreshAudio();
+    streams[0].level=70; m.refreshAudio(); assert.equal(m.level(t),70);
+    f.plugin.stop();
+});
+
+test("a superseded native display move cannot undo a later move or manual layout",async()=>{
+    const calls=[];
+    const bridge={snapshot:async keys=>({displays:[0,1920,3840].map((left,id)=>({left,id,width:1920,height:1080,top:0})),
+        windows:keys.map(key=>({key,id:2,full:false}))}),move:()=>new Promise(resolve=>calls.push(resolve))};
+    const f=fixture(false,new Map(),"Win32",ctx=>ctx.VencordNative={pluginHelpers:{StreamWindows:bridge}});
+    await settled(); f.flush(); const m=inside(f,"model"), t=m.watched()[0];
+    m.run("open",t); f.flush(); await settled();
+    const w=m.getWindow(t),screens=m.monitors();
+    m.moveToDisplay(w,screens[1],true);m.moveToDisplay(w,screens[2],true);
+    w.moveTo(4100,50);calls[1](true);await settled();calls[0](false);await settled();f.flush();
+    assert.equal(w.screenX,4100);
+    m.moveToDisplay(w,screens[1],true);m.run("home");const target=w.screenX;
+    calls[2](false);await settled();f.flush();assert.equal(w.screenX,target);
+    f.plugin.stop();
+});
+
+test("Return all closes a delayed popout but an explicit reopen supersedes cancellation",async()=>{
+    for (const reopen of [false,true]) {
+        const f=fixture(true);await settled(); f.flush();
+        const m=inside(f,"model"),tile=m.watched()[0];
+        m.run("open",tile);m.run("return");
+        if(reopen)m.run("open",tile);
+        f.windows.set(tile.key,fakeWindow()); f.ctx.PopoutWindowStore.listener(); f.flush();
+        assert.equal(f.windows.has(tile.key),reopen);
+        f.plugin.stop();
+    }
+});
+
+test("a rejected fullscreen request cannot claim Discord's own fullscreen",async()=>{
+    const f=fixture(); await settled();f.flush();const m=inside(f,"model"),a=m.watched()[0];
+    m.run("open",a);f.flush();const w=m.getWindow(a),el=w.document.getElementById("app-mount");
+    let reject;el.requestFullscreen=()=>new Promise((_,r)=>reject=r);
+    const p=m.fullscreen(w,true);const external={};w.document.fullscreenElement=external;
+    reject(Error("another fullscreen"));await p;f.plugin.stop();
+    assert.equal(w.document.fullscreenElement,external);
+});
+
+test("malformed profile fields recover independently without discarding valid preferences",async()=>{
+    const db=new Map([["StreamWindows:manager:self",{friends:null,presets:[null,{name:"x",slots:[null]}],
+        keys:{manager:"",home:"Ctrl+Alt+J"},options:{floating:true,audio:"false"},behavior:{autoOpen:"true"},opacity:555}]]);
+    const f=fixture(false,db);await settled(); f.flush();const m=inside(f,"model");
+    assert.equal(m.profile.keys.manager,"Ctrl+Alt+M");assert.equal(m.profile.keys.home,"Ctrl+Alt+J");
+    assert.equal(m.options.audio,false);assert.equal(m.options.floating,true);assert.equal(m.config.autoOpen,false);
+    assert.equal(m.profile.presets.length,0);assert.equal(m.profile.friends.length,0);
+    assert.ok(m.profile.opacity<=100); m.run("open",m.watched()[0]);f.flush();
+    assert.equal(f.ctx.roots.size,1);assert.equal(JSON.parse(m.diagnosticReport()).storage,"ready");f.plugin.stop();
+});
+
+if (process.env.STREAMWINDOWS_DOM_ROOT) test("real React roots survive modal cycles, lost controls and replacement hosts in two documents", async t => {
+    const require=createRequire(resolve(process.env.STREAMWINDOWS_DOM_ROOT,"package.json"));
+    const {JSDOM}=require("jsdom");
+    const call=new JSDOM('<div id="modal"></div><div data-selenium-video-tile="11"><video></video></div>',{pretendToBeVisual:true});
+    const pop=new JSDOM('<div id="app-mount"></div>',{pretendToBeVisual:true});
+    const {window}=call, {document}=window;
+    globalThis.window=window; globalThis.document=document;
+    t.after(()=>{call.window.close();pop.window.close();delete globalThis.window;delete globalThis.document;});
+    const React=require("react"), ReactDOM=require("react-dom"), {createRoot}=require("react-dom/client");
+    const modal=createRoot(document.getElementById("modal"));
+    const shared={React,ReactDOM,useState:React.useState,Modal:({children})=>children};
+    const mod={exports:{}};
+    vm.runInNewContext(compiled,{module:mod,exports:mod.exports,require:id=>{
+        if(id==="@webpack/common")return shared;
+        if(id==="@components/ErrorBoundary")return ({children})=>children;
+        if(id==="./style.css")return {};
+        return require(id);
+    }});
+    const f=fixture(false,new Map(),"Win32",ctx=>{
+        Object.assign(ctx,{document,React,ReactDOM,createRoot,...mod.exports});
+        for(const name of ["Element","HTMLElement","DocumentFragment","MutationObserver"]) ctx[name]=window[name];
+        ctx.openModal=(render,options)=>{ctx.afterClose=options.onCloseCallback;modal.render(render({}));return "sw";};
+        ctx.closeModal=()=>{modal.render(null);ctx.afterClose();};
+    });
+    await settled();
+    const m=inside(f,"model"), doc=pop.window.document;
+    const w=fakeWindow(); w.document=doc;
+    f.windows.set(handle("12"),w);
+    const flush=async()=>{await settled();ReactDOM.flushSync(f.flush);await settled();};
+    ReactDOM.flushSync(()=>m.changeSetting("floating",true));await flush();
+    const verify=()=>{
+        assert.equal(document.querySelectorAll(".vc-sw-launch").length,1);
+        assert.equal(doc.querySelectorAll(".vc-sw-launch").length,1);
+        assert.equal(doc.querySelectorAll(".vc-sw-controls").length,1);
+    };
+    try {
+        verify();
+        for(let i=0;i<12;i++) {
+            ReactDOM.flushSync(()=>(i%2?doc:document).querySelector(".vc-sw-launch").click());
+            assert.ok(document.querySelector("#vc-stream-windows-manager"));
+            ReactDOM.flushSync(()=>f.ctx.closeModal("sw")); await flush(); verify();
+        }
+        doc.querySelector(".vc-sw-controls").remove(); await flush(); verify();
+        document.querySelector(".vc-sw-launch").remove(); await flush(); verify();
+        doc.getElementById("app-mount").outerHTML='<div id="app-mount"></div>'; await flush(); verify();
+        document.querySelector("[data-selenium-video-tile]").outerHTML='<div data-selenium-video-tile="11"><video></video></div>';
+        await flush();verify();
+    } finally {
+        f.plugin.stop();modal.unmount();
+    }
+    assert.equal(doc.querySelectorAll(".vc-sw-layer").length+document.querySelectorAll(".vc-sw-layer").length,0);
+});
+
+componentTest("manager renders reuse participants and display geometry between refreshes",async()=>{
+    const f=fixture();await settled();f.flush();
+    const {model:m,manager}=renderHarness(f), rtc=f.ctx.ChannelRTCStore;
+    let reads=0; const query=rtc.getStreamParticipants;
+    rtc.getStreamParticipants=(...args)=>{reads++;return query(...args);};
+    m.openManager(); const opened=reads;
+    for(let i=0;i<30;i++) manager();
+    assert.equal(reads,opened);
+    const before=m.monitors([]);
+    assert.equal(m.monitors([]),before);
+    f.ctx.window.screen.availWidth-=50;
+    assert.notEqual(m.monitors([]),before);
+    const start=reads;
+    inside(f,"reconcile()");manager();
+    assert.equal(reads-start,1);
+    f.plugin.stop();
+});
+
+test("one audio enumeration restores multiple detached mutes on shutdown",async()=>{
+    const f=fixture();await settled();f.flush();
+    const {m,counts,streams}=audioFixture(f);
+    m.mixMode();
+    f.states.set("11","ENDED");f.states.set("12","ENDED");inside(f,"reconcile()");
+    const start=counts.reads;f.plugin.stop();
+    assert.equal(counts.reads-start,1);
+    assert.deepEqual(streams.map(s=>s.level),[70,125]);
+});
+
+test("F11 uses the replacement app mount after a popout remount",async()=>{
+    const {f,w}=popouts();
+    const replacement={async requestFullscreen(){w.document.fullscreenElement=this;}};
+    w.document.getElementById=()=>replacement;
+    trigger(w,"keydown",{code:"F11"});await settled();
+    assert.equal(w.document.fullscreenElement,replacement);
+    f.plugin.stop();assert.equal(w.document.fullscreenElement,null);
+});
+
+test("a stale native snapshot does not confer ownership of an external fullscreen session",async()=>{
+    let active=false;
+    const bridge={
+        snapshot:async keys=>({displays:[{id:1,left:0,top:0,width:1920,height:1080}],
+            windows:keys.map(key=>({key,id:2,full:active}))}),
+        fullscreen:async (_key,_id,full)=>{const changed=active!==full;active=full;return {full,changed};}
+    };
+    const f=fixture(false,new Map(),"Win32",ctx=>ctx.VencordNative={pluginHelpers:{StreamWindows:bridge}});
+    await settled();f.flush();const m=inside(f,"model"),tile=m.watched()[0];
+    m.run("open",tile);f.flush();await settled();
+    active=true;await m.fullscreen(m.getWindow(tile));
+    f.plugin.stop();assert.equal(active,true);
 });

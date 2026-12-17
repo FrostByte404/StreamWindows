@@ -1,7 +1,7 @@
 name: Standalone installers
 on:
   push:
-    branches: [feature/standalone-installers]
+    branches: [feature/standalone-installers, feature/v1.1.2]
   workflow_dispatch:
 permissions:
   contents: read
@@ -55,13 +55,21 @@ jobs:
           sparse-checkout: streamWindows
       - uses: actions/checkout@v4
         with:
+          ref: 1efce7a66d0e072366764bc0190f66adfc847943
+          path: .release111
+          persist-credentials: false
+          sparse-checkout: streamWindows
+      - uses: actions/checkout@v4
+        with:
           ref: eb6b2df13e30bdeaffaa8771fdedc6ebc79dae7b
           path: .preview
           persist-credentials: false
           sparse-checkout: streamWindows
-      - run: npm install --no-save --package-lock=false esbuild@0.28.2
+      - run: npm install --no-save --package-lock=false esbuild@0.28.2 jsdom@26.1.0 react@18.3.1 react-dom@18.3.1
       - run: node --test test.mjs native/test.mjs
         env:
+          STREAMWINDOWS_DOM_ROOT: .
+          STREAMWINDOWS_RELEASE111: .release111/streamWindows
           STREAMWINDOWS_PREVIEW: .preview/streamWindows
           STREAMWINDOWS_CURRENT: .current/streamWindows
           STREAMWINDOWS_STABLE: .stable/streamWindows
@@ -72,20 +80,23 @@ jobs:
         run: |
           test "$(uname -m)" = "${{ matrix.arch }}"
           bash native/mac/package.sh
-          ditto -x -k dist/StreamWindows-1.1.1-macOS-${{ matrix.arch }}.zip "$RUNNER_TEMP/verify"
+          ditto -x -k dist/StreamWindows-1.1.2-macOS-${{ matrix.arch }}.zip "$RUNNER_TEMP/verify"
           app="$RUNNER_TEMP/verify/StreamWindows Installer.app"
           codesign --verify --strict "$app"
           binary="$app/Contents/MacOS/StreamWindows"
           test "$(lipo -archs "$binary")" = "${{ matrix.arch }}"
           "$binary" --smoke-test
-          for file in Setup.command installer.mjs native/worker.mjs streamWindows/{index.ts,layout.ts,ui.tsx,style.css,native.ts}; do
+          for file in Setup.command installer.mjs native/worker.mjs plugin-files.txt; do
             cmp "$file" "$app/Contents/Resources/$file"
           done
+          while IFS= read -r file; do
+            cmp "streamWindows/$file" "$app/Contents/Resources/streamWindows/$file"
+          done < plugin-files.txt
           shasum -a 256 dist/*.zip
       - uses: actions/upload-artifact@v4
         with:
           name: StreamWindows-macOS-${{ matrix.arch }}
-          path: dist/StreamWindows-1.1.1-macOS-${{ matrix.arch }}.zip
+          path: dist/StreamWindows-1.1.2-macOS-${{ matrix.arch }}.zip
           if-no-files-found: error
   windows:
     runs-on: windows-latest
@@ -129,13 +140,21 @@ jobs:
           sparse-checkout: streamWindows
       - uses: actions/checkout@v4
         with:
+          ref: 1efce7a66d0e072366764bc0190f66adfc847943
+          path: .release111
+          persist-credentials: false
+          sparse-checkout: streamWindows
+      - uses: actions/checkout@v4
+        with:
           ref: eb6b2df13e30bdeaffaa8771fdedc6ebc79dae7b
           path: .preview
           persist-credentials: false
           sparse-checkout: streamWindows
-      - run: npm install --no-save --package-lock=false esbuild@0.28.2
+      - run: npm install --no-save --package-lock=false esbuild@0.28.2 jsdom@26.1.0 react@18.3.1 react-dom@18.3.1
       - run: node --test test.mjs native/test.mjs
         env:
+          STREAMWINDOWS_DOM_ROOT: .
+          STREAMWINDOWS_RELEASE111: .release111/streamWindows
           STREAMWINDOWS_PREVIEW: .preview/streamWindows
           STREAMWINDOWS_CURRENT: .current/streamWindows
           STREAMWINDOWS_STABLE: .stable/streamWindows
@@ -149,7 +168,7 @@ jobs:
         run: |
           $ErrorActionPreference = 'Stop'
           $folder = New-Item -ItemType Directory -Path "$env:RUNNER_TEMP/Single application"
-          $exe = Copy-Item -PassThru dist/StreamWindows-1.1.1-Windows.exe $folder
+          $exe = Copy-Item -PassThru dist/StreamWindows-1.1.2-Windows.exe $folder
           $p = Start-Process $exe.FullName -WorkingDirectory $folder.FullName -ArgumentList '--smoke-test' -PassThru -Wait
           if ($p.ExitCode -ne 0) { throw "Embedded resource check failed" }
           $hash = (Get-FileHash -LiteralPath $exe.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
@@ -157,5 +176,5 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: StreamWindows-Windows
-          path: dist/StreamWindows-1.1.1-Windows.exe
+          path: dist/StreamWindows-1.1.2-Windows.exe
           if-no-files-found: error

@@ -5,6 +5,7 @@ StreamWindows is a desktop user plugin for Vencord and Equicord on Electron Disc
 ## Start here
 
 - **Published baseline** — [v1.1.1](https://github.com/FrostByte404/StreamWindows/releases/tag/v1.1.1) is the stable release at this handoff. Tag `v1.1.1` points to `1efce7a` on `main`. Its parent `cdb9313` is the tested source on `feature/standalone-installers`. The release commit changed only the README, [release notes](releases/v1.1.1.md) and publishing workflow.
+- **v1.1.2 Test Build 2** is in local development on `feature/v1.1.2`. The v1.1.1 tester later reported that opening Stream Manager removed both video launchers and popout controls while the shortcut kept working. Recheck this on a live call before release. Keep the published links on v1.1.1 until publication.
 - **Live testing** — The Windows tester confirmed the in-call button fix in Test Build 6. The plugin changes from that build to the release were the footer and build identifiers. The original four issues are now regression checks. `eb6b2df` is an early preview kept for upgrades.
 - Check `git status --short --branch`, `git log -3 --oneline --decorate` and newer tags before relying on this snapshot. Preserve local edits. Start new work from the intended source, including release changes on `main`. Use a linked worktree for independent experiments and a separate client checkout for builds.
 - See the [manager guide](docs/manager.md), [setup and recovery](docs/setup.md), [client baselines](docs/compatibility.md) and [upstream submission checklist](SUBMISSION.md).
@@ -14,6 +15,8 @@ StreamWindows is a desktop user plugin for Vencord and Equicord on Electron Disc
 | Area | Start with |
 | --- | --- |
 | Discord stores, participant discovery, actions, window lifecycle, shortcuts, profiles, mixer and diagnostics | `streamWindows/index.ts` |
+| Host tracking and React roots | `streamWindows/overlays.ts` |
+| Video discovery, connection volume, window helpers and account defaults | `streamWindows/video.ts`, `audio.ts`, `windows.ts`, `profiles.ts` |
 | Electron display discovery, popout ownership, movement and fullscreen | `streamWindows/native.ts` |
 | Tiling, snapping, display coordinates, camera and share layout assignments | `streamWindows/layout.ts` |
 | Manager modal, cards, in-call and popout portals, floating controls | `streamWindows/ui.tsx`, `streamWindows/style.css` |
@@ -27,7 +30,7 @@ StreamWindows is a desktop user plugin for Vencord and Equicord on Electron Disc
 
 - `readTiles()` combines watched shares with other participants' live cameras in the current call. Exclude self, locally disabled cameras, voice-only participants and duplicates. Camera discovery is optional. A missing camera API must leave shares usable.
 - A camera and share from the same person have independent window keys, pins, defaults and layout slots. `slotOwner()` preserves existing owner IDs for shares and prefixes local camera assignments with `camera:`. Strip both from portable exports. **Pop out all** includes both kinds of video. **Auto-open cameras** is separate and off by default.
-- Keep one split-window button at the upper left of each eligible in-call video and popout, even with **Floating controls** off. `ServerListAPI` hosts the React portals invisibly. Keep the server list free of visible buttons. `syncInline()` and `scanInline()` follow media mounts and fullscreen changes when Discord replaces tiles without a store event. Avoid patches tied to minified client code.
+- Keep one split-window button at the upper left of each eligible in-call video and popout, even with **Floating controls** off. Each video has an independent React root and portal. Check the control layers after opening and closing the modal. Keep the server list free of visible buttons. `syncInline()` and `scanInline()` follow media mounts and fullscreen changes when Discord replaces tiles without a store event. Avoid patches tied to minified client code.
 - Popout buttons open the modal in the main Discord window. Hiding the button in **General** leaves the context menu, plugin settings and configured shortcut available. Defaults outside text fields are **Ctrl+Alt+M** on Windows and **Control+Command+M** on Mac.
 - Detach portals before closing windows. Handle stale documents, delayed store removal, ignored returns and missing modal close callbacks. **Return all** cancels queued openings. A returned camera should stay in the call.
 
@@ -50,23 +53,23 @@ Use Git, Node.js 24 and esbuild from the repository root. See [local development
 | `bash native/mac/package.sh` | Local Mac architecture, ad hoc signing, startup check and ZIP |
 | `bash native/mac/test-package.sh` | Mock Apple silicon, Rosetta, Intel and universal packaging |
 
-Report failures and skips. The v1.1.1 suites passed with zero skips. The raw Node test command can skip missing fixtures. Package on the target OS under `dist/`. The graphical launchers also open the installer. CI checks both clients and all three packages. Live calls require separate testing.
+Test Build 2 passed 129 plugin and React tests (including the two-document [React DOM check](docs/development.md#local-development-with-codex)) and 188 total on Windows, with zero skips. The Mac packaging simulation passed with mock tools. Real client builds, Mac compilation and live Discord testing are still pending. Report failures and skips. The raw Node test command can skip missing fixtures. Package on the target OS under `dist/`. The graphical launchers also open the installer. CI checks both clients and all three packages. Live calls require separate testing.
 
 ### Live regression checks
 
 Follow the [Windows and Equicord checklist](native/TESTING.md#windows-and-equicord-regression-checks). Record client revision, OS, display scaling, video count and relevant settings. Keep names, IDs, tokens, paths, messages and private media out of reports.
 
 1. Tile three videos on scaled displays with odd dimensions and negative origins. Check seams and outside edges. Resize once with **Match video shape** on and **Auto-tile** off. Wait for delayed frame updates and verify the window stops growing.
-2. Watch one person's share and camera together, then try a camera-only call. Switch between grid, focused and fullscreen views. Check both launchers, pop out, tile, return all and immediately reopen by button and shortcut. For missing buttons compare `inlineTargets` and `inlineButtons` in **Advanced → Preview report**.
+2. Watch one person's share and camera together, then try a camera-only call. Switch between grid, focused and fullscreen views. Check both launchers, pop out, tile, return all and immediately reopen by button and shortcut. For missing buttons compare `inlineTargets` with `inlineButtons`, then `popoutTargets` with `popoutButtons` and `floatingBars` (when enabled) in **Advanced → Preview report**.
 3. Fully quit and reopen Discord after upgrading. Check `desktopHelper`, find three displays including an empty one, move both ways and disconnect a monitor. Enter, exit and re-enter fullscreen from the manager. Hover at the bottom without clicking. Hidden controls must ignore clicks.
 4. Compare the card, floating slider and Discord volume at 1%, 2%, 44%, 100% and 137% after refresh. Check **Auto · Discord** and **Auto · Connection** where available. Test manual changes, mute, solo, reconnect and disabling audio. Confirm voice stays unchanged.
 
 ## Installer and upgrade safety
 
-- Both installers ship the five plugin files above plus the platform setup script, `installer.mjs` and `native/worker.mjs`. Verify the renderer and desktop patcher together. v1.1.1 uses `SW_RENDERER_111_RELEASE` and `SW_NATIVE_111_RELEASE`. Reject mixed builds. Keep Windows log updates batched and Mac log reads bounded.
+- Both test installers use `plugin-files.txt` to ship the same ten plugin files. The manifest is bundled alongside the platform setup script, `installer.mjs` and `native/worker.mjs`. Verify the renderer and desktop patcher together. Test Build 2 uses `SW_RENDERER_112_TEST2` and `SW_NATIVE_112_TEST2`. v1.1.1 uses `SW_RENDERER_111_RELEASE` and `SW_NATIVE_111_RELEASE`. Reject mixed builds. Keep Windows log updates batched and Mac log reads bounded.
 - Preserve checkout and Discord installation locks. Protect the build a running Discord uses while permitting **Build only** on an unrelated checkout. Recheck Standard mode after switching from Advanced. Keep repair independent of rebuilds. Stage and verify managed client updates separately, retain the previous build and test restore after a failed switch.
 - Preserve repository line endings and exact file sets. Recognized Windows previews through Test Build 6 are classified as `1.1.1-test` and can upgrade in place. Reject unknown edits, mixed or incomplete sources. Keep the older four-file fixtures intact.
-- **Before changing shipped plugin files again**, capture all five source hashes from tag `v1.1.1`. The current installer recognizes this release dynamically from its bundled files. Add a fixed release inventory and upgrade tests for the next version. Extend `scripts/check.mjs` and both jobs in `.github/workflows/native.yml` to include `native.ts` for the new fixture. Existing `CURRENT` and `PREVIEW` fixtures point to `34048ff` and `eb6b2df` respectively.
+- The five exact v1.1.1 hashes are in `shipped111`. `RELEASE111` uses `1efce7a` and includes `native.ts`. Preserve the four-file `CURRENT` and `PREVIEW` fixtures for `34048ff` and `eb6b2df`. The ten Test Build 1 hashes are pinned in `preview112a` as `1.1.2-test1`. Before modifying the plugin again, pin the Test Build 2 hashes saved in `dist/StreamWindows-1.1.2-Windows-Test-2.sources.sha256` for in-place upgrades.
 
 ## Release process
 

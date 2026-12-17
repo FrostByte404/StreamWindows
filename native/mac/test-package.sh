@@ -6,7 +6,7 @@ tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 root="$tmp/Source with spaces"
 mkdir -p "$root" "$tmp/tools"
-cp -R native streamWindows "Build Mac Installer.command" Setup.command installer.mjs "$root/"
+cp -R native streamWindows "Build Mac Installer.command" Setup.command installer.mjs plugin-files.txt "$root/"
 cd "$root"
 export PATH="$tmp/tools:$PATH" TRACE="$tmp/calls"
 cat > "$tmp/tools/mock" <<'MOCK'
@@ -17,7 +17,10 @@ case "${0##*/}" in
     open) test -x "$1/Contents/MacOS/StreamWindows"; echo opened >> "$TRACE" ;;
     ditto)
         test -x "$4/Contents/MacOS/StreamWindows"
-        cmp streamWindows/native.ts "$4/Contents/Resources/streamWindows/native.ts"
+        cmp plugin-files.txt "$4/Contents/Resources/plugin-files.txt"
+        while IFS= read -r file; do
+            cmp "streamWindows/$file" "$4/Contents/Resources/streamWindows/$file" || exit 1
+        done < plugin-files.txt
         cmp native/icons/StreamWindows.icns "$4/Contents/Resources/StreamWindows.icns"
         touch "$5" ;;
     uname) echo "$MACHINE" ;;

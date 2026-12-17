@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// StreamWindows 1.1.1 for Vencord and Equicord. Userplugin for the Electron Discord desktop client.
+// StreamWindows 1.1.2 for Vencord and Equicord. Userplugin for the Electron Discord desktop client.
 
-import { addServerListElement, removeServerListElement, ServerListRenderPosition } from "@api/ServerList";
 import { findGroupChildrenByChildId, type NavContextMenuPatchCallback } from "@api/ContextMenu";
 import * as DataStore from "@api/DataStore";
 import { showNotification } from "@api/Notifications";
@@ -10,13 +9,14 @@ import definePlugin, { OptionType } from "@utils/types";
 import { findByProps } from "@webpack";
 import { ApplicationStreamingStore, ChannelRTCStore, closeModal, FluxDispatcher, MediaEngineStore, Menu, openModal, PopoutWindowStore, React, ReactDOM, SelectedChannelStore, UserStore } from "@webpack/common";
 
+import { type AudioActions, type AudioTarget, type Connection, createTarget, indexConnections, type SliderWrite, type VolumeUnits } from "./audio";
 import { type Area, constrain, correctedSize, displayFor, exportLayout, focusAreas, grid, importLayout, matchSlots, sameArea, scaleArea, type Slot, slotOwner, snapArea, template, type Tile, valid } from "./layout";
-import { Manager, StreamSurface } from "./ui";
+import { checkLayers, clearLayers, layerCounts, syncLayers } from "./overlays";
+import { type Action, type Behavior, behaviorDefaults, behaviorKeys, type Command, defaults, freshProfile, isMac, keyLabel, labels, migrationKey, options, type Preset, type Profile, readProfile } from "./profiles";
+import { Manager } from "./ui";
+import { incompleteCameras, readTiles, reconnecting } from "./video";
+import { bar, borderlessCSS, bounds, desktop, type DesktopWindow, grip, measureScreens, sameValues, titleVisible, workArea } from "./windows";
 
-const isMac = typeof navigator !== "undefined" && /^Mac/i.test(navigator.platform);
-function keyLabel(value: string) {
-    return isMac ? value.replace("Ctrl+", "Control+").replace("Meta+", "Command+").replace("Alt+", "Option+").replace("Enter", "Return") : value;
-}
 const settings = definePluginSettings({
     borderless: {
         type: OptionType.BOOLEAN,
@@ -56,7 +56,6 @@ const settings = definePluginSettings({
     }
 });
 
-export type Command = "open" | "pin" | "grid" | "return" | "home";
 const pending = new Map<string, Tile>();
 const timers = new Set<number>();
 let enabled = false;
@@ -64,48 +63,13 @@ let layoutTimer: number | undefined;
 
 // Limit the stylesheet to a watched stream's own document. The outer
 // native frame, if supplied by the OS, is intentionally left alone.
-const bar = '[data-popout-root] :is([class^="popout_"],[class*=" popout_"]) > :is([class^="titleBar_"],[class*=" titleBar_"])';
-const grip = "vc-stream-windows-grip";
-function borderlessCSS(compact: boolean, full = false) {
-    // A native drag region can stop delivering mouse events. Its visibility
-    // must not depend on a hover timer or mouseleave.
-    return `
-        ${bar} {
-            display: ${compact ? "none" : "flex"} !important;
-            flex-shrink: 0 !important; min-height: 28px !important;
-            margin: 8px 8px 0 !important; width: auto !important;
-            -webkit-app-region: drag !important; app-region: drag !important;
-        }
-        ${bar} :is(button, a, input, [role="button"], [class*="winButton"]) {
-            -webkit-app-region: no-drag !important; app-region: no-drag !important;
-        }
-        #${grip} {
-            position: fixed; top: 12px; left: 50%; transform: translateX(-50%);
-            width: min(144px, 48vw); height: 22px; border-radius: 11px;
-            background: rgb(20 22 28 / 75%); z-index: 2147483646;
-            display: grid; place-items: center; user-select: none;
-            -webkit-app-region: drag; app-region: drag;
-        }
-        #${grip}::before {
-            content: ""; width: 45%; height: 4px; border-radius: 2px;
-            background: rgb(255 255 255 / 80%);
-        }
-        ${compact ? "" : `html:has(${bar}) #${grip} { display: none !important; }`}
-        ${full ? `${bar}, #${grip} { display: none !important; }` : ""}
-        html:has(:fullscreen) ${bar}, html:has(:fullscreen) #${grip} { display: none !important; }
-    `;
-}
-const tracked = new Map<string, { tile: Tile; w: Window; doc: Document; syncFullscreen: () => void; dispose: () => void; }>();
+const tracked = new Map<string, { tile: Tile; w: Window; doc: Document; syncFullscreen: () => void; dispose: (refresh?: boolean) => void; }>();
 let refreshTimer: number | undefined;
 let waitingForMount = false;
 
-function bounds(w: Window): Area {
-    return { left: w.screenX, top: w.screenY, width: w.outerWidth, height: w.outerHeight };
-}
-
 function attachBorderless(w: Window) {
     const doc = w.document;
-    const mount = doc.getElementById("app-mount")!;
+    let mount = doc.getElementById("app-mount");
     let changing = false, active = true, ownsFullscreen = false;
     function fullscreenChanged() {
         if (doc.fullscreenElement !== mount) ownsFullscreen = false;
@@ -119,6 +83,8 @@ function attachBorderless(w: Window) {
             if (doc.fullscreenElement) await doc.exitFullscreen();
             else {
                 // Discord's popout store uses this element to detect fullscreen.
+                mount = doc.getElementById("app-mount");
+                if (!mount) return;
                 await mount.requestFullscreen({ navigationUI: "hide" });
                 ownsFullscreen = doc.fullscreenElement === mount;
                 if (!active && ownsFullscreen && !w.closed) await doc.exitFullscreen();
@@ -137,7 +103,7 @@ function attachBorderless(w: Window) {
     }
     const keys = (e: KeyboardEvent) => {
         if (e.repeat || e.isComposing || (e.target as HTMLElement | null)?.closest?.("input,textarea,select,[contenteditable=true]")) return;
-        if (chord(e) === profile.keys.fullscreen || (e.key === "Escape" && doc.fullscreenElement === mount)) handleToggle(e);
+        if (chord(e) === profile.keys.fullscreen || (e.key === "Escape" && doc.fullscreenElement && doc.fullscreenElement === doc.getElementById("app-mount"))) handleToggle(e);
     };
     const doubleClick = (e: MouseEvent) => {
         const target = e.target as Element | null;
@@ -161,14 +127,16 @@ function attachBorderless(w: Window) {
     w.addEventListener("keydown", keys, true);
     w.addEventListener("dblclick", doubleClick, true);
     if (!isMac) w.addEventListener("click", maximize, true);
-    return () => {
+    return (refresh = false) => {
         active = false;
         doc.removeEventListener("fullscreenchange", fullscreenChanged);
         w.removeEventListener("keydown", keys, true);
         w.removeEventListener("dblclick", doubleClick, true);
         if (!isMac) w.removeEventListener("click", maximize, true);
-        if (!w.closed && ownsFullscreen && doc.fullscreenElement === mount)
-            void doc.exitFullscreen().catch(() => {});
+        if (!w.closed && ownsFullscreen && mount && doc.fullscreenElement === mount) {
+            if (refresh) domOwned.set(w, mount);
+            else void doc.exitFullscreen().catch(() => {});
+        }
     };
 }
 
@@ -176,6 +144,7 @@ function attachBorderless(w: Window) {
 const historySaves = new Set<() => void>();
 function watchWindow(tile: Tile, w: Window) {
     const doc = w.document;
+    if (!firstBounds.has(w)) firstBounds.set(w, bounds(w));
     const removeBorderless = settings.store.borderless ? attachBorderless(w) : undefined;
     const db = "StreamWindows:v1:" + account;
     const custom = planned.get(tile.key);
@@ -184,23 +153,26 @@ function watchWindow(tile: Tile, w: Window) {
     const friend = profile.options.profiles ? profile.friends.find(x => x.owner === slotOwner(tile)) : undefined;
     if (custom || (first && friend)) {
         planned.delete(tile.key);
-        putSlot(tile, (custom ?? friend)!, !settings.store.autoTile);
+        const slot = custom ?? friend!;
+        // Explicit pinning may arrive before or after the popout document mounts.
+        putSlot(tile, !custom && pinned.has(tile.key) ? { ...slot, pin: pinned.get(tile.key)! } : slot, !settings.store.autoTile);
     }
     const remember = settings.store.remember && !settings.store.autoTile && !friend;
     let alive = true, historyReady = false;
-    let last = bounds(w);
+    let last = bounds(w), written = false;
     type Layout = Record<string, Area>;
     const save = (force = false) => {
         if (!remember || !historyReady || w.closed || doc.hidden || settings.store.autoTile || !movable(w)
             || displaced.has(w) || delayedWindows.has(w) || focusView?.originals.has(w)) return;
         const area = bounds(w);
         if (!valid(area) || area.left <= -30000 || area.top <= -30000) return;
-        if (!force && area.left === last.left && area.top === last.top && area.width === last.width && area.height === last.height) return;
+        if ((!force || written) && sameArea(area, last)) return;
+        written = true;
         last = area;
         DataStore.update<Layout>(db, old => {
             const entries = Object.entries(old ?? {}).filter(([k]) => k !== tile.key).slice(-49);
             return { ...Object.fromEntries(entries), [tile.key]: area };
-        }).catch(e => console.error("[StreamWindows] Save failed", e));
+        }).catch(e => { written = false; console.error("[StreamWindows] Save failed", e); });
     };
     const closing = () => save(true);
     if (remember) {
@@ -209,7 +181,7 @@ function watchWindow(tile: Tile, w: Window) {
             if (!alive || w.closed || fullScreen(w) || settings.store.autoTile) return;
             if (custom || !first || focusView?.originals.has(w)) return;
             const area = layout?.[tile.key];
-            if (!valid(area) || JSON.stringify(bounds(w)) !== JSON.stringify(original)) return;
+            if (!valid(area) || !sameArea(bounds(w), original)) return;
             if (displaced.has(w)) return;
             if (activeDisplayList() && !titleVisible(area, monitors()))
                 moveToDisplay(w, workArea(window.screen));
@@ -237,21 +209,21 @@ function watchWindow(tile: Tile, w: Window) {
         scheduleSync();
     };
     if (desktop()) w.addEventListener("keydown", exitNative, true);
-    if (desktop() || settings.store.borderless) doc.addEventListener("fullscreenchange", syncFullscreen);
+    if (desktop() || settings.store.borderless || domOwned.has(w)) doc.addEventListener("fullscreenchange", syncFullscreen);
     tracked.set(tile.key, {
         tile, w, doc, syncFullscreen,
-        dispose() {
+        dispose(refresh = false) {
             alive = false;
             historySaves.delete(save);
-            if (expanded.has(w)) restoreWindow(w, false);
+            if (!refresh && expanded.has(w)) restoreWindow(w, false);
             if (!w.closed) {
-                save(true);
+                save(!refresh);
                 w.removeEventListener("beforeunload", closing);
             }
-            removeBorderless?.();
+            removeBorderless?.(refresh);
             w.removeEventListener("keydown", exitNative, true);
             doc.removeEventListener("fullscreenchange", syncFullscreen);
-            releaseFullscreen(w, doc);
+            if (!refresh) releaseFullscreen(w, doc);
         }
     });
 }
@@ -261,6 +233,7 @@ function untrack(key: string) {
     pinned.delete(key);
     tracked.delete(key);
     if (entry) {
+        moves.delete(entry.w);
         placements.delete(entry.w);
         pendingSizes.delete(entry.w);
         positions.delete(entry.w);
@@ -271,6 +244,7 @@ function untrack(key: string) {
 function syncWindows(tiles = watched()) {
     if (!enabled || !account) return;
     let changed = false;
+    closeLateWindows();
     const windows = new Map(tiles.map(t => [t.key, getWindow(t)] as const));
     for (const [key, entry] of tracked) {
         if (windows.get(key) === entry.w && entry.doc === liveDocument(entry.w)) continue;
@@ -293,7 +267,7 @@ function syncWindows(tiles = watched()) {
         queueTile();
     }
     if (desktop() && (changed || managerKey || tracked.size)) void scanDesktop(changed);
-    publish(tiles, changed);
+    publish(tiles, windows, changed);
 }
 
 function scheduleSync() {
@@ -311,7 +285,14 @@ function releaseWindows() {
 
 function refreshWindows() {
     if (!enabled) return;
-    releaseWindows();
+    // Rebind options on the same live window without closing its fullscreen
+    // session, dropping its React root or scheduling automatic tiling.
+    for (const [key, entry] of [...tracked]) {
+        if (liveDocument(entry.w) !== entry.doc || getWindow(entry.tile) !== entry.w) continue;
+        safely(() => entry.dispose(true));
+        tracked.delete(key);
+        safely(() => watchWindow(entry.tile, entry.w));
+    }
     invalidate();
     scheduleSync();
 }
@@ -375,51 +356,25 @@ function voiceChannel() {
     try { return SelectedChannelStore?.getVoiceChannelId?.(); }
     catch { fault("getVoiceChannelId"); return undefined; }
 }
+let cameraGapUntil = 0;
 function watched(): Tile[] {
     if (health().length) return [];
-    try { return readTiles(); }
+    try {
+        const channel = voiceChannel(), self = currentAccount();
+        const tiles = readTiles(channel, self);
+        if (!incompleteCameras.has(tiles)) cameraGapUntil = 0;
+        else if (self === account && channel && tracked.size) {
+            // Keep existing camera windows during short lookup failures.
+            for (const { tile, w, doc } of tracked.values()) {
+                if (!tile.camera || tile.channelId !== channel || getWindow(tile) !== w || liveDocument(w) !== doc) continue;
+                cameraGapUntil ||= Date.now() + 5000;
+                if (Date.now() < cameraGapUntil && !tiles.some(t => t.key === tile.key)) tiles.push(tile);
+            }
+        }
+        return tiles;
+    }
     catch { fault("stream data"); return []; }
 }
-function readTiles(): Tile[] {
-    const channelId = voiceChannel();
-    const self = currentAccount();
-    if (!channelId || !self) return [];
-    const result: Tile[] = [];
-    for (const p of ChannelRTCStore.getStreamParticipants(channelId)) {
-        if (p.stream && (typeof p.id !== "string" || typeof p.stream.ownerId !== "string" || typeof p.stream.channelId !== "string"))
-            throw Error("Unexpected participant format");
-        if (!p.stream || p.stream.channelId !== channelId || p.stream.ownerId === self) continue;
-        const active = ApplicationStreamingStore.getActiveStreamForStreamKey(p.id);
-        if (!active || !("state" in active) || typeof active.state !== "string"
-            || !["ACTIVE", "PAUSED", "RECONNECTING"].includes(active.state)) continue;
-        result.push({
-            channelId, participantId: p.id, ownerId: p.stream.ownerId,
-            key: `DISCORD_CALL_TILE_POPOUT_${channelId}_${p.id}`
-        });
-    }
-    // Discord indexes live USER tiles separately from screen shares. A
-    // participant can appear in both lists with distinct native window keys.
-    type VideoParticipant = {
-        id: string; user?: { id: string; }; stream?: unknown; localVideoDisabled?: boolean;
-        voiceState?: { selfVideo?: boolean; channelId?: string; };
-    };
-    const store = ChannelRTCStore as unknown as { getVideoParticipants?(id: string): VideoParticipant[]; };
-    try {
-        const seen = new Set(result.map(t => t.participantId));
-        for (const p of store.getVideoParticipants?.(channelId) ?? []) {
-            if (!p || typeof p.id !== "string" || !p.id || p.id !== p.user?.id || p.id === self ||
-                p.stream || p.localVideoDisabled || p.voiceState?.selfVideo === false || seen.has(p.id)) continue;
-            if (p.voiceState?.channelId && p.voiceState.channelId !== channelId) continue;
-            seen.add(p.id);
-            result.push({
-                channelId, participantId: p.id, ownerId: p.id, camera: true,
-                key: `DISCORD_CALL_TILE_POPOUT_${channelId}_${p.id}`
-            });
-        }
-    } catch { /* Keep screen shares available on clients without camera support. */ }
-    return result;
-}
-
 function liveDocument(w: Window) {
     try { return w.closed ? undefined : w.document ?? undefined; }
     catch { return undefined; } // Electron may detach the window before its store updates.
@@ -448,6 +403,24 @@ function detached(tile: Tile) {
         || poppedOut(tile);
 }
 
+// Discord may deliver an open after Return. Ignore expired cancellations
+// and clear them immediately on an explicit reopen or a change of call.
+const cancelledOpens = new Map<string, { tile: Tile; until: number; }>();
+function cancelOpening(tile: Tile) {
+    if (pending.has(tile.key) && !getWindow(tile))
+        cancelledOpens.set(tile.key, { tile, until: Date.now() + 5000 });
+    undoPending(tile);
+}
+function closeLateWindows() {
+    if (!cancelledOpens.size) return;
+    const channel = voiceChannel();
+    for (const [key, { tile, until }] of cancelledOpens) {
+        if (channel !== tile.channelId || Date.now() >= until) { cancelledOpens.delete(key); continue; }
+        if (!getWindow(tile)) continue;
+        cancelledOpens.delete(key);
+        dispatch("POPOUT_WINDOW_CLOSE", { key });
+    }
+}
 function undoPending(tile: Tile) {
     planned.delete(tile.key);
     if (!pending.delete(tile.key) || getWindow(tile)) return;
@@ -455,8 +428,10 @@ function undoPending(tile: Tile) {
         dispatch("CHANNEL_RTC_RETURN_PARTICIPANT", participant(tile));
 }
 
+const firstBounds = new WeakMap<Window, Area>();
 function open(tile: Tile, pin: boolean, opened?: (tile: Tile, w: Window) => void) {
     if (detached(tile) || health().length) return;
+    cancelledOpens.delete(tile.key);
     const plannedPin = planned.get(tile.key)?.pin;
     pending.set(tile.key, tile);
     const failed = () => {
@@ -482,6 +457,8 @@ function open(tile: Tile, pin: boolean, opened?: (tile: Tile, w: Window) => void
     try {
         dispatch("CHANNEL_RTC_POPOUT_PARTICIPANT", participant(tile));
         dispatch("CALL_TILE_POPOUT_WINDOW_OPEN", participant(tile));
+        const w = opened && getWindow(tile);
+        if (w) firstBounds.set(w, bounds(w));
         later(() => verify(0), 150);
     } catch (error) {
         undoPending(tile);
@@ -592,7 +569,7 @@ function tileWindows(tiles: Tile[], quiet = false) {
         const w = getWindow(tile);
         if (!w || !movable(w)) continue;
         const area = workArea(w.screen);
-        const id = JSON.stringify(area);
+        const id = [area.left, area.top, area.width, area.height].join(",");
         if (!groups.has(id)) groups.set(id, { area, windows: [] });
         groups.get(id)!.windows.push(w);
     }
@@ -612,8 +589,15 @@ function run(command: Command, selected?: Tile) {
     safely(() => {
         if (!IS_DISCORD_DESKTOP) return notify("Use the Electron desktop app with Equicord or Vencord.");
         if (command === "return") {
-            if (selected) automatic.delete(selected.participantId);
-            else automatic.clear();
+            if (selected) {
+                automatic.delete(selected.participantId);
+                recovery.delete(slotOwner(selected));
+            } else {
+                automatic.clear();
+                recovery.clear();
+                planned.clear();
+                for (const tile of [...pending.values()]) if (!getWindow(tile)) cancelOpening(tile);
+            }
         }
         const tiles = watched().filter(t => !selected || selected.key === t.key);
         if (!tiles.length) return notify("Join a call with a live camera or watch a screen share first.");
@@ -651,7 +635,7 @@ function run(command: Command, selected?: Tile) {
                     pending.delete(t.key);
                     returning.add(w);
                     closing.push({ tile: t, w, doc: liveDocument(w)! });
-                } else undoPending(t);
+                } else cancelOpening(t);
             }
             const finish = () => {
                 if (generation !== session) return;
@@ -737,7 +721,7 @@ function onKey(e: KeyboardEvent) {
 // Return, a settings change, or a regular refresh cannot re-open one.
 let liveCameras = new Set<string>();
 function syncCameras(tiles: Tile[]) {
-    if (!profile.options.autoCameras) return;
+    if (!profile.options.autoCameras || incompleteCameras.has(tiles) || health().length) return;
     const next = new Set<string>();
     for (const tile of tiles) {
         if (!tile.camera) continue;
@@ -756,9 +740,10 @@ function queueAutoOpen(streamKey: string) {
         automatic.delete(streamKey);
         if (session !== generation || account !== currentAccount() || channel !== voiceChannel()
             || !settings.store.autoOpen || !IS_DISCORD_DESKTOP) return;
-        const tile = watched().find(t => t.participantId === streamKey);
+        const tiles = watched();
+        const tile = tiles.find(t => t.participantId === streamKey);
         if (tile) {
-            if (profile.options.restore && recovery.get(slotOwner(tile))?.interrupted) recover(watched(), Date.now());
+            if (profile.options.restore && recovery.get(slotOwner(tile))?.interrupted) recover(tiles, Date.now());
             if (!detached(tile)) open(tile, false);
         } else if (tries < 20) {
             automatic.set(streamKey, token);
@@ -768,28 +753,6 @@ function queueAutoOpen(streamKey: string) {
     later(() => attempt(0), 400);
 }
 
-// Manager data is local. Keep presets scoped by signed-in account.
-export type Preset = { name: string; slots: Slot[]; };
-export type Action = Exclude<Command, "pin"> | "manager" | "fullscreen";
-const defaults: Record<Action, string> = isMac ? {
-    manager: "Ctrl+Meta+M", open: "Ctrl+Meta+P", grid: "Ctrl+Meta+G",
-    return: "Ctrl+Meta+R", home: "Ctrl+Meta+H", fullscreen: "Ctrl+Meta+Enter"
-} : {
-    manager: "Ctrl+Alt+M", open: "Ctrl+Alt+P", grid: "Ctrl+Alt+G",
-    return: "Ctrl+Alt+R", home: "Ctrl+Alt+H", fullscreen: "F11"
-};
-const labels: Record<Action, string> = {
-    manager: "Stream Manager", open: "Pop out all", grid: "Tile windows",
-    return: "Return all", home: "Bring here", fullscreen: "Fullscreen in popout"
-};
-const options = {
-    button: true, floating: false, snap: false, aspect: false, restore: false,
-    profiles: true, audio: false, eco: false, debug: false, pinNew: false, autoCameras: false
-};
-const behaviorDefaults = { autoOpen: false, autoTile: false, borderless: false, compactBar: false, remember: false, shortcuts: true };
-type Behavior = typeof behaviorDefaults;
-const behaviorKeys = Object.keys(behaviorDefaults) as (keyof Behavior)[];
-const migrationKey = "StreamWindows:accountOptions";
 let syncingOptions = false, migrated = false;
 function behavior() {
     const result = { ...behaviorDefaults };
@@ -809,13 +772,6 @@ function applyBehavior(values: Behavior) {
         }
     } finally { syncingOptions = false; }
 }
-function freshProfile() {
-    return {
-        behavior: { ...behaviorDefaults }, options: { ...options }, keys: { ...defaults }, presets: [] as Preset[],
-        friends: [] as Slot[], volumes: [] as { owner: string; level: number; }[], opacity: 92
-    };
-}
-type Profile = ReturnType<typeof freshProfile>;
 let profile = freshProfile(), account = "", ready = false, generation = 0, readOnly = false;
 let tickId: number | undefined, period = 0;
 const pinned = new Map<string, boolean>();
@@ -830,6 +786,9 @@ function currentAccount() {
     catch { fault("getCurrentUser"); return ""; }
 }
 function loadProfile() {
+    cameraGapUntil = 0;
+    cancelledOpens.clear();
+    visibleTiles = [];
     const id = account = currentAccount(), version = ++generation;
     ready = readOnly = false;
     profile = freshProfile();
@@ -842,15 +801,10 @@ function loadProfile() {
     Promise.all([DataStore.get<Profile>("StreamWindows:manager:" + id),
         DataStore.get<boolean>(migrationKey)]).then(([data, marker]) => {
         if (version !== generation || !enabled) return;
-        if (data) {
-            profile = { ...freshProfile(), ...data, options: { ...options, ...data.options }, keys: { ...defaults, ...data.keys } };
-            profile.volumes = Array.isArray(data.volumes) ? data.volumes.filter(v =>
-                typeof v?.owner === "string" && Number.isFinite(v.level) && v.level >= 0 && v.level <= 200).slice(0, 50) : [];
-            profile.presets = profile.presets.filter(p => Array.isArray(p.slots)).slice(0, 24);
-        }
+        if (data) profile = readProfile(data);
         migrated = migrated || !!marker;
         const importing = !data?.behavior && !migrated && hasLegacy;
-        if (data?.behavior) applyBehavior({ ...behaviorDefaults, ...data.behavior });
+        if (data?.behavior) applyBehavior(profile.behavior);
         else if (importing) applyBehavior(legacy);
         ready = true;
         if (importing) persist();
@@ -924,24 +878,6 @@ function setPin(t: Tile, value: boolean) {
     pinned.set(t.key, value);
     invalidate();
 }
-function workArea(s: Screen): Area {
-    const display = s as Screen & { availLeft?: number; availTop?: number; left?: number; top?: number; };
-    return { left: display.availLeft ?? display.left ?? 0, top: display.availTop ?? display.top ?? 0,
-        width: s.availWidth, height: s.availHeight };
-}
-// Vencord and Equicord expose userplugin native methods through the preload.
-// Keep IDs in memory only. Portable layouts contain rectangles, never IDs.
-type DesktopWindow = { key: string; id: number; full: boolean; };
-type Desktop = {
-    snapshot(keys: string[]): Promise<{ displays: (Area & { id: number; })[]; windows: DesktopWindow[]; }>;
-    move(key: string, id: number, display: number): Promise<boolean>;
-    fullscreen(key: string, id: number, full: boolean): Promise<boolean>;
-    detach?(): Promise<void>;
-};
-function desktop(): Desktop | undefined {
-    if (typeof VencordNative === "undefined") return;
-    return VencordNative.pluginHelpers?.StreamWindows as unknown as Desktop | undefined;
-}
 const displayIds = new WeakMap<Area, number>();
 const nativeWindows = new WeakMap<Window, DesktopWindow>();
 const nativeOwned = new WeakSet<Window>();
@@ -955,12 +891,23 @@ function fullScreen(w: Window) {
 function activeDisplayList() {
     return !!desktopAreas || !!displays?.screens.length;
 }
-async function scanDesktop(force = false) {
+let scanning: { serial: number; session: number; entries: typeof tracked; promise: Promise<boolean>; } | undefined;
+function scanDesktop(force = false) {
+    if (scanning && scanning.serial === scan && scanning.session === generation
+        && scanning.entries.size === tracked.size && [...tracked].every(([key, entry]) => scanning!.entries.get(key) === entry))
+        return scanning.promise;
     const api = desktop();
-    if (!api || !enabled || (!force && Date.now() < nextScan)) return false;
+    if (!api || !enabled || (!force && Date.now() < nextScan)) return Promise.resolve(false);
     nextScan = Date.now() + 1000;
     const serial = ++scan, session = generation;
     const entries = new Map(tracked);
+    const promise = readDesktop(api, serial, session, entries).finally(() => {
+        if (scanning?.serial === serial) scanning = undefined;
+    });
+    scanning = { serial, session, entries, promise };
+    return promise;
+}
+async function readDesktop(api: NonNullable<ReturnType<typeof desktop>>, serial: number, session: number, entries: typeof tracked) {
     try {
         const result = await api.snapshot([...entries.keys()]);
         if (serial !== scan || session !== generation || !enabled) return false;
@@ -1000,17 +947,18 @@ async function scanDesktop(force = false) {
         return false;
     }
 }
-async function desktopMove(w: Window, doc: Document, area: Area, id: number) {
+async function desktopMove(w: Window, id: number, current: () => boolean) {
     const api = desktop();
     if (!api) return false;
     if (!nativeWindows.has(w)) await scanDesktop(true);
     const target = nativeWindows.get(w);
-    if (!target || !enabled || liveDocument(w) !== doc || !movable(w)) return false;
+    if (!target || !current() || !movable(w)) return false;
     try {
-        placements.set(w, area);
         if (!await api.move(target.key, target.id, id)) return false;
-        if (enabled && liveDocument(w) === doc && placements.get(w) === area) {
-            positions.set(w, { last: bounds(w), settleUntil: Date.now() + 600 });
+        if (current()) {
+            const actual = bounds(w);
+            placements.set(w, actual);
+            positions.set(w, { last: actual, settleUntil: Date.now() + 600 });
             displaced.delete(w);
             pendingSizes.delete(w);
             feedback("Moved stream to the selected display.");
@@ -1029,12 +977,16 @@ function releaseFullscreen(w: Window, doc: Document) {
 }
 type ExtendedWindow = Window & { getScreenDetails?(): Promise<{ screens: Screen[]; }>; };
 let displays: { screens: Screen[]; } | undefined;
+let fallbackDisplays: Area[] = [];
 function monitors(windows?: (Window | undefined)[]) {
     if (desktopAreas) return desktopAreas;
     const sources = displays?.screens.length ? displays.screens : [window.screen,
         ...(windows ?? watched().map(getWindow)).map(w => w?.screen).filter((s): s is Screen => !!s)];
     const areas = sources.map(workArea).filter(valid);
-    return [...new Map(areas.map(a => [JSON.stringify(a), a])).values()];
+    const next = areas.filter((area, i) => areas.findIndex(other => sameArea(other, area)) === i);
+    if (next.length !== fallbackDisplays.length || next.some((area, i) => !sameArea(area, fallbackDisplays[i])))
+        fallbackDisplays = next;
+    return fallbackDisplays;
 }
 async function detectDisplays() {
     const session = generation;
@@ -1062,11 +1014,15 @@ function movable(w: Window) {
 }
 // A resize can be asynchronous. The OS may also add a frame or round the
 // request to physical pixels, so the observed bounds need not equal a.
+// A newer move, layout or return supersedes every pending native response
+// and renderer retry, including repeated moves to the same display.
+const moves = new WeakMap<Window, object>();
 const placements = new WeakMap<Window, Area>();
 const pendingSizes = new WeakMap<Window, Area>();
 function place(w: Window, a: Area) {
     if (!movable(w) || !valid(a)) return false;
     displaced.delete(w);
+    moves.delete(w);
     placements.set(w, a);
     pendingSizes.delete(w);
     if (w.outerWidth !== a.width || w.outerHeight !== a.height) {
@@ -1078,20 +1034,20 @@ function place(w: Window, a: Area) {
     positions.set(w, { last: bounds(w), settleUntil: Date.now() + 600 });
     return true;
 }
-function titleVisible(area: Area, screens: Area[]) {
-    return screens.some(s => area.left < s.left + s.width - 40 && area.left + area.width > s.left + 40
-        && area.top >= s.top && area.top < s.top + s.height - 24);
-}
 function moveToDisplay(w: Window, screen: Area, interactive = false) {
     if (focusView?.originals.has(w)) endFocus();
     const doc = liveDocument(w);
     if (!doc) return;
+    const session = generation, token = {};
+    const current = () => moves.get(w) === token && enabled && session === generation && liveDocument(w) === doc && !returning.has(w);
     if (!interactive) return center();
-    const session = generation;
+    moves.set(w, token);
+    placements.delete(w);
+    pendingSizes.delete(w);
     const id = displayIds.get(screen);
     if (id != null && movable(w)) {
-        void desktopMove(w, doc, screen, id).then(moved => {
-            if (moved || !enabled || session !== generation || liveDocument(w) !== doc || returning.has(w)) return;
+        void desktopMove(w, id, current).then(moved => {
+            if (moved || !current()) return;
             if (!desktopAreas?.includes(screen)) return feedback("Displays changed. Choose the destination again.");
             center();
         });
@@ -1102,7 +1058,7 @@ function moveToDisplay(w: Window, screen: Area, interactive = false) {
     else later(center, 200);
 
     function center() {
-        if (interactive && liveDocument(w) !== doc) return;
+        if (interactive && !current()) return;
         if (!movable(w)) {
             if (interactive) feedback("Restore the popout and exit fullscreen before moving it.");
             return;
@@ -1114,7 +1070,7 @@ function moveToDisplay(w: Window, screen: Area, interactive = false) {
         try { if (!place(w, target)) return feedback("Choose a valid display."); }
         catch { /* Verify the result and try a relative move below. */ }
         function check(retry: boolean) {
-            if (placements.get(w) !== target || liveDocument(w) !== doc || !movable(w)) return;
+            if (!enabled || generation !== session || placements.get(w) !== target || liveDocument(w) !== doc || !movable(w)) return;
             const a = bounds(w);
             const onScreen = (area: Area) => area.left + area.width / 2 >= screen.left
                 && area.left + area.width / 2 < screen.left + screen.width
@@ -1148,8 +1104,8 @@ function putSlot(t: Tile, slot: Slot, position = true) {
 // Keep temporary fallback positions separate from the preferred display.
 type Placement = Pick<Slot, "screen" | "area">;
 const displaced = new WeakMap<Window, { original: Placement; fallback: Area; }>();
-const recent = new WeakMap<Window, Placement & { topology: string; }>();
-let topology = "";
+const recent = new WeakMap<Window, Placement & { topology: Area[]; }>();
+let topology: Area[] | undefined;
 
 function positionOnDisplay(w: Window, original: Placement, screens: Area[]) {
     const { area, screen } = original;
@@ -1170,7 +1126,7 @@ function updateDisplays() {
     if (!activeDisplayList()) return;
     const screens = monitors();
     if (!screens.length) return;
-    const next = JSON.stringify(screens);
+    const next = screens;
     const changed = topology !== next;
     topology = next;
     for (const { w } of tracked.values()) {
@@ -1309,7 +1265,11 @@ function initialGrid(tiles: Tile[]) {
     function arrange(remaining: number) {
         if (session !== generation || settings.store.autoTile || settings.store.remember || focusView) return;
         if (profile.options.profiles && tiles.some(t => profile.friends.some(s => s.owner === slotOwner(t)))) return;
-        for (const [tile, w] of opened) if (getWindow(tile) !== w || placements.has(w)) return;
+        for (const [tile, w] of opened) {
+            if (getWindow(tile) !== w || placements.has(w)) return;
+            const original = firstBounds.get(w);
+            if (original && !sameArea(original, bounds(w))) return;
+        }
         if (tiles.some(t => tracked.get(t.key)?.w !== opened.get(t))) {
             if (remaining) later(() => arrange(remaining - 1), 200);
             return;
@@ -1317,6 +1277,7 @@ function initialGrid(tiles: Tile[]) {
         tileWindows(tiles, true);
     }
     return (tile: Tile, w: Window) => {
+        if (!firstBounds.has(w)) firstBounds.set(w, bounds(w));
         opened.set(tile, w);
         if (opened.size === tiles.length) later(() => arrange(20), 500);
     };
@@ -1333,14 +1294,12 @@ function queueTile() {
 // Recovery only reopens a popout after Discord resumes the watched share.
 // Never initiate a stream subscription or follow someone to another call.
 const recovery = new Map<string, { slot: Slot; channel: string; last: number; interrupted: boolean; }>();
-function reconnecting(t: Tile) {
-    return !t.camera && (ApplicationStreamingStore.getActiveStreamForStreamKey(t.participantId) as {state?: string})?.state === "RECONNECTING";
-}
 function recover(tiles: Tile[], now: number) {
     if (!profile.options.restore || health().length) return recovery.clear();
     const channel = voiceChannel();
     for (const [owner, item] of recovery) {
         if (item.channel !== channel || now - item.last > 120000) { recovery.delete(owner); continue; }
+        if (incompleteCameras.has(tiles) && owner.startsWith("camera:")) continue;
         const t = tiles.find(x => slotOwner(x) === owner);
         if (!t || reconnecting(t)) {
             item.interrupted = true;
@@ -1362,9 +1321,13 @@ function recover(tiles: Tile[], now: number) {
             recovery.set(slotOwner(t), { slot, channel: t.channelId, last: now, interrupted: false });
     }
 }
+
 const listeners = new Set<() => void>();
 let revision = 0;
-let signature = "";
+let signature: unknown[] = [];
+// UI reads share the most recent participant snapshot. Commands still
+// resolve live store data before changing a window or audio connection.
+let visibleTiles: Tile[] = [];
 // Discord can replace the entire call layout without changing the RTC
 // participants. Follow media mounts independently of the store updates.
 const callTile = "[data-call-tile],[data-selenium-video-tile]";
@@ -1430,7 +1393,8 @@ function syncInline(ids: Set<string>) {
     if (inlineObserver && ids.size === inlineIds.size && [...ids].every(id => inlineIds.has(id))) return;
     inlineIds = ids;
     if (!inlineObserver) {
-        const hasMedia = (node: Node) => node instanceof Element && (node.matches("video,canvas") || node.querySelector("video,canvas"));
+        const hasMedia = (node: Node) => node instanceof Element && (node.matches("video,canvas") ||
+            (node.childElementCount && !node.matches(".vc-sw-layer") && node.querySelector("video,canvas")));
         inlineObserver = new MutationObserver(records => {
             if (inlineTimer != null) return;
             for (const record of records) {
@@ -1451,33 +1415,42 @@ function subscribe(listener: () => void) {
     return () => { listeners.delete(listener); };
 }
 
+function renderLayers() {
+    syncLayers(model, inlineHosts, tracked.values(), scheduleSync);
+}
+
 function invalidate() {
+    renderLayers();
     revision++;
     for (const listener of listeners) listener();
 }
 
-function publish(tiles: Tile[], force = false) {
+function publish(tiles: Tile[], windows: Map<string, Window | undefined>, force = false) {
     const ids = new Set<string>();
-    const next = JSON.stringify([health(), voiceChannel(), tiles.map(t => {
-        const w = getWindow(t);
+    visibleTiles = tiles;
+    const next: unknown[] = [health().join(","), voiceChannel()];
+    for (const t of tiles) {
+        const w = windows.get(t.key);
         const outside = !!w || pending.has(t.key) || poppedOut(t);
         if (!outside) {
             ids.add(t.participantId);
             ids.add(t.ownerId);
         }
-        return [t.key, !!w, outside, w && isPinned(t), !!(w && fullScreen(w)),
-            w?.outerWidth, w?.outerHeight, w?.screenX, w?.screenY];
-    })]);
+        next.push(t.key, !!w, outside, w && isPinned(t), !!(w && fullScreen(w)),
+            w?.outerWidth, w?.outerHeight, w?.screenX, w?.screenY);
+    }
     syncInline(ids);
-    if (force || next !== signature) {
+    if (force || !sameValues(signature, next)) {
         signature = next;
         invalidate();
-    }
+    } else renderLayers();
 }
 
 let lastPulse = 0;
 function reconcile() {
-    if (!enabled) return;
+    if (enabled) measureScreens(refreshState);
+}
+function refreshState() {
     if (currentAccount() !== account) {
         flushOpacity();
         automatic.clear();
@@ -1531,7 +1504,7 @@ function reconcile() {
 function resetPulse() {
     const moving = !settings.store.autoTile && (profile.options.snap || profile.options.aspect);
     const audio = temporary || waitingForAudio || deferredLevels.size || (profile.options.audio && profile.options.floating && tracked.size);
-    const statusNeeded = waitingForMount || (moving || activeDisplayList() || desktop() || profile.options.restore) && tracked.size
+    const statusNeeded = waitingForMount || cancelledOpens.size || (cameraGapUntil > Date.now() && tracked.size) || (moving || activeDisplayList() || desktop() || profile.options.restore) && tracked.size
         || recovery.size || pending.size || managerKey || focusView || delayedWindows.size || audio;
     const needed = enabled && account && IS_DISCORD_DESKTOP && (statusNeeded || historySaves.size);
     const ms = !needed ? 0 : !statusNeeded ? (profile.options.eco ? 2400 : 900)
@@ -1548,130 +1521,21 @@ function resetPulse() {
 }
 function onChange() { scheduleSync(); }
 function resume() {
+    endDrag();
     mediaStore = undefined;
     nextLookup = 0;
     scheduleSync();
 }
 
-// Only change the owner on a unique, live stream connection. Never fall back
-// to the default voice context, shared output or HTML media elements.
-type Connection = {
-    context: string; streamUserId?: string; destroyed?: boolean; connectionState?: string;
-    getLocalVolume?(user: string): number;
-    setLocalVolume?(user: string, value: number): void;
-};
-type AudioTarget = { connection: Connection; native: boolean; read(): number; set(level: number, transient?: boolean): boolean; };
-type AudioActions = { setLocalVolume(owner: string, amplitude: number, context: "stream"): void; };
 let audioActions: AudioActions | undefined;
 let nextActionLookup = 0;
 let silent = new WeakMap<Connection, { raw: number; amplitude: number; }>();
 
-// Discord's stream slider uses perceptual percentages, while the audio
-// settings store uses amplitude with unity at 100 and +6 dB at 200%.
-function toAmplitude(percent: number) {
-    const ratio = percent / 100;
-    return 100 * (ratio <= 1 ? ratio ** 2.8 : 10 ** (0.3 * (ratio - 1)));
-}
-function fromAmplitude(amplitude: number) {
-    const ratio = amplitude / 100;
-    return Math.min(200, 100 * (ratio <= 1 ? ratio ** (1 / 2.8) : 1 + Math.log10(ratio) / 0.3));
-}
-// Some desktop stream connections expose a gain (1 = normal, 2 = max).
-// Others use percentages. Keep the unit on the connection, not the user:
-// dragging a percentage slider through 1 or 2 must not change its scale.
-type VolumeUnits = "auto" | "percent" | "gain";
 let audioUnits = new WeakMap<Connection, number>();
 let unitOverrides = new WeakMap<Connection, VolumeUnits>();
-let sliderWrites = new WeakMap<Connection, { before: number; level: number; until: number; }>();
-function volumeScale(c: Connection, owner: string, raw: number) {
-    const override = unitOverrides.get(c);
-    if (override === "percent") return 1;
-    if (raw > 2) {
-        // A gain cannot represent this reading. Drop an incompatible override.
-        unitOverrides.delete(c);
-        audioUnits.set(c, 1);
-    }
-    if (override === "gain" && raw <= 2) return 100;
-    if (!audioUnits.has(c) && raw > 0) {
-        // Only use the stream-scoped percentage as corroboration. The store
-        // can lag behind direct connection writes. Never probe by writing.
-        try {
-            const percent = mediaStore?.getLocalVolume?.(owner, "stream");
-            if (percent === raw) audioUnits.set(c, 1);
-            else if (percent === Math.round(raw * 100)) audioUnits.set(c, 100);
-        } catch { /* Optional on older clients. */ }
-    }
-    return audioUnits.get(c) ?? 100;
-}
-function scopedAudio(t: Tile, connections: Connection[]): AudioTarget | undefined {
-    const matches = connections.filter(c => c?.context === "stream" && c.streamUserId === t.ownerId && !c.destroyed);
-    if (matches.length !== 1) return;
-    const c = matches[0];
-    const live = () => !c.destroyed && c.context === "stream" && c.streamUserId === t.ownerId
-        && (c.connectionState == null || c.connectionState === "CONNECTED");
-    if (!live() || typeof c.getLocalVolume !== "function" || typeof c.setLocalVolume !== "function") return;
-    const store = mediaStore, actions = audioActions;
-    const native = !!actions && typeof store?.getLocalVolume === "function" && (unitOverrides.get(c) ?? "auto") === "auto";
-    const amplitude = () => store!.getLocalVolume!(t.ownerId, "stream");
-    const read = () => {
-        const raw = c.getLocalVolume!(t.ownerId);
-        if (!Number.isFinite(raw) || raw < 0 || (!native && raw > 200)) return NaN;
-        let level: number;
-        if (native) {
-            const value = amplitude();
-            if (!Number.isFinite(value) || value < 0 || value > 200) return NaN;
-            const muted = silent.get(c);
-            if (muted && muted.amplitude === value && raw === 0) return 0;
-            silent.delete(c);
-            level = fromAmplitude(value);
-        } else level = raw * volumeScale(c, t.ownerId, raw);
-        level = Math.round(level * 100) / 100;
-        const pending = sliderWrites.get(c);
-        if (pending) {
-            if (level === pending.before && Date.now() < pending.until) return pending.level;
-            sliderWrites.delete(c);
-        }
-        return level;
-    };
-    return {
-        connection: c,
-        native,
-        read,
-        set: (n, transient = false) => {
-            if (!Number.isFinite(n) || !live()) return false;
-            try {
-                const percent = Math.min(200, Math.max(0, n));
-                if (native) {
-                    if (!transient) {
-                        // Pair the same stream-scoped action and store. The
-                        // connection getter may be capped at 2 indefinitely.
-                        actions!.setLocalVolume(t.ownerId, toAmplitude(percent), "stream");
-                    } else if (!percent) {
-                        // Solo and mute-all must never persist in Discord.
-                        const raw = c.getLocalVolume!(t.ownerId);
-                        const value = amplitude();
-                        if (!Number.isFinite(raw) || raw <= 0 || !Number.isFinite(value) || value <= 0) return false;
-                        c.setLocalVolume!(t.ownerId, 0);
-                        silent.set(c, { raw, amplitude: value });
-                    } else {
-                        const saved = silent.get(c);
-                        if (!saved || saved.amplitude !== amplitude() || c.getLocalVolume!(t.ownerId) !== 0) return false;
-                        c.setLocalVolume!(t.ownerId, saved.raw);
-                        silent.delete(c);
-                    }
-                    sliderWrites.delete(c);
-                    return true;
-                }
-                const raw = c.getLocalVolume!(t.ownerId);
-                if (!Number.isFinite(raw) || raw < 0 || raw > 200) return false;
-                const scale = volumeScale(c, t.ownerId, raw);
-                c.setLocalVolume!(t.ownerId, percent / scale);
-                audioUnits.set(c, scale);
-                sliderWrites.delete(c);
-                return true;
-            } catch { return false; }
-        }
-    };
+let sliderWrites = new WeakMap<Connection, SliderWrite>();
+function scopedAudio(t: Tile, connections: Connection[] | Map<string, Connection | null>) {
+    return createTarget(t, connections, { mediaStore, audioActions, audioUnits, unitOverrides, silent, sliderWrites });
 }
 
 type Channel = AudioTarget & { level: number; };
@@ -1691,7 +1555,22 @@ let mediaStore: {
 } | undefined;
 let nextLookup = 0;
 
-function readMix(tiles: Tile[]): Mix {
+function connectionIndex() {
+    const engine = mediaStore?.getMediaEngine();
+    const connections: Connection[] = [];
+    if (typeof engine?.eachConnection === "function") engine.eachConnection((c: Connection) => { connections.push(c); }, "stream");
+    else if (engine?.connections instanceof Map) connections.push(...engine.connections.values());
+    else if (engine?.connections) connections.push(...Object.values(engine.connections) as Connection[]);
+    return indexConnections(connections);
+}
+
+// One engine enumeration per refresh or teardown, including deferred
+// restores. Never reuse this index across separate volume writes.
+function audioSnapshot() {
+    let index: ReturnType<typeof connectionIndex> | undefined;
+    return () => index ??= connectionIndex();
+}
+function readMix(tiles: Tile[], connections = connectionIndex): Mix {
     const result: Mix = new Map();
     // Cameras share voice-chat audio. Never resolve a camera via the
     // owner's screen-share connection, even if they are sharing too.
@@ -1720,17 +1599,13 @@ function readMix(tiles: Tile[]): Mix {
                 } catch { /* Keep direct connection controls on older clients. */ }
             }
         }
-        const engine = mediaStore?.getMediaEngine();
-        const connections: Connection[] = [];
-        if (typeof engine?.eachConnection === "function") engine.eachConnection((c: Connection) => { connections.push(c); }, "stream");
-        else if (engine?.connections instanceof Map) connections.push(...engine.connections.values());
-        else if (engine?.connections) connections.push(...Object.values(engine.connections) as Connection[]);
+        const indexed = connections();
         for (const tile of tiles) {
             if (tile.camera) continue;
             try {
                 const state = ApplicationStreamingStore.getActiveStreamForStreamKey(tile.participantId);
                 if (!state || !("state" in state) || state.state === "RECONNECTING") continue;
-                const target = scopedAudio(tile, connections);
+                const target = scopedAudio(tile, indexed);
                 if (!target) continue;
                 const level = target.read();
                 if (Number.isFinite(level) && level >= 0 && level <= 200) result.set(tile.key, { ...target, level });
@@ -1788,11 +1663,51 @@ function mixMode(solo?: Tile) {
     if (current.size < tiles.length) feedback("Only streams with independent audio controls were changed.");
 }
 
+type Drag = { tile: Tile; connection?: Connection; level?: number; timer?: number; };
+let drag: Drag | undefined;
+function endDrag() {
+    if (drag?.timer != null) {
+        window.clearTimeout(drag.timer);
+        timers.delete(drag.timer);
+    }
+    drag = undefined;
+}
+function beginDrag(t: Tile) {
+    endDrag();
+    if (!t.camera) drag = { tile: t, connection: mixer.get(t.key)?.connection };
+}
+function flushDrag() {
+    if (!drag || drag.level == null) return;
+    const { tile, level } = drag;
+    drag.level = undefined;
+    if (enabled && account === currentAccount()) changeLevel(tile, level);
+    invalidate();
+}
+function finishDrag() {
+    try { flushDrag(); } finally { endDrag(); }
+}
+function slideLevel(t: Tile, value: number): void {
+    if (!enabled || account !== currentAccount() || t.camera || !Number.isFinite(value)) return;
+    if (!drag || drag.tile.key !== t.key) return model.act(() => changeLevel(t, value));
+    // Show each input immediately. Coalesce the writes, not the identity checks.
+    drag.level = value;
+    if (drag.timer == null) drag.timer = later(() => {
+        if (!drag) return;
+        drag.timer = undefined;
+        flushDrag();
+    }, 16);
+    invalidate();
+}
 function changeLevel(t: Tile, value?: number) {
     if (t.camera) return;
     const current = readMix(watched());
+    if (drag?.tile.key === t.key && (!drag.connection || current.get(t.key)?.connection !== drag.connection)) {
+        drag.connection = undefined;
+        mixer = current;
+        return feedback("The stream connection changed. Release the slider and try again.");
+    }
     restoreMix(current);
-    const channel = current.get(t.key);
+    const channel = mixer.get(t.key);
     if (!channel) return feedback("Use Discord’s stream volume control for this share.");
     const next = value ?? (channel.level > 0 ? 0 : (levels.get(t.key) ?? 100));
     deferredLevels.delete(t.key);
@@ -1801,10 +1716,12 @@ function changeLevel(t: Tile, value?: number) {
     if (!writeLevel(channel, next)) return feedback("Could not adjust this stream. Try refreshing audio.");
     // Ignore only the unchanged pre-drag reading, briefly. A different
     // reading, a mute, a reconnect or the deadline ends the grace period.
-    if (value != null && channel.level > 0 && before !== channel.level)
-        sliderWrites.set(channel.connection, { before: previous?.before ?? before, level: channel.level, until: Date.now() + 650 });
-    // Reflect the write in both controlled sliders before React re-renders.
-    mixer = current;
+    if (value != null && before !== channel.level) {
+        const stale = previous && previous.until > Date.now() ? previous.stale : new Set<number>();
+        stale.add(before);
+        stale.delete(channel.level);
+        sliderWrites.set(channel.connection, { stale, level: channel.level, until: Date.now() + 650 });
+    }
     if (before > 0 && channel.level === 0) levels.set(t.key, before);
     defaultsApplied.add(channel.connection);
     trace("Stream level changed");
@@ -1826,8 +1743,13 @@ function syncAudio(tiles: Tile[], force = false) {
     const live = new Set(tiles.map(t => t.key));
     const now = Date.now();
     for (const key of audioWait.keys()) if (!live.has(key)) audioWait.delete(key);
+    const connections = audioSnapshot();
     for (const [key, item] of deferredLevels) {
-        if (!live.has(key) || item.saved.connection.destroyed || now >= item.until) deferredLevels.delete(key);
+        if (item.saved.connection.destroyed) deferredLevels.delete(key);
+        else if (now >= item.until) {
+            deferredLevels.delete(key);
+            if (!restoreDetached(item.saved, connections)) feedback("A stream could not be restored. Check its volume in Discord.");
+        }
     }
     for (const key of levels.keys()) if (!live.has(key)) levels.delete(key);
     const visible = managerKey || (profile.options.floating && tracked.size);
@@ -1835,7 +1757,7 @@ function syncAudio(tiles: Tile[], force = false) {
         mixer.clear();
         return;
     }
-    const current = readMix(tiles);
+    const current = readMix(tiles, connections);
     for (const [key, item] of deferredLevels) {
         const channel = current.get(key);
         if (!channel) continue;
@@ -1869,15 +1791,30 @@ function syncAudio(tiles: Tile[], force = false) {
     mixer = current;
     if ((changed || reset) && visible) invalidate();
 }
+// The participant may briefly disappear before its connection is destroyed.
+// Restore only our original, still-silent, live connection on timeout or stop.
+function restoreDetached(saved: Channel, connections: typeof connectionIndex) {
+    try {
+        const { connection } = saved;
+        if (connection.destroyed) return true;
+        // A missing tile can outlive the connection it used to represent.
+        // Restore only while the engine still reports that unique connection.
+        if (!connection.streamUserId || connections().get(connection.streamUserId) !== connection) return false;
+        return saved.read() !== 0 || saved.set(saved.level, true);
+    } catch { return false; }
+}
+
 function clearAudio() {
-    if (temporary) safely(() => restoreMix());
-    if (deferredLevels.size) {
-        const channels = readMix(watched());
+    endDrag();
+    if (temporary || deferredLevels.size) {
+        const connections = audioSnapshot();
+        const channels = readMix(watched(), connections);
+        if (temporary) safely(() => restoreMix(channels));
         let failed = false;
-        for (const [key, { saved, until }] of deferredLevels) {
+        for (const [key, { saved }] of deferredLevels) {
             const live = channels.get(key);
-            if (saved.connection.destroyed || Date.now() >= until) continue;
-            if (!live) failed = true;
+            if (saved.connection.destroyed) continue;
+            if (!live) { if (!restoreDetached(saved, connections)) failed = true; }
             else if (live.connection === saved.connection && live.level === 0 && !writeLevel(live, saved.level, true)) failed = true;
         }
         if (failed) notify("A reconnecting stream could not be restored. Check its volume in Discord.");
@@ -1924,6 +1861,7 @@ async function fullscreen(w: Window, local = false) {
     const current = () => enabled && generation === session && liveDocument(w) === doc &&
         [...tracked.values()].some(entry => entry.w === w && entry.doc === doc);
     if (!current()) return feedback("Wait for the stream to finish opening.");
+    moves.delete(w);
     if (doc.fullscreenElement) {
         domOwned.delete(w);
         try { await doc.exitFullscreen(); }
@@ -1946,13 +1884,15 @@ async function fullscreen(w: Window, local = false) {
             transitioning.add(w);
             scan++;
             try {
-                const full = await api.fullscreen(target.key, target.id, enter);
+                const result = await api.fullscreen(target.key, target.id, enter);
+                // Older preload helpers return only the final boolean.
+                const { full, changed } = typeof result === "boolean" ? { full: result, changed: result === enter } : result;
                 if (!current()) {
-                    if (full && enter) void api.fullscreen(target.key, target.id, false).catch(() => {});
+                    if (full && enter && changed) void api.fullscreen(target.key, target.id, false).catch(() => {});
                     return;
                 }
                 target.full = full;
-                if (full && enter) nativeOwned.add(w);
+                if (full && enter && changed) nativeOwned.add(w);
                 if (!full) nativeOwned.delete(w);
                 if (full === enter) { status = ""; return; }
             } catch { trace("Desktop fullscreen unavailable"); }
@@ -1965,16 +1905,20 @@ async function fullscreen(w: Window, local = false) {
         }
     }
     try { w.focus?.(); } catch { /* Focus is optional for an in-window click. */ }
+    const mount = doc.getElementById("app-mount");
+    let entered = false;
     try {
-        await doc.getElementById("app-mount")?.requestFullscreen({ navigationUI: "hide" });
-    } catch { /* Check the actual document even when the promise rejects. */ }
+        if (mount) {
+            await mount.requestFullscreen({ navigationUI: "hide" });
+            entered = doc.fullscreenElement === mount;
+        }
+    } catch { /* Discord may have entered fullscreen independently. */ }
     if (!current()) {
-        if (doc.fullscreenElement && doc.fullscreenElement === doc.getElementById("app-mount") && liveDocument(w) === doc)
-            void doc.exitFullscreen().catch(() => {});
+        if (entered && liveDocument(w) === doc) void doc.exitFullscreen().catch(() => {});
         return;
     }
     if (doc.fullscreenElement) {
-        domOwned.set(w, doc.fullscreenElement);
+        if (entered && mount) domOwned.set(w, mount);
         const entry = [...tracked.values()].find(entry => entry.w === w)!;
         doc.addEventListener("fullscreenchange", entry.syncFullscreen);
         status = "";
@@ -2037,23 +1981,37 @@ function openManager(): void {
     }
     showManager();
 }
+function recoverLayers() {
+    if (!enabled || (!tracked.size && !inlineHosts.length)) return;
+    const session = generation;
+    later(() => {
+        if (session !== generation) return;
+        checkLayers();
+        if (inlineObserver) scanInline();
+        renderLayers();
+    }, 250);
+}
 function showManager() {
     if (managerKey) {
         try { closeManager(); } catch { trace("Cleared a stale manager"); }
     }
     if (!IS_DISCORD_DESKTOP) return notify("Use StreamWindows in desktop Discord.");
     status = "";
-    syncAudio(watched(), true);
+    visibleTiles = watched();
+    syncAudio(visibleTiles, true);
     const session = ++managerSession;
     const key: string = openModal(props => React.createElement(Manager, { modalProps: props, model }), {
         onCloseCallback() {
             if (managerSession !== session) return;
             managerKey = undefined;
+            endDrag();
             resetPulse();
+            recoverLayers();
         }
     });
     managerKey = key;
     managerOpened = Date.now();
+    recoverLayers();
     resetPulse();
 }
 
@@ -2068,7 +2026,7 @@ function changeSetting(key: Setting, value: boolean) {
         applyBehavior({ ...behavior(), [key]: value });
         if (key === "autoOpen" && !value) automatic.clear();
         persist();
-        if (key === "borderless" || key === "compactBar" || key === "remember" || key === "autoTile") refreshWindows();
+        if (key === "borderless" || key === "remember" || key === "autoTile") refreshWindows();
     }
     if (key === "autoTile" || key === "snap" || key === "aspect") {
         for (const { w } of tracked.values()) positions.delete(w);
@@ -2077,7 +2035,7 @@ function changeSetting(key: Setting, value: boolean) {
     if (key === "audio" && value) syncAudio(watched(), true);
     if (key === "restore" && !value) recovery.clear();
     if (key === "debug" && !value) log.length = 0;
-    if (key === "profiles" || key === "eco") refreshWindows();
+    if (key === "profiles") refreshWindows();
     resetPulse();
     scheduleSync();
     invalidate();
@@ -2091,7 +2049,7 @@ function saveDefault(t: Tile) {
     feedback("Saved display, position, size and pin for this video.");
 }
 
-const version = "1.1.1";
+const version = "1.1.2";
 const releasePage = "https://github.com/FrostByte404/StreamWindows/releases/latest";
 let checking: AbortController | undefined;
 let updateStatus = "";
@@ -2135,10 +2093,11 @@ function diagnosticReport() {
     const tiles = watched();
     return JSON.stringify({
         compatibility: { unavailable: health() },
-        version, build: "SW_RENDERER_111_RELEASE", platform: isMac ? "macOS" : /^Win/.test(navigator.platform) ? "Windows" : "Other",
-        displays: monitors().length, enumerated: activeDisplayList(), desktopHelper: !!desktopAreas,
+        version, testBuild: 2, build: "SW_RENDERER_112_TEST2", platform: isMac ? "macOS" : /^Win/.test(navigator.platform) ? "Windows" : "Other",
+        displays: monitors(tiles.map(getWindow)).length, enumerated: activeDisplayList(), desktopHelper: !!desktopAreas,
         streams: tiles.filter(t => !t.camera).length, cameras: tiles.filter(t => t.camera).length, windows: tiles.filter(t => getWindow(t)).length,
-        inlineTargets: inlineHosts.length, inlineButtons: inlineHosts.filter(host => host.querySelector(":scope > .vc-sw-launch")).length,
+        inlineTargets: inlineHosts.length, popoutTargets: tracked.size, ...layerCounts(),
+        button: profile.options.button, floating: profile.options.floating,
         opening: pending.size, layouts: profile.presets.length, streamerDefaults: profile.friends.length,
         focus: !!focusView, audio: profile.options.audio, independentStreams: mixer.size,
         discordVolumeStreams: [...mixer.values()].filter(channel => channel.native).length,
@@ -2150,7 +2109,8 @@ function diagnosticReport() {
 }
 
 const model = {
-    releasePage, checkUpdates, diagnosticReport,
+    releasePage, checkUpdates, diagnosticReport, beginDrag, endDrag, finishDrag, slideLevel,
+    get visibleTiles() { return visibleTiles; },
     get health() { return health(); },
     recheck() {
         failures.clear();
@@ -2185,7 +2145,7 @@ const model = {
     get solo() { return temporary?.solo; },
     get mixing() { return !!temporary; },
     get channelCount() { return mixer.size; },
-    level(t: Tile) { return mixer.get(t.key)?.level; },
+    level(t: Tile) { return drag?.tile.key === t.key && drag.level != null ? drag.level : mixer.get(t.key)?.level; },
     discordVolume(t: Tile) { return mixer.get(t.key)?.native; },
     volumeUnits(t: Tile) {
         const channel = mixer.get(t.key);
@@ -2200,7 +2160,7 @@ const model = {
         unitOverrides.set(c, units);
         mixer = readMix(watched());
     },
-    refreshAudio() { nextLookup = nextActionLookup = 0; mediaStore = undefined; syncAudio(watched(), true); },
+    refreshAudio() { endDrag(); nextLookup = nextActionLookup = 0; mediaStore = undefined; syncAudio(watched(), true); },
     restoreMix: () => restoreMix(),
     forgetLevel(owner: string) {
         profile.volumes = profile.volumes.filter(v => v.owner !== owner);
@@ -2239,16 +2199,11 @@ const model = {
 
 export type Model = typeof model;
 
-function Surface() {
-    return React.createElement(StreamSurface, { model });
-}
-
 export default definePlugin({
     name: "StreamWindows",
     description: "Open screen shares and live cameras in separate windows, pin videos or arrange windows by monitor.",
     authors: [{ name: "StreamWindows", id: 0n }],
     tags: ["Media", "Utility"],
-    dependencies: ["ServerListAPI"],
     settings,
     settingsAboutComponent: () => React.createElement("button", {
         type: "button", onClick: openManager,
@@ -2266,9 +2221,6 @@ export default definePlugin({
         if (missing().length) notify("Discord functions are unavailable. Stream controls are paused. Open StreamWindows for details.");
         loadProfile();
         if (desktop()) void scanDesktop(true);
-        // Invisible React host for call and popout portals. It stays mounted
-        // when the user switches channels or closes the call view.
-        addServerListElement(ServerListRenderPosition.Above, Surface);
         UserStore?.addChangeListener?.(onChange);
         ChannelRTCStore?.addChangeListener?.(onChange);
         ApplicationStreamingStore?.addChangeListener?.(onChange);
@@ -2292,15 +2244,17 @@ export default definePlugin({
         generation++;
         resetPulse();
         closeManager();
-        removeServerListElement(ServerListRenderPosition.Above, Surface);
+        clearLayers();
         UserStore?.removeChangeListener?.(onChange);
         ChannelRTCStore?.removeChangeListener?.(onChange);
         invalidate();
         void desktop()?.detach?.().catch(() => {});
         displays = desktopAreas = undefined;
         scan++;
+        scanning = undefined;
         nextScan = 0;
-        topology = "";
+        topology = undefined;
+        fallbackDisplays = [];
         ready = false;
         recovery.clear(); planned.clear(); pinned.clear(); levels.clear(); log.length = 0;
         ApplicationStreamingStore?.removeChangeListener?.(onChange);
@@ -2309,7 +2263,8 @@ export default definePlugin({
         refreshTimer = undefined;
         releaseWindows();
         waitingForMount = false;
-        signature = "";
+        signature = [];
+        visibleTiles = [];
         stopInline();
         window.removeEventListener("keydown", onKey, true);
         window.removeEventListener("online", resume);
@@ -2320,5 +2275,7 @@ export default definePlugin({
         layoutTimer = undefined;
         for (const tile of pending.values()) safely(() => undoPending(tile));
         pending.clear();
+        cancelledOpens.clear();
+        cameraGapUntil = 0;
     }
 });

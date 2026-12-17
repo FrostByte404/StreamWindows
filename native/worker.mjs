@@ -19,11 +19,13 @@ function regular(file) {
     if (!st.isFile() || st.nlink !== 1) throw Error("Expected an unlinked file at " + file);
     return st;
 }
-export function targetAt(path, client, windows = win) {
+export function targetAt(path, client, windows = win, runningVersion = false) {
     if (!path || !isAbsolute(path)) throw Error("Locate the Discord application first or choose Build only.");
     const location = realpathSync(path);
     let resources;
-    if (windows) {
+    if (windows && runningVersion && /^app-\d+(\.\d+)+$/.test(basename(location))) {
+        resources = join(location, "resources");
+    } else if (windows) {
         const versions = readdirSync(location, { withFileTypes: true })
             .filter(d => d.isDirectory() && /^app-\d+(\.\d+)+$/.test(d.name) && existsSync(join(location, d.name, "resources")))
             .map(d => d.name).sort();
@@ -47,7 +49,9 @@ export function targetAt(path, client, windows = win) {
         if (e.code !== "ENOENT") throw e;
         throw Error("Missing app.asar. StreamWindows needs Electron Discord. Phoenix is unsupported. Open Discord once and rescan for the versioned app. If a previous patch failed, repair Discord first.");
     }
-    if (size === 0 || existsSync(asar + ".tmp")) throw Error("Incomplete Discord files. Check Discord before applying a build.");
+    // An in-progress update may leave a temporary file next to a perfectly
+    // readable active loader. Only the running-build check may inspect it.
+    if (size === 0 || (existsSync(asar + ".tmp") && (!runningVersion || !existsSync(original)))) throw Error("Incomplete Discord files. Check Discord before applying a build.");
     const patched = lstatSync(original, { throwIfNoEntry: false });
     let loader, kind;
     if (patched) {
@@ -98,7 +102,7 @@ function candidates(parent) {
     });
 }
 function readyBuild(project) {
-    if (installedVersion(project.installed) !== "1.1.1") return false;
+    if (installedVersion(project.installed) !== "1.1.2") return false;
     try {
         verifyRenderer(project.name, project.dist);
         return true;
@@ -140,7 +144,7 @@ export function plan(config, parent = dirname(managed("Vencord")), windows = win
         return result("link", "The build is ready. Reconnect it to Discord without rebuilding.");
     }
     if (project) accessSync(project.root, constants.W_OK);
-    if (version === "1.1.1") return result("rebuild", "The build is missing or incomplete. Rebuild it, then reconnect.");
+    if (version === "1.1.2") return result("rebuild", "The build is missing or incomplete. Rebuild it, then reconnect.");
     if (version !== "None") return result("update", "Back up and update the existing plugin. Your settings stay in place.");
     return result("install", found ? "Add StreamWindows to the selected build." : "Set up a new managed copy of " + name + " and connect it to Discord.");
 }
@@ -195,7 +199,7 @@ function snapshotClient(root, name) {
     if (!lstatSync(join(root, ".git")).isDirectory()) throw Error("Linked Git folders are unsupported.");
     const project = inspect(root, name);
     const plugin = installedVersion(project.installed);
-    if (!["0.5.0", "0.7.0", "0.8.0", "0.9.0", "1.0.0", "1.1.0", "1.1.1-test", "1.1.1"].includes(plugin))
+    if (!["0.5.0", "0.7.0", "0.8.0", "0.9.0", "1.0.0", "1.1.0", "1.1.1-test", "1.1.1", "1.1.2-test1", "1.1.2"].includes(plugin))
         throw Error("Install a complete StreamWindows build before updating the client.");
     const pluginDir = join(root, "src", "userplugins", "streamWindows");
     if (readdirSync(pluginDir).some(file => !project.installed.has(file)))
@@ -203,9 +207,11 @@ function snapshotClient(root, name) {
     const renderer = rendererPath(name, project.dist);
     const dist = digestTree(project.dist);
     if (!regular(join(dirname(renderer), "patcher.js")).size || !regular(renderer).size
-        || !readFileSync(renderer, "utf8").includes("StreamWindows " + (plugin === "1.1.1-test" ? "1.1.1" : plugin)))
+        || !readFileSync(renderer, "utf8").includes("StreamWindows " + plugin.split("-")[0]))
         throw Error("The existing build is incomplete. Rebuild it before updating the client.");
-    if (plugin === "1.1.1") verifyRenderer(name, project.dist);
+    if (plugin === "1.1.2-test1") verifyRenderer(name, project.dist, "snapshot112a");
+    if (plugin === "1.1.2") verifyRenderer(name, project.dist);
+    if (plugin === "1.1.1") verifyRenderer(name, project.dist, "snapshot111");
     return { name, revision: clientRevision(root), plugin, dist, userplugins: digestTree(join(root, "src", "userplugins")) };
 }
 
@@ -220,6 +226,7 @@ function checkUnchanged(root, name, before) {
     const current = snapshotClient(root, name);
     // New installers relabel older test builds. Their exact plugin and
     // distribution hashes must still match the original manifest.
+    if (current.plugin === "1.1.2-test1" && before.plugin === "1.1.2") current.plugin = before.plugin;
     if (current.plugin === "1.1.1-test" && before.plugin === "1.1.1") current.plugin = before.plugin;
     if (JSON.stringify(current) !== JSON.stringify(before))
         throw Error("The client changed during setup. Review the selected build again.");
@@ -249,7 +256,7 @@ export function updateClient(folder, name, from, revision, options = {}) {
     const before = snapshotClient(root, name);
     if (before.revision !== from || !/^[0-9a-f]{40}$/.test(revision))
         throw Error("The client changed. Review the update again.");
-    if (before.revision === revision && before.plugin === "1.1.1") {
+    if (before.revision === revision && before.plugin === "1.1.2") {
         console.log(name + " already uses this revision. No changes made.");
         return;
     }
@@ -268,7 +275,7 @@ export function updateClient(folder, name, from, revision, options = {}) {
     (options.build ?? buildDesktop)(project, "build");
     verifyRenderer(name, project.dist);
     const after = snapshotClient(next, name);
-    if (after.revision !== revision || after.plugin !== "1.1.1") throw Error("Staged build verification failed.");
+    if (after.revision !== revision || after.plugin !== "1.1.2") throw Error("Staged build verification failed.");
     checkUnchanged(root, name, before);
     writeFileSync(join(storage, "snapshot.json"), JSON.stringify(before), { flag: "wx", mode: 0o600 });
     console.log("Verifying the new client and retaining the previous build…");
@@ -309,14 +316,27 @@ export function recoveryHint(error) {
 }
 
 export function checkRunning(config, windows = win) {
+    const unknown = () => Error("Quit Discord before continuing. Its running build could not be identified safely.");
     const source = config.SW_SOURCE || managed(config.SW_CLIENT);
     const loader = expected({ name: config.SW_CLIENT, dist: join(source, "dist") });
     for (const path of JSON.parse(config.SW_RUNNING || "[]")) {
-        let current;
-        try { current = targetAt(path, undefined, windows); }
-        catch { continue; } // Other clients can have unsupported installations.
-        if (current.loader && same(current.loader, loader, windows))
-            throw Error("Quit Discord before changing the build it is using.");
+        let candidates = [path];
+        // If the process image was inaccessible the launcher supplies the
+        // parent. Check every installed version, including a pending update.
+        if (windows && !/^app-\d+(\.\d+)+$/.test(basename(path))) {
+            try {
+                candidates = readdirSync(path).filter(name => /^app-\d+(\.\d+)+$/.test(name)).map(name => join(path, name));
+            } catch { throw unknown(); }
+            if (!candidates.length) throw unknown();
+        }
+        for (const candidate of candidates) {
+            let current;
+            try { current = targetAt(candidate, undefined, windows, true); }
+            catch { throw unknown(); }
+            if (current.loader && (!current.kind || !isAbsolute(current.loader))) throw unknown();
+            if (current.loader && same(current.loader, loader, windows))
+                throw Error("Quit Discord before changing the build it is using.");
+        }
     }
 }
 export function main(config = process.env) {

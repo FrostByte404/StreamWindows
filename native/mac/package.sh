@@ -31,9 +31,11 @@ app="$stage/StreamWindows Installer.app"
 bin="$app/Contents/MacOS"
 res="$app/Contents/Resources"
 mkdir -p "$bin" "$res/native"
-cp Setup.command installer.mjs "$res"
+cp Setup.command installer.mjs plugin-files.txt "$res"
 mkdir -p "$res/streamWindows"
-cp streamWindows/{index.ts,layout.ts,ui.tsx,style.css,native.ts} "$res/streamWindows/"
+while IFS= read -r file; do
+    cp "streamWindows/$file" "$res/streamWindows/"
+done < plugin-files.txt
 cp native/worker.mjs "$res/native"
 cp native/icons/StreamWindows.icns "$res/"
 cp native/mac/Info.plist "$app/Contents/"
@@ -56,11 +58,11 @@ codesign --verify --strict "$app"
 "$bin/StreamWindows" --smoke-test
 variant=$host
 if [ "$universal" = 1 ]; then variant=universal; fi
-archive="$out/StreamWindows-1.1.1-macOS-$variant.zip"
+archive="$out/StreamWindows-1.1.2-macOS-$variant.zip"
 ditto -c -k --keepParent "$app" "$archive"
 echo "Created $archive"
 if [ "$launch" = 1 ]; then
-    launchDir="$out/1.1.1-$variant"
+    launchDir="$out/1.1.2-test-2-$variant"
     mkdir -p "$launchDir"
     target="$launchDir/StreamWindows Installer.app"
     if [ -e "$target" ]; then

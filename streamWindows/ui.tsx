@@ -7,7 +7,9 @@ import type { RenderModalProps } from "@vencord/discord-types";
 import { Modal, React, ReactDOM, useState } from "@webpack/common";
 import type { ReactNode } from "react";
 
-import type { Action, Model, Preset } from "./index";
+import type { Model } from "./index";
+import type { Action, Preset } from "./profiles";
+import type { Popout } from "./overlays";
 import type { Area, Slot, Tile } from "./layout";
 
 type Props = { model: Model; };
@@ -50,9 +52,11 @@ function Volume({ model, tile }: StreamProps) {
         <div className="vc-sw-actions vc-sw-level">
             <input type="range" min={0} max={200} value={level}
                 aria-label={"Volume for " + model.titleFor(tile.ownerId)}
+                onPointerDown={e => { e.currentTarget.setPointerCapture(e.pointerId); model.beginDrag(tile); }}
+                onLostPointerCapture={model.finishDrag} onPointerCancel={model.endDrag}
                 onChange={e => {
                     const value = e.currentTarget.valueAsNumber;
-                    model.act(() => model.changeLevel(tile, value));
+                    model.slideLevel(tile, value);
                 }} />
             <span>{level}%</span>
             <button disabled={model.mixing && !solo} onClick={() => model.act(() => model.mute(tile))}>{value ? "Mute" : "Restore"}</button>
@@ -108,8 +112,21 @@ function StreamCard({ tile, model: m, w, screens }: StreamProps & { w?: Window; 
     );
 }
 
+// Model and Window are mutable. Compare their visible values so changing one
+// stream's slider does not redraw every other card.
+function Card(props: StreamProps & { w?: Window; screens: Area[]; }) {
+    const { tile: t, w, model: m, screens } = props;
+    const owner = m.slotOwner(t);
+    return React.useMemo(() => <StreamCard {...props} />, [
+        t.key, owner, m.titleFor(owner), w, w?.outerWidth, w?.outerHeight, screens,
+        w && m.fullScreen(w), w && m.expanded(w), w && m.isPinned(t), w && m.movable(w),
+        !w && m.detached(t), m.focused === t.key, m.profile.friends.some(s => s.owner === owner),
+        m.options.audio, m.level(t), m.solo === t.key, m.mixing, m.channelCount
+    ]);
+}
+
 function Streams({ model: m }: Props) {
-    const tiles = m.watched();
+    const tiles = m.visibleTiles;
     const windows = tiles.map(m.getWindow);
     const screens = m.monitors(windows);
     const count = windows.filter(Boolean).length;
@@ -132,7 +149,7 @@ function Streams({ model: m }: Props) {
                 ))}
                 <button onClick={() => void m.detectDisplays()}>Find displays</button>
             </div>
-            {tiles.map((t, i) => <StreamCard key={t.key} model={m} tile={t} w={windows[i]} screens={screens} />)}
+            {tiles.map((t, i) => <Card key={t.key} model={m} tile={t} w={windows[i]} screens={screens} />)}
         </>
     );
 }
@@ -143,8 +160,8 @@ function Editor({ model: m, draft, close }: Props & { draft: Draft; close(): voi
     const [slots, setSlots] = useState(draft.slots);
     const [name, setName] = useState(draft.name);
     const [selected, select] = useState(0);
-    const tiles = m.watched();
-    const screens = m.monitors();
+    const tiles = m.visibleTiles;
+    const screens = m.monitors(m.visibleTiles.map(m.getWindow));
     const active = slots[selected];
     const watched = tiles.map(m.slotOwner);
     const owners = [...new Set([...watched, ...slots.map(s => s.owner).filter(Boolean)])];
@@ -318,7 +335,7 @@ function LayoutRow({ model: m, preset, edit, share }: Props & { preset: Preset; 
 
 function Layouts({ model: m }: Props) {
     const [name, setName] = useState("");
-    const screens = m.monitors();
+    const screens = m.monitors(m.visibleTiles.map(m.getWindow));
     function preferred(s: Slot) {
         const display = s.screen && m.displayFor(s.screen, screens);
         return (display ? "Display " + (screens.indexOf(display) + 1) : "Display unavailable")
@@ -410,7 +427,7 @@ function Shortcuts({ model: m }: Props) {
 }
 
 function Mixer({ model: m }: Props) {
-    const tiles = m.watched().filter(t => !t.camera);
+    const tiles = m.visibleTiles.filter(t => !t.camera);
     const solo = tiles.find(t => t.key === m.solo);
     return <>
         <Toggle model={m} option="audio" label="Enable stream volume"
@@ -466,7 +483,7 @@ function Support({ model: m }: Props) {
     const [report, setReport] = useState("");
     return <>
         <div className="vc-sw-card">
-            <Row title="StreamWindows 1.1.1" hint={m.updateStatus || "Check GitHub for a newer stable version."}>
+            <Row title="StreamWindows 1.1.2 · Test Build 2" hint={m.updateStatus || "Check GitHub for a newer stable version."}>
                 <button disabled={m.checking} onClick={() => void m.checkUpdates()}>Check for updates</button>
                 <a href={m.releasePage} target="_blank" rel="noreferrer">Releases ↗</a>
             </Row>
@@ -567,7 +584,7 @@ export function Manager({ model, modalProps }: Props & { modalProps: RenderModal
                         {model.ready ? <PageContent model={model} page={page} /> : !model.health.length && <p>Loading settings…</p>}
                     </ErrorBoundary>
                 </section>
-                <footer role="status">{model.status || "StreamWindows 1.1.1 · Cameras and screen shares · Settings are saved locally"}</footer>
+                <footer role="status">{model.status || "StreamWindows 1.1.2 · Test Build 2 · Cameras and screen shares · Settings are saved locally"}</footer>
             </div>
         </Modal>
     );
@@ -583,7 +600,7 @@ const launcherCSS = `
     background:rgba(20,22,30,.78); color:white; cursor:pointer;
     pointer-events:auto; -webkit-app-region:no-drag; app-region:no-drag;
 }
-:where(:has(> .vc-sw-launch:not([data-popout]))) {position:relative}
+:where(:has(> .vc-sw-layer > .vc-sw-launch:not([data-popout]))) {position:relative}
 .vc-sw-launch[data-popout] {position:fixed; top:52px}
 .vc-sw-launch[data-popout="full"] {top:12px}
 .vc-sw-launch:hover,.vc-sw-launch:focus-visible {background:#4958cc}
@@ -611,7 +628,7 @@ function ManagerButton({ model: m, w }: Props & { w?: Window; }) {
 // A portal keeps controls in the same document as the video, including
 // when Discord makes app-mount the fullscreen element.
 function PopoutControls({ tile, model: m, w }: StreamProps & { w: Window; }) {
-    const pinned = m.isPinned(tile);
+    const pinned = m.options.floating && m.isPinned(tile);
     const [hover, setHover] = useState(false);
     const [dragging, setDragging] = useState(false);
     return <>
@@ -629,18 +646,18 @@ function PopoutControls({ tile, model: m, w }: StreamProps & { w: Window; }) {
             <style>{controlsCSS}</style>
             <div className="vc-sw-controls" role="group" aria-label="Stream controls" data-visible={hover || dragging}
                 onPointerEnter={() => setHover(true)} onPointerMove={() => { if (!hover) setHover(true); }}
-                onPointerLeave={() => setHover(false)} onPointerCancel={() => { setHover(false); setDragging(false); }}
+                onPointerLeave={() => setHover(false)} onPointerCancel={() => { setHover(false); setDragging(false); m.endDrag(); }}
                 onClick={e => e.stopPropagation()} onDoubleClick={e => e.stopPropagation()}>
                 <div style={{ backgroundColor: "rgba(29,32,43," + m.profile.opacity / 100 + ")" }}>
                     <button onClick={() => void m.fullscreen(w, !m.expanded(w))}>{m.fullScreen(w) ? "Exit fullscreen" : m.expanded(w) ? "Restore window" : "Fullscreen"}</button>
                     <button onClick={() => m.act(() => m.setPin(tile, !pinned))}>{pinned ? "Unpin" : "Pin"}</button>
                     {m.options.audio && !tile.camera && m.level(tile) != null && <>
                         <input type="range" aria-label="Stream volume"
-                            onPointerDown={e => { e.currentTarget.setPointerCapture(e.pointerId); setDragging(true); }}
-                            onLostPointerCapture={() => setDragging(false)} min={0} max={200} value={Math.round(m.level(tile)!)}
+                            onPointerDown={e => { e.currentTarget.setPointerCapture(e.pointerId); m.beginDrag(tile); setDragging(true); }}
+                            onLostPointerCapture={() => { setDragging(false); m.finishDrag(); }} min={0} max={200} value={Math.round(m.level(tile)!)}
                             onChange={e => {
                                 const level = e.currentTarget.valueAsNumber;
-                                m.act(() => m.changeLevel(tile, level));
+                                m.slideLevel(tile, level);
                             }} />
                         <button onClick={() => m.act(() => m.mixing ? m.restoreMix() : m.mute(tile))}>
                             {m.mixing ? "Restore mix" : m.level(tile) ? "Mute" : "Restore"}
@@ -653,27 +670,16 @@ function PopoutControls({ tile, model: m, w }: StreamProps & { w: Window; }) {
     </>;
 }
 
-function Overlay({ tile, model: m, doc, w }: StreamProps & { doc: Document; w: Window; }) {
-    if (m.liveDocument(w) !== doc || m.getWindow(tile) !== w) return null;
-    const mount = doc.getElementById("app-mount");
-    return mount ? ReactDOM.createPortal(<PopoutControls model={m} tile={tile} w={w} />, mount, tile.key) : null;
-}
-
-export function StreamSurface({ model: m }: Props) {
-    useModel(m);
-    if (!m.active) return null;
-    return <>
-        {m.options.button && m.inlineHosts.map((host, i) => host.isConnected && (
-            <ErrorBoundary noop key={"inline-" + i}>
-                {ReactDOM.createPortal(<ManagerButton model={m} />, host)}
-            </ErrorBoundary>
-        ))}
-        {m.overlays.filter(({ w }) => m.options.button || m.config.borderless || m.options.floating || m.expanded(w) || m.fullScreen(w)).map(({ tile, doc, w }) => (
-            <ErrorBoundary noop key={tile.key}>
-                <Overlay model={m} tile={tile} doc={doc} w={w} />
-            </ErrorBoundary>
-        ))}
-    </>;
+export function StreamSurface({ model: m, host, popout }: Props & { host: HTMLElement; popout?: Popout; }) {
+    if (!m.active || host.isConnected === false) return null;
+    if (popout && (m.liveDocument(popout.w) !== popout.doc || m.getWindow(popout.tile) !== popout.w)) return null;
+    return <ErrorBoundary noop>
+        {ReactDOM.createPortal(
+            <div className="vc-sw-layer" style={{ display: "contents" }}>
+                {popout ? <PopoutControls model={m} tile={popout.tile} w={popout.w} /> : <ManagerButton model={m} />}
+            </div>, host
+        )}
+    </ErrorBoundary>;
 }
 
 const controlsCSS = `

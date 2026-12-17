@@ -8,14 +8,18 @@ if not exist "%CSC%" (
     exit /b 1
 )
 if not exist dist mkdir dist
-set "TARGET=dist\StreamWindows-1.1.1-Windows.exe"
+set "TARGET=dist\StreamWindows-1.1.2-Windows.exe"
+if not exist plugin-files.txt exit /b 1
+setlocal EnableDelayedExpansion
+set "PLUGIN_RESOURCES="
+for /f "usebackq delims=" %%F in ("plugin-files.txt") do set "PLUGIN_RESOURCES=!PLUGIN_RESOURCES! /resource:streamWindows\%%F,SW.%%F"
 "%CSC%" /nologo /optimize+ /target:winexe /win32icon:native\icons\StreamWindows.ico /platform:anycpu /reference:System.Windows.Forms.dll /reference:System.Drawing.dll /reference:System.Net.Http.dll /reference:System.Web.Extensions.dll ^
  /resource:Setup.cmd,SW.Setup.cmd /resource:installer.mjs,SW.installer.mjs /resource:native\worker.mjs,SW.worker.mjs ^
- /resource:streamWindows\index.ts,SW.index.ts /resource:streamWindows\native.ts,SW.native.ts /resource:streamWindows\layout.ts,SW.layout.ts ^
- /resource:streamWindows\ui.tsx,SW.ui.tsx /resource:streamWindows\style.css,SW.style.css ^
+ /resource:plugin-files.txt,SW.plugin-files.txt !PLUGIN_RESOURCES! ^
  /out:"%TARGET%" native\windows\Installer.cs || exit /b 1
+endlocal
 pushd dist || exit /b 1
-start "" /wait ".\StreamWindows-1.1.1-Windows.exe" --smoke-test
+start "" /wait ".\StreamWindows-1.1.2-Windows.exe" --smoke-test
 if errorlevel 1 exit /b 1
 popd
 echo Created %TARGET%

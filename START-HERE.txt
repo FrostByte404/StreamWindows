@@ -1,5 +1,5 @@
-StreamWindows  |  Source package 1.1.1
-Bundled plugin 1.1.1  •  Vencord and Equicord
+StreamWindows  |  Source package 1.1.2 Test Build 2
+Bundled plugin 1.1.2  •  Vencord and Equicord
 
 LOOKING FOR THE INSTALLER?
 Find the latest published version (which may differ from this source) at
@@ -16,13 +16,13 @@ app for this Mac’s processor, checks it, then opens the installer.
 On Apple Silicon the first build line should say arm64, even under Rosetta.
 If macOS asks for Apple Command Line Tools, complete that installation
 and open the launcher again. The build also writes a reusable app archive
-to dist/StreamWindows-1.1.1-macOS-<arch>.zip. No Apple Developer ID or notarization is
+to dist/StreamWindows-1.1.2-macOS-<arch>.zip. No Apple Developer ID or notarization is
 included. If macOS blocks the launcher, review the source before running
 it. Leave system protections enabled.
 
 WINDOWS  •  Windows 10 or 11, x64 or ARM64
 Open “Build Windows Installer.cmd”. It uses the .NET Framework C# compiler
-and launches dist/StreamWindows-1.1.1-Windows.exe. The EXE works alone. If the compiler
+and launches dist/StreamWindows-1.1.2-Windows.exe. The EXE works alone. If the compiler
 is missing, install or repair .NET Framework 4.8. Install Git for Windows
 if needed. The executable is unsigned.
 

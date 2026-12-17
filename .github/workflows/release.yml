@@ -25,36 +25,40 @@ jobs:
         run: |
           set -euo pipefail
           tag=v1.1.1
-          if gh release view "$tag" >/dev/null 2>&1; then
-            echo "A release already exists. Leaving it untouched."
-            exit 0
-          fi
-          tested=cdb931321bfdbebb513119dc6dff6a5c130d22bd
-          run=49955450118
-          compatibility=49955450066
-          [[ "$(git rev-parse HEAD^)" == "$tested" ]]
-          git diff --exit-code "$tested" HEAD -- . ':(exclude)README.md' ':(exclude)docs/compatibility.md' ':(exclude)releases/v1.1.1.md' ':(exclude).github/workflows/release.yml'
-          build=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run" --jq '[.head_sha,.conclusion,.head_branch,.name] | join("|")')
-          [[ "$build" == "$tested|success|feature/standalone-installers|Standalone installers" ]]
-          clients=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$compatibility" --jq '[.head_sha,.conclusion,.head_branch,.name] | join("|")')
-          [[ "$clients" == "$tested|success|feature/standalone-installers|Client compatibility" ]]
           files=(StreamWindows-1.1.1-Windows.exe StreamWindows-1.1.1-macOS-arm64.zip StreamWindows-1.1.1-macOS-x86_64.zip)
-          for platform in Windows macOS-arm64 macOS-x86_64; do
-            gh run download "$run" --name "StreamWindows-$platform" --dir packages
-          done
-          cp releases/v1.1.1.md "$RUNNER_TEMP/notes.md"
-          printf '\n[Build and launch checks](https://github.com/%s/actions/runs/%s)\n' "$GITHUB_REPOSITORY" "$run" >> "$RUNNER_TEMP/notes.md"
-          cd packages
-          for f in "${files[@]}"; do test -s "$f" && test ! -L "$f" || exit 1; done
           cat > SHA256SUMS.txt <<'SUMS'
           c3c1a3cbd7425db651091d7c469b1f252eac34dd451587a615cabd265df98ead  StreamWindows-1.1.1-macOS-arm64.zip
           d997b05d96b388b23dcc109b09158d1fb37665d4a5819e8f24321c17e6634066  StreamWindows-1.1.1-macOS-x86_64.zip
           3a2f0f1f9bf4c4de1c52d6b3192279bbd018c6655de7d874f8e19c950d402ddd  StreamWindows-1.1.1-Windows.exe
           SUMS
-          sha256sum --check --strict SHA256SUMS.txt
-          gh release create "$tag" --target "$GITHUB_SHA" --title "StreamWindows 1.1.1" \
-            --notes-file "$RUNNER_TEMP/notes.md" --latest "${files[@]}" SHA256SUMS.txt
+          if gh release view "$tag" >/dev/null 2>&1; then
+            echo "Checking the published assets against the pinned checksums."
+          else
+            tested=cdb931321bfdbebb513119dc6dff6a5c130d22bd
+            run=49955450118
+            compatibility=49955450066
+            [[ "$(git rev-parse HEAD^)" == "$tested" ]]
+            git diff --exit-code "$tested" HEAD -- . ':(exclude)README.md' ':(exclude)docs/compatibility.md' ':(exclude)releases/v1.1.1.md' ':(exclude).github/workflows/release.yml'
+            build=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run" --jq '[.head_sha,.conclusion,.head_branch,.name] | join("|")')
+            [[ "$build" == "$tested|success|feature/standalone-installers|Standalone installers" ]]
+            clients=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$compatibility" --jq '[.head_sha,.conclusion,.head_branch,.name] | join("|")')
+            [[ "$clients" == "$tested|success|feature/standalone-installers|Client compatibility" ]]
+            for platform in Windows macOS-arm64 macOS-x86_64; do
+              gh run download "$run" --name "StreamWindows-$platform" --dir packages
+            done
+            cp releases/v1.1.1.md "$RUNNER_TEMP/notes.md"
+            printf '\n[Build and launch checks](https://github.com/%s/actions/runs/%s)\n' "$GITHUB_REPOSITORY" "$run" >> "$RUNNER_TEMP/notes.md"
+            cp SHA256SUMS.txt packages/
+            cd packages
+            for f in "${files[@]}"; do test -s "$f" && test ! -L "$f" || exit 1; done
+            sha256sum --check --strict SHA256SUMS.txt
+            gh release create "$tag" --target "$GITHUB_SHA" --title "StreamWindows 1.1.1" \
+              --notes-file "$RUNNER_TEMP/notes.md" --latest "${files[@]}" SHA256SUMS.txt
+            cd ..
+          fi
+          [[ "$(gh api "repos/$GITHUB_REPOSITORY/commits/$tag" --jq .sha)" == "$GITHUB_SHA" ]]
           gh release download "$tag" --dir "$RUNNER_TEMP/verified"
+          [[ "$(gh release view "$tag" --json assets,isDraft,isPrerelease --jq '[.isDraft,.isPrerelease,(.assets|length)]|join("|")')" == "false|false|4" ]]
           cmp SHA256SUMS.txt "$RUNNER_TEMP/verified/SHA256SUMS.txt"
           (cd "$RUNNER_TEMP/verified" && sha256sum --check --strict SHA256SUMS.txt)
           [[ "$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name)" == "$tag" ]]

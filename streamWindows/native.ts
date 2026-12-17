@@ -52,7 +52,7 @@ export function snapshot(event: IpcMainInvokeEvent, keys: string[]) {
         if (win) windows.push({ key, id: win.id, full: win.isFullScreen() });
     }
     return {
-        build: "SW_NATIVE_111_RELEASE",
+        build: "SW_NATIVE_112_TEST2",
         displays: screen.getAllDisplays().map(({ id, workArea: a }) => ({
             id, left: a.x, top: a.y, width: a.width, height: a.height
         })),
@@ -84,7 +84,8 @@ export async function move(event: IpcMainInvokeEvent, key: string, id: number, d
 
 export async function fullscreen(event: IpcMainInvokeEvent, key: string, id: number, full: boolean) {
     const win = target(event, key, id);
-    if (typeof full !== "boolean" || win.isFullScreen() === full) return win.isFullScreen();
+    const before = win.isFullScreen();
+    if (typeof full !== "boolean" || before === full) return { full: before, changed: false };
     if (win.isMinimized()) win.restore();
     if (full) win.focus();
     // macOS finishes the transition asynchronously. Remove listeners on
@@ -103,5 +104,6 @@ export async function fullscreen(event: IpcMainInvokeEvent, key: string, id: num
         try { win.setFullScreen(full); }
         catch (error) { reject(error); finish(); }
     });
-    return !win.isDestroyed() && win.isFullScreen();
+    const after = !win.isDestroyed() && win.isFullScreen();
+    return { full: after, changed: before !== after };
 }

@@ -1,12 +1,12 @@
 @echo off
 setlocal EnableExtensions DisableDelayedExpansion
-title StreamWindows 1.1.1 - Unified installer
+title StreamWindows 1.1.2 Test Build 2 - Unified installer
 set "NoDefaultCurrentDirectoryInExePath=1"
 if not defined LOCALAPPDATA exit /b 1
 pushd "%~dp0" || exit /b 1
 if not exist "installer.mjs" goto missing
-if not exist "streamWindows\index.ts" goto missing
-if not exist "streamWindows\native.ts" goto missing
+if not exist "plugin-files.txt" goto missing
+for /f "usebackq delims=" %%F in ("plugin-files.txt") do if not exist "streamWindows\%%F" goto missing
 set "SW_MODE=setup"
 if /i "%~1"=="--tools-only" set "SW_MODE=tools"
 if /i "%~1"=="--check" set "SW_MODE=check"
@@ -17,7 +17,7 @@ if /i "%~1"=="--desktop" (
     goto cache
 )
 echo.
-echo  StreamWindows 1.1.1    /    Windows desktop
+echo  StreamWindows 1.1.2 Test Build 2    /    Windows desktop
 echo  -------------------------------------------
 echo  1. Vencord
 echo  2. Equicord

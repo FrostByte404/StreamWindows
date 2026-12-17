@@ -31,13 +31,15 @@ Run these commands from the project root as your normal user. The command-line s
 4. If Discord already uses this checkout, answer **N** at the final installer prompt and restart Discord completely. Otherwise, quit Discord and answer **Y** to apply the build. Use only one client modification per Discord installation.
 5. Reopen Discord and enable **StreamWindows** on the client’s **Plugins** page. Keep the active checkout in place.
 
-Use a separate checkout when testing. Existing checkouts retain other user plugins and their current upstream revision. For upgrades from older releases, see [backups and recovery](setup.md#update-repair-or-remove). If a verified 0.3.0 backup is available for the selected client and plugin 1.1.1 is installed, choose **R** when offered to rebuild the older plugin.
+Use a separate checkout when testing. Existing checkouts retain other user plugins and their current upstream revision. For upgrades from older releases, see [backups and recovery](setup.md#update-repair-or-remove). If a verified 0.3.0 backup is available for the selected client and the bundled plugin version is installed, choose **R** when offered to rebuild the older plugin.
 
 ## Project map
 
 | Path | Purpose |
 | --- | --- |
 | [streamWindows/index.ts](../streamWindows/index.ts) | Window actions, Discord integration and settings |
+| [streamWindows/overlays.ts](../streamWindows/overlays.ts) | Per-video React roots, removal observers and control counts |
+| `streamWindows/video.ts`, `audio.ts`, `profiles.ts`, `windows.ts` | Participant lookup, stream volume, profile defaults and window helpers |
 | [streamWindows/native.ts](../streamWindows/native.ts) | Electron display enumeration and window controls for verified stream popouts |
 | [streamWindows/layout.ts](../streamWindows/layout.ts) | Placement and layout calculations |
 | [streamWindows/ui.tsx](../streamWindows/ui.tsx) and [style.css](../streamWindows/style.css) | React manager, popout controls and styles |
@@ -57,7 +59,11 @@ node scripts/check.mjs --plugin
 node scripts/check.mjs
 ```
 
-The second command extracts the four original plugin files from each historical revision into a temporary folder. It leaves the branch and working files in place. Run both commands from a linked worktree to test that worktree's changes. If a shallow clone lacks a required revision, fetch the missing history before running the full suite.
+The React DOM test runs locally when `dist/dom-tools/node_modules/jsdom` is present. Install its test-only dependencies with `npm install --prefix dist/dom-tools --ignore-scripts --no-save --package-lock=false react@18.3.1 react-dom@18.3.1 jsdom@26.1.0`. Alternatively, set `STREAMWINDOWS_DOM_ROOT` to the directory containing those dependencies. The native CI jobs include this test. It mounts the plugin UI in two documents and exercises repeated modal opening, control removal, host replacement and shutdown.
+
+Keep the names of all packaged plugin files in [plugin-files.txt](../plugin-files.txt), one filename per line, with LF endings. The installers and packaging scripts read this list. Preserve previous build hashes separately for upgrade checks.
+
+The second command extracts the four original plugin files and, for v1.1.1, the desktop helper from Git history into a temporary folder. It leaves the branch and working files in place. Run both commands from a linked worktree to test that worktree's changes. If a shallow clone lacks a required revision, fetch the missing history before running the full suite.
 
 ## Test the plugin
 
@@ -76,6 +82,7 @@ The bare command skips tests when optional inputs are absent. For manual runs, p
 | `STREAMWINDOWS_RECENT` | `27d8d27` | v0.9.0 |
 | `STREAMWINDOWS_STABLE` | `4be2ea7` | v1.0.0 |
 | `STREAMWINDOWS_CURRENT` | `34048ff` | v1.1.0 |
+| `STREAMWINDOWS_RELEASE111` | `1efce7a` | v1.1.1 release with the desktop helper |
 | `STREAMWINDOWS_PREVIEW` | `eb6b2df` | Original v1.1.1 test build |
 
 Tests simulate Discord stores, windows, React hooks, button presses and portals. They cannot verify compatibility with a live call.

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// StreamWindows 1.1.1 - run Setup.cmd on Windows or Setup.command on macOS.
+// StreamWindows 1.1.2 - run Setup.cmd on Windows or Setup.command on macOS.
 import { rmdirSync, writeFileSync, mkdtempSync, copyFileSync, cpSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, unlinkSync } from "node:fs";
 import { createHash } from "node:crypto";
 import { spawnSync } from "node:child_process";
@@ -13,7 +13,29 @@ const source = join(here, "streamWindows", "index.ts");
 const relative = join("src", "userplugins", "streamWindows", "index.ts");
 const sha = path => createHash("sha256").update(readFileSync(path)).digest("hex");
 const stableHash = "0e36c04bf64a747bd14db2f1e592ea5130d6a5ea1c1392aa9868f1471494c3fb";
-const files = ["index.ts", "layout.ts", "ui.tsx", "style.css", "native.ts"];
+export const files = readFileSync(join(here, "plugin-files.txt"), "utf8").trim().split(/\r?\n/);
+if (new Set(files).size !== files.length || !files.includes("index.ts") || !files.includes("native.ts")
+    || files.some(file => !/^[A-Za-z][A-Za-z0-9_-]*\.(?:tsx?|css)$/.test(file))) throw Error("Invalid plugin file manifest.");
+
+const preview112a = new Map([
+    ["audio.ts", "472536a3935d15d17dfc729332d344c629ce364ce0f27caf49ebd0d6d5fea2ca"],
+    ["index.ts", "b19cc6393dac5585d74c28a15a497c1685e15ce700deb84994a7c39213584a31"],
+    ["layout.ts", "a112e736fa86299400c501f1e5fc0bba5dc5a3d49e1d0fba0f04a1e3942e34f9"],
+    ["native.ts", "922ee9fb50c19dfa0e2b5f8cc02b549398da2790555211bd84797bb3332f9393"],
+    ["overlays.ts", "c4fc035893afb4351fe8c6ca2d0cf5140992e84ce93b3339cd8665eb5d0ceb28"],
+    ["profiles.ts", "db05963af18d1f95582729f6798d4c7f97a26c0d30f83a39885a83c11f9219c8"],
+    ["style.css", "c9b44fe0cf3804503e8392212bd2dc8f962045b96b17df2d27c0dcf33deda0ef"],
+    ["ui.tsx", "954e0c6ae3f502df5f6ad002308f0177fc0e37791a292d056c5f6f8f34d8ae1b"],
+    ["video.ts", "a8657dd3c1bb5ffdb9ab2b0199cc5581e1070b022da29e61c9bd7c88fa1812dc"],
+    ["windows.ts", "075bc21c7fe78b81327ba462f5397167495fd12660dd555fd475e7e913d54bf9"]
+]);
+const shipped111 = new Map([
+    ["index.ts", "2ceeb6cc0adf7f049110d61de0e7d2ec101da51f423d05bb6eadfee9aebdb5a5"],
+    ["layout.ts", "a112e736fa86299400c501f1e5fc0bba5dc5a3d49e1d0fba0f04a1e3942e34f9"],
+    ["ui.tsx", "4d80639aaca12cfb49cff37ee2ff006736f9507373ed3bccb1bff208d64af429"],
+    ["style.css", "c9b44fe0cf3804503e8392212bd2dc8f962045b96b17df2d27c0dcf33deda0ef"],
+    ["native.ts", "6f8b305fdf0844e567988dd4e78c6bd6d58c2aa391222a748fdcceb4cbbb192c"]
+]);
 // Exact 0.5.0 files shipped with the 0.6.x graphical installers.
 const shipped05 = new Map([
     ["index.ts", "98733ba01c3ea1a64c7150fbcba125c6443cb25200b60f7db562da4c2089de4d"],
@@ -107,6 +129,8 @@ const previews111 = [preview111, preview111b, preview111c, preview111d, preview1
 export function installedVersion(current) {
     if (!current.size) return "None";
     const matches = ref => current.size === ref.size && [...ref].every(([file, hash]) => current.get(file) === hash);
+    if (matches(preview112a)) return "1.1.2-test1";
+    if (matches(shipped111)) return "1.1.1";
     if (previews111.some(matches)) return "1.1.1-test";
     if (matches(shipped11)) return "1.1.0";
     if (matches(shipped10)) return "1.0.0";
@@ -114,7 +138,7 @@ export function installedVersion(current) {
     if (matches(shipped08)) return "0.8.0";
     if (matches(shipped07)) return "0.7.0";
     if (matches(shipped05)) return "0.5.0";
-    if (matches(inventory(dirname(source)))) return "1.1.1";
+    if (matches(inventory(dirname(source)))) return "1.1.2";
     if (current.size === 1 && current.get("index.ts") === stableHash) return "0.3.0";
     return "Older or incomplete";
 }
@@ -196,11 +220,11 @@ function checkSource(dir) {
     const current = inventory(dir);
     const packaged = inventory(dirname(source));
     if (packaged.size !== files.length) throw Error("Extract the complete StreamWindows archive.");
-    if (["0.5.0", "0.7.0", "0.8.0", "0.9.0", "1.0.0", "1.1.0", "1.1.1-test"].includes(installedVersion(current))) return current;
-    for (const [file, hash] of current) {
-        if (file === "index.ts" && previous.has(hash)) continue;
-        if (packaged.get(file) !== hash) throw Error("Unrecognized edits in " + file + ". Choose a separate build.");
-    }
+    if (existsSync(dir) && readdirSync(dir).some(file => !current.has(file)))
+        throw Error("Unexpected files in StreamWindows. Preserve this folder and choose a separate build.");
+    if (current.size === 1 && previous.has(current.get("index.ts"))) return current;
+    if (installedVersion(current) === "Older or incomplete")
+        throw Error("Unrecognized edits or incomplete StreamWindows files. Choose a separate build.");
     return current;
 }
 export function inspect(root, name) {
@@ -312,12 +336,18 @@ export function verifyRenderer(name, dist, action = "install") {
         if (!st?.isFile() || st.nlink !== 1 || !st.size) throw Error("Missing or incomplete desktop build at " + path);
     }
     const bundle = readFileSync(renderer, "utf8");
-    const native = readFileSync(patcher, "utf8").includes("SW_NATIVE_111_RELEASE");
+    const helper = readFileSync(patcher, "utf8");
     const grip = bundle.includes("vc-stream-windows-grip");
     const manager = bundle.includes("vc-stream-windows-manager");
-    const current = bundle.includes("SW_RENDERER_111_RELEASE") && /StreamWindows 1\.1\.1(?![.\d])/.test(bundle);
-    const valid = action === "remove" ? !grip && !manager && !native :
-        action === "rollback" ? grip && !manager && !native : grip && manager && current && native;
+    const markers = (source, pattern) => new Set(source.match(pattern) ?? []);
+    const natives = markers(helper, /SW_NATIVE_[A-Z0-9_]+/g);
+    const renderers = markers(bundle, /SW_RENDERER_[A-Z0-9_]+/g);
+    const build = action === "snapshot111" ? "111_RELEASE" : action === "snapshot112a" ? "112_TEST1" : "112_TEST2";
+    const version = action === "snapshot111" ? /StreamWindows 1\.1\.1(?![.\d])/ : /StreamWindows 1\.1\.2(?![.\d])/;
+    const valid = action === "remove" || action === "rollback"
+        ? grip === (action === "rollback") && !manager && !natives.size && !renderers.size
+        : grip && manager && version.test(bundle) && natives.size === 1 && natives.has("SW_NATIVE_" + build)
+            && renderers.size === 1 && renderers.has("SW_RENDERER_" + build);
     if (!valid) throw Error("Unexpected StreamWindows version in " + renderer + " or " + patcher);
 }
 
@@ -341,10 +371,10 @@ export function stableSource(name, dir = join(base, "backups")) {
         if (existsSync(path) && sha(path) === stableHash) return path;
     }
 }
-export function replaceAndBuild(project, build, backupDir = join(base, "backups"), rollback = false, remove = false) {
+export function replaceAndBuild(project, build, backupDir = join(base, "backups"), rollback = false, remove = false, move = renameSync) {
     const input = rollback ? stableSource(project.name, backupDir) : source;
     if (!input || (rollback && project.oldHash !== sha(source)))
-        throw Error("Rollback requires this 1.1.1 build and an intact 0.3.0 source backup for this client.");
+        throw Error("Rollback requires this 1.1.2 build and an intact 0.3.0 source backup for this client.");
     const { name, target, dist } = project;
     const dir = dirname(target);
     const hadBuild = existsSync(dist), hadDir = existsSync(dir);
@@ -410,8 +440,19 @@ export function replaceAndBuild(project, build, backupDir = join(base, "backups"
         if (!hadDir && existsSync(dir) && !readdirSync(dir).length) rmdirSync(dir);
         if (existsSync(dist)) {
             backup ??= createBackup();
-            renameSync(dist, join(backup, "failed-dist"));
-            console.log("Incomplete build retained in " + backup);
+            let retained = backup;
+            try { move(dist, join(backup, "failed-dist")); }
+            catch (moveError) {
+                // An Advanced checkout may live on a different volume from backups.
+                try {
+                    retained = mkdtempSync(join(dirname(dist), ".sw-failed-"));
+                    renameSync(dist, join(retained, "failed-dist"));
+                } catch (localError) {
+                    throw Error("Plugin sources restored. Could not isolate the failed build. Backup at " +
+                        backup + ". " + error.message + " " + moveError.message + " " + localError.message);
+                }
+            }
+            console.log("Incomplete build retained in " + retained);
         }
         if (hadBuild) cpSync(join(backup, "dist"), dist, { recursive: true });
         throw Error("No new build applied. Previous plugin and build files restored where present. " + error.message);
@@ -456,13 +497,13 @@ export async function main(name, mode = "setup") {
         unlock ??= acquireLock(root);
         project = inspect(root, name);
         if (project.oldHash === sha(source) && stableSource(name)) {
-            console.log("This folder already has StreamWindows 1.1.1.");
-            const task = (await ask("Enter R to restore 0.3.0, Q to quit, or press Enter to rebuild 1.1.1: ")).toUpperCase();
+            console.log("This folder already has StreamWindows 1.1.2.");
+            const task = (await ask("Enter R to restore 0.3.0, Q to quit, or press Enter to rebuild 1.1.2: ")).toUpperCase();
             if (task === "Q") return;
             if (task && task !== "R") throw Error("Invalid choice.");
             rollback = task === "R";
         }
-        const version = rollback ? "0.3.0" : "1.1.1";
+        const version = rollback ? "0.3.0" : "1.1.2";
         const fresh = !existsSync(join(root, "node_modules", "esbuild", "package.json")) || !existsSync(rendererPath(name, project.dist));
         console.log("\nSelected: " + root + "\nPackage manager: pnpm " + project.version);
         console.log("Setup backs up the existing plugin and dist folder before rebuilding. Other plugins stay in place.");

@@ -24,6 +24,9 @@ env.STREAMWINDOWS_TEST_ROOT = roots.find(dir => {
 });
 if (!env.STREAMWINDOWS_TEST_ROOT)
     throw Error("Install esbuild or set STREAMWINDOWS_TEST_ROOT to a client checkout. See docs/development.md.");
+const domRoot = join(root, "dist", "dom-tools");
+if (!env.STREAMWINDOWS_DOM_ROOT && existsSync(join(domRoot, "node_modules", "jsdom")))
+    env.STREAMWINDOWS_DOM_ROOT = domRoot;
 delete env.STREAMWINDOWS_TEST_UI; // Compile this checkout's UI, including uncommitted edits.
 
 const pathKey = Object.keys(env).find(name => name.toUpperCase() === "PATH") ?? "PATH";
@@ -40,6 +43,7 @@ const fixtures = {
     RECENT: "27d8d27bfc8d7848edea8518982002b7beeb8ff1",
     STABLE: "4be2ea76feb1756194790ad02c5df8edde32b3f0",
     CURRENT: "34048ff40f30eb0fe051f039ff1fa3bbe1c1f071",
+    RELEASE111: "1efce7a66d0e072366764bc0190f66adfc847943",
     PREVIEW: "eb6b2df13e30bdeaffaa8771fdedc6ebc79dae7b"
 };
 const scratch = mkdtempSync(join(tmpdir(), "streamwindows-check-"));
@@ -49,7 +53,7 @@ try {
         for (const [name, commit] of Object.entries(fixtures)) {
             const dir = join(scratch, name);
             mkdirSync(dir);
-            for (const file of ["index.ts", "layout.ts", "style.css", "ui.tsx"]) {
+            for (const file of ["index.ts", "layout.ts", "style.css", "ui.tsx", ...(name === "RELEASE111" ? ["native.ts"] : [])]) {
                 const blob = git("cat-file", "blob", commit + ":streamWindows/" + file);
                 writeFileSync(join(dir, file), blob);
             }

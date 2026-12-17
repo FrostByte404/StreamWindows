@@ -1,12 +1,15 @@
 #!/bin/bash
-# StreamWindows 1.1.1 | macOS desktop
+# StreamWindows 1.1.2 Test Build 2 | macOS desktop
 # Compatible with the Bash shipped with macOS. Run as your own user.
 set -eu
 umask 077
 cd -P -- "$(dirname -- "$0")"
 fail() { printf '\n%s\n' "$*" >&2; exit 1; }
 [ "$(uname -s)" = Darwin ] || fail "Use Setup.command on macOS or Setup.cmd on Windows."
-[ -f installer.mjs ] && [ -f streamWindows/index.ts ] && [ -f streamWindows/native.ts ] || fail "Extract the entire archive before running setup."
+[ -f installer.mjs ] && [ -s plugin-files.txt ] || fail "Extract the entire archive before running setup."
+while IFS= read -r file; do
+    [ -f "streamWindows/$file" ] || fail "Extract the entire archive before running setup."
+done < plugin-files.txt
 case "${1:-}" in
     "") mode=setup ;;
     --desktop) mode=desktop ;;
@@ -17,7 +20,7 @@ esac
 if [ "$mode" = desktop ]; then
     case "${SW_CLIENT:-}" in Vencord|Equicord) client="$SW_CLIENT" ;; *) fail "Select a client." ;; esac
 else
-printf '\nStreamWindows 1.1.1   /   macOS desktop\n\n  1. Vencord\n  2. Equicord\n  Q. Quit\n\n'
+printf '\nStreamWindows 1.1.2 Test Build 2   /   macOS desktop\n\n  1. Vencord\n  2. Equicord\n  Q. Quit\n\n'
 echo "Setup checks Git, Node.js, npm and pnpm. A separate prompt controls applying the build."
 read -r -p "Select a client [1/2/Q] " choice
 case "$choice" in
