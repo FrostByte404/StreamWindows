@@ -13,6 +13,23 @@ Each [download](../README.md#download) includes the installer and plugin. You do
 
 If your operating system blocks the download, check the file against its SHA-256 digest under [release assets](https://github.com/FrostByte404/StreamWindows/releases/latest) and review the source before proceeding. Keep system protections enabled.
 
+## Equicord UserPluginInstaller
+
+This option is for an existing [Equicord development build](https://docs.equicord.org/installing/custom-plugin/#installing-plugins-via-userplugininstaller) on Discord desktop with Git and pnpm available. If you use a regular Equicord build or Vencord, choose a [standalone installer](../README.md#download). If StreamWindows is already installed, avoid adding a duplicate copy.
+
+1. In **Settings → Plugins**, enable **UserPluginInstaller**.
+2. Open **Settings → UserPlugins** and paste the following repository URL into **Install Plugin**.
+
+   ```text
+   https://github.com/FrostByte404/StreamWindows-Plugin
+   ```
+
+3. Choose **Install**. Review the repository owner, source code and native helper warning before confirming. The [native helper](https://github.com/FrostByte404/StreamWindows-Plugin/blob/main/native.ts) lists displays and moves stream windows or toggles fullscreen.
+4. Wait for Equicord to rebuild. Fully restart Discord and enable **StreamWindows** in **Plugins**.
+5. Join a call, watch a share or someone else's camera and [open Stream Manager](manager.md).
+
+Use **UserPlugins** to review and apply future updates. The plugin repository checks for stable releases hourly. Updates to the repository do not automatically change your installed copy.
+
 ## Verify your download
 
 Before opening the installer, open [SHA256SUMS.txt](https://github.com/FrostByte404/StreamWindows/releases/download/v1.1.2/SHA256SUMS.txt) for v1.1.2. Find the line for your exact file. These commands assume the installer is in **Downloads** with its original name.

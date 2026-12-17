@@ -20,7 +20,9 @@ Works with [Vencord](https://github.com/Vendicated/Vencord) and [Equicord](https
 
 ## Download
 
-Choose **one installer** for your computer. Each includes StreamWindows and can set up either client.
+**Already using an Equicord development build?** [Install through UserPluginInstaller](docs/setup.md#equicord-userplugininstaller) with the [plugin-only repository](https://github.com/FrostByte404/StreamWindows-Plugin). Use just one installation method.
+
+For **Vencord or regular Equicord**, choose one installer for your computer. Each includes StreamWindows and can set up either client.
 
 | Download v1.1.2 | Requirements |
 | --- | --- |
