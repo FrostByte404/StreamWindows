@@ -33,7 +33,7 @@ StreamWindows is a desktop user plugin for Vencord and Equicord on Electron Disc
 
 - `readTiles()` combines watched shares with other participants' live cameras in the current call. Exclude self, locally disabled cameras, voice-only participants and duplicates. Camera discovery is optional. A missing camera API must leave shares usable.
 - A camera and share from the same person have independent window keys, pins, defaults and layout slots. `slotOwner()` preserves existing owner IDs for shares and prefixes local camera assignments with `camera:`. Strip both from portable exports. **Pop out all** includes both kinds of video. **Auto-open cameras** is separate and off by default.
-- Keep one split-window button at the upper left of each eligible in-call video and popout, even with **Floating controls** off. Each video has an independent React root and portal. Check the control layers after opening and closing the modal. Keep the server list free of visible buttons. `syncInline()` and `scanInline()` follow media mounts and fullscreen changes when Discord replaces tiles without a store event. Avoid patches tied to minified client code.
+- Keep one split-window button at the upper left of each eligible in-call video and popout, even with **Floating controls** off. Each video has an independent React root and portal. Keep the launcher mounted when idle, let clicks pass through it and reveal it on pointer activity or keyboard focus. Check the control layers after opening and closing the modal. Keep the server list free of visible buttons. `syncInline()` and `scanInline()` follow media mounts and fullscreen changes when Discord replaces tiles without a store event. Avoid patches tied to minified client code.
 - Popout buttons open the modal in the main Discord window. Hiding the button in **General** leaves the context menu, plugin settings and configured shortcut available. Defaults outside text fields are **Ctrl+Alt+M** on Windows and **Control+Command+M** on Mac.
 - Detach portals before closing windows. Handle stale documents, delayed store removal, ignored returns and missing modal close callbacks. **Return all** cancels queued openings. A returned camera should stay in the call.
 
@@ -51,7 +51,7 @@ Use Git, Node.js 24 and esbuild from the repository root. See [local development
 | Command | v1.1.1 baseline |
 | --- | --- |
 | `node scripts/check.mjs --plugin` | 132 plugin and React tests with the DOM dependencies |
-| `node scripts/check.mjs` | 192 total with the DOM dependencies, including simulated installs and upgrades from Git history |
+| `node scripts/check.mjs` | 193 total with the DOM dependencies, including simulated installs and upgrades from Git history |
 | `native\windows\package.cmd` | Windows EXE and startup check |
 | `bash native/mac/package.sh` | Local Mac architecture, ad hoc signing, startup check and ZIP |
 | `bash native/mac/test-package.sh` | Mock Apple silicon, Rosetta, Intel and universal packaging |
@@ -72,7 +72,7 @@ Follow the [Windows and Equicord checklist](native/TESTING.md#windows-and-equico
 - Both installers use `plugin-files.txt` to ship the same 17 plugin files. The manifest is bundled alongside the platform setup script, `installer.mjs` and `native/worker.mjs`. Verify the renderer and desktop patcher together. v1.1.2 uses `SW_RENDERER_112_RELEASE` and `SW_NATIVE_112_RELEASE`. v1.1.1 uses `SW_RENDERER_111_RELEASE` and `SW_NATIVE_111_RELEASE`. Reject mixed builds. Keep Windows log updates batched and Mac log reads bounded.
 - Preserve checkout and Discord installation locks. Protect the build a running Discord uses while permitting **Build only** on an unrelated checkout. Recheck Standard mode after switching from Advanced. Keep repair independent of rebuilds. Stage and verify managed client updates separately, retain the previous build and test restore after a failed switch.
 - Preserve repository line endings and exact file sets. Recognized Windows previews through Test Build 6 are classified as `1.1.1-test` and can upgrade in place. Reject unknown edits, mixed or incomplete sources. Keep the older four-file fixtures intact.
-- The five exact v1.1.1 hashes are in `shipped111`. `RELEASE111` uses `1efce7a` and includes `native.ts`. Preserve the four-file `CURRENT` and `PREVIEW` fixtures for `34048ff` and `eb6b2df`. Both v1.1.2 previews have ten files each, pinned in `preview112a` and `preview112b`. Keep `TEST112B` at `e39f9bc`. Preserve the exact v1.1.2 release hashes before editing a shipped plugin.
+- The five exact v1.1.1 hashes are in `shipped111`. `RELEASE111` uses `1efce7a` and includes `native.ts`. Preserve the four-file `CURRENT` and `PREVIEW` fixtures for `34048ff` and `eb6b2df`. Both v1.1.2 previews have ten files each, pinned in `preview112a` and `preview112b`. Keep `TEST112B` at `e39f9bc`. The first v1.1.2 candidate at `4c0cd96` is pinned in `candidate112` and lacks `data-sw-idle`. Preserve the exact v1.1.2 release hashes before editing a shipped plugin.
 
 ## Release process
 

@@ -2,7 +2,7 @@
 
 # Stream Manager
 
-Join a call with a live camera or start watching someone else’s screen share. Click the split-window icon at the upper left of the video or its popout, right-click a watched share and choose **Stream Manager**, or use **Open Stream Manager** in the plugin’s settings.
+Join a call with a live camera or start watching someone else’s screen share. Move the pointer over a video or its popout and click the split-window icon at the upper left. It fades after 2.5 seconds of inactivity or when you move away. Move over the video again or tab to the button to reveal it. You can also right-click a watched share and choose **Stream Manager**, or use **Open Stream Manager** in the plugin’s settings.
 
 ## Default shortcuts
 

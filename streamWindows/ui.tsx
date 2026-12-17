@@ -512,7 +512,7 @@ function PageContent({ page, model: m }: Props & { page: Page; }) {
         case "Layouts": return <Layouts model={m} />;
         case "Shortcuts": return <Shortcuts model={m} />;
         case "General": return <>
-            {toggle("button", "Show Stream Manager button", "Show the split-window button on screen shares, live cameras and their popouts.")}
+            {toggle("button", "Show Stream Manager button", "Move over a share, camera or popout to show the button. It fades when idle.")}
             {toggle("pinNew", "Pin new popouts", "Keep streams opened by StreamWindows above other windows.")}
             {toggle("profiles", "Use streamer defaults", "Saved positions, sizes and pins take priority over call history.")}
         </>;
@@ -600,6 +600,8 @@ const launcherCSS = `
     background:rgba(20,22,30,.78); color:white; cursor:pointer;
     pointer-events:auto; -webkit-app-region:no-drag; app-region:no-drag;
 }
+.vc-sw-launch[data-sw-idle="true"]:not(:focus-visible) {opacity:0;pointer-events:none;transition:opacity 150ms ease}
+@media (prefers-reduced-motion: reduce) { .vc-sw-launch[data-sw-idle="true"]:not(:focus-visible) {transition:none} }
 :where(:has(> .vc-sw-layer > .vc-sw-launch:not([data-popout]))) {position:relative}
 .vc-sw-launch[data-popout] {position:fixed; top:52px}
 .vc-sw-launch[data-popout="full"] {top:12px}
@@ -607,11 +609,52 @@ const launcherCSS = `
 .vc-sw-launch:focus-visible {outline:2px solid white; outline-offset:2px}
 `;
 
-function ManagerButton({ model: m, w }: Props & { w?: Window; }) {
+const launcherIdleMs = 2500;
+
+function ManagerButton({ model: m, host, w }: Props & { host: HTMLElement; w?: Window; }) {
+    const [idle, setIdle] = useState(false);
+    React.useEffect(() => {
+        const view = host.ownerDocument.defaultView;
+        if (!view) return;
+        let timer: number | undefined;
+        let deadline = 0;
+        const onIdle = () => {
+            const remaining = deadline - view.performance.now();
+            if (remaining > 0) timer = view.setTimeout(onIdle, remaining);
+            else hide();
+        };
+        const hide = () => {
+            view.clearTimeout(timer);
+            timer = undefined;
+            setIdle(true);
+        };
+        // Pointer movements only extend the deadline. Keep one timer per active
+        // video and avoid rendering or resetting a timer on every mouse event.
+        const reveal = () => {
+            deadline = view.performance.now() + launcherIdleMs;
+            if (timer != null) return;
+            setIdle(false);
+            timer = view.setTimeout(onIdle, launcherIdleMs);
+        };
+        reveal();
+        host.addEventListener("pointerenter", reveal);
+        host.addEventListener("pointermove", reveal, true);
+        host.addEventListener("pointerdown", reveal, true);
+        host.addEventListener("pointerleave", hide);
+        view.addEventListener("blur", hide);
+        return () => {
+            view.clearTimeout(timer);
+            host.removeEventListener("pointerenter", reveal);
+            host.removeEventListener("pointermove", reveal, true);
+            host.removeEventListener("pointerdown", reveal, true);
+            host.removeEventListener("pointerleave", hide);
+            view.removeEventListener("blur", hide);
+        };
+    }, [host]);
     const shortcut = m.config.shortcuts ? " · " + m.keyLabel(m.profile.keys.manager) : "";
     return <>
         <style>{launcherCSS}</style>
-        <button type="button" className="vc-sw-launch" aria-label="Stream Manager"
+        <button type="button" className="vc-sw-launch" data-sw-idle={idle} aria-label="Stream Manager"
             aria-haspopup="dialog" title={"Stream Manager" + shortcut}
             data-popout={w ? m.fullScreen(w) ? "full" : "window" : undefined}
             onMouseDown={e => e.stopPropagation()} onDoubleClick={e => e.stopPropagation()}
@@ -627,12 +670,12 @@ function ManagerButton({ model: m, w }: Props & { w?: Window; }) {
 
 // A portal keeps controls in the same document as the video, including
 // when Discord makes app-mount the fullscreen element.
-function PopoutControls({ tile, model: m, w }: StreamProps & { w: Window; }) {
+function PopoutControls({ tile, model: m, host, w }: StreamProps & { host: HTMLElement; w: Window; }) {
     const pinned = m.options.floating && m.isPinned(tile);
     const [hover, setHover] = useState(false);
     const [dragging, setDragging] = useState(false);
     return <>
-        {m.options.button && <ManagerButton model={m} w={w} />}
+        {m.options.button && <ManagerButton model={m} host={host} w={w} />}
         {m.expanded(w) && <button id="vc-sw-enter-fullscreen" type="button"
             style={{ position: "fixed", top: "12%", left: "50%", transform: "translateX(-50%)", zIndex: 2147483647,
                 padding: "12px 18px", borderRadius: 8, color: "white", background: "#4955c9", cursor: "pointer" }}
@@ -676,7 +719,7 @@ export function StreamSurface({ model: m, host, popout }: Props & { host: HTMLEl
     return <ErrorBoundary noop>
         {ReactDOM.createPortal(
             <div className="vc-sw-layer" style={{ display: "contents" }}>
-                {popout ? <PopoutControls model={m} tile={popout.tile} w={popout.w} /> : <ManagerButton model={m} />}
+                {popout ? <PopoutControls model={m} host={host} tile={popout.tile} w={popout.w} /> : <ManagerButton model={m} host={host} />}
             </div>, host
         )}
     </ErrorBoundary>;

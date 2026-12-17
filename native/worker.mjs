@@ -199,7 +199,7 @@ function snapshotClient(root, name) {
     if (!lstatSync(join(root, ".git")).isDirectory()) throw Error("Linked Git folders are unsupported.");
     const project = inspect(root, name);
     const plugin = installedVersion(project.installed);
-    if (!["0.5.0", "0.7.0", "0.8.0", "0.9.0", "1.0.0", "1.1.0", "1.1.1-test", "1.1.1", "1.1.2-test1", "1.1.2-test2", "1.1.2"].includes(plugin))
+    if (!["0.5.0", "0.7.0", "0.8.0", "0.9.0", "1.0.0", "1.1.0", "1.1.1-test", "1.1.1", "1.1.2-test1", "1.1.2-test2", "1.1.2-rc1", "1.1.2"].includes(plugin))
         throw Error("Install a complete StreamWindows build before updating the client.");
     const pluginDir = join(root, "src", "userplugins", "streamWindows");
     if (readdirSync(pluginDir).some(file => !project.installed.has(file)))
@@ -209,6 +209,7 @@ function snapshotClient(root, name) {
     if (!regular(join(dirname(renderer), "patcher.js")).size || !regular(renderer).size
         || !readFileSync(renderer, "utf8").includes("StreamWindows " + plugin.split("-")[0]))
         throw Error("The existing build is incomplete. Rebuild it before updating the client.");
+    if (plugin === "1.1.2-rc1") verifyRenderer(name, project.dist, "snapshot112rc1");
     if (plugin === "1.1.2-test2") verifyRenderer(name, project.dist, "snapshot112b");
     if (plugin === "1.1.2-test1") verifyRenderer(name, project.dist, "snapshot112a");
     if (plugin === "1.1.2") verifyRenderer(name, project.dist);
@@ -227,7 +228,7 @@ function checkUnchanged(root, name, before) {
     const current = snapshotClient(root, name);
     // New installers relabel older test builds. Their exact plugin and
     // distribution hashes must still match the original manifest.
-    if (["1.1.2-test1", "1.1.2-test2"].includes(current.plugin) && before.plugin === "1.1.2") current.plugin = before.plugin;
+    if (["1.1.2-test1", "1.1.2-test2", "1.1.2-rc1"].includes(current.plugin) && before.plugin === "1.1.2") current.plugin = before.plugin;
     if (current.plugin === "1.1.1-test" && before.plugin === "1.1.1") current.plugin = before.plugin;
     if (JSON.stringify(current) !== JSON.stringify(before))
         throw Error("The client changed during setup. Review the selected build again.");

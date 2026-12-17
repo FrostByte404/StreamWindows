@@ -22,7 +22,7 @@ const upgrades = {
     "1.1.2-test2": process.env.STREAMWINDOWS_TEST112B
 };
 const fixtureFor = version => upgrades[version];
-const bundle = "vc-stream-windows-grip vc-stream-windows-manager StreamWindows 1.1.2 SW_RENDERER_112_RELEASE";
+const bundle = "data-sw-idle vc-stream-windows-grip vc-stream-windows-manager StreamWindows 1.1.2 SW_RENDERER_112_RELEASE";
 function fixture(t, name="Vencord", windows=false) {
     const root = realpathSync(mkdtempSync(join(tmpdir(), "SW test & paths ")));
     t.after(() => rmSync(root, {recursive:true,force:true}));
@@ -536,4 +536,19 @@ test("Test Build 1 requires all ten unmodified files and a matching native helpe
     writeFileSync(join(dirname(f.renderer),"patcher.js"),"SW_NATIVE_112_TEST1");
     verify();
     assert.throws(()=>verifyRenderer("Vencord",dirname(f.renderer)),/Unexpected StreamWindows/);
+});
+
+test("the first release candidate upgrades only with its original files and renderer",t=>{
+    const f=managedFixture(t,"Vencord",true);
+    f.copy(); f.build();
+    const files=inspect(f.root,"Vencord").installed;
+    files.set("ui.tsx","7ad5ba11e359551c8812fd64cfa6e037d17c049867d8117c5d6c5a56208ed83d");
+    assert.equal(installedVersion(files),"1.1.2-rc1");
+    files.set("native.ts","edited");
+    assert.equal(installedVersion(files),"Older or incomplete");
+    const dir=dirname(f.renderer);
+    assert.throws(()=>verifyRenderer("Vencord",dir,"snapshot112rc1"),/Unexpected StreamWindows/);
+    writeFileSync(f.renderer,bundle.replace("data-sw-idle ",""));
+    verifyRenderer("Vencord",dir,"snapshot112rc1");
+    assert.throws(()=>verifyRenderer("Vencord",dir),/Unexpected StreamWindows/);
 });

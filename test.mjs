@@ -657,6 +657,7 @@ function renderHarness(f) {
     const jsx=(type,props,key)=>({type,props,key});
     const runtime={jsx,jsxs:jsx,Fragment:"fragment"};
     const hooks={
+        useEffect(){}, // The two-document React test runs effects and verifies cleanup.
         useMemo(fn){return fn();},
         useSyncExternalStore(_subscribe,read){return read();},
         useState(initial) {
@@ -2181,7 +2182,7 @@ test("the minified plugin has no import cycles and survives repeated open, tile 
     }
     for(const path of Object.keys(inputs)) visit(path);
     const renderer=outputFiles[0].text;
-    for(const marker of ["SW_RENDERER_112_RELEASE","StreamWindows 1.1.2","vc-stream-windows-grip","vc-stream-windows-manager"])
+    for(const marker of ["SW_RENDERER_112_RELEASE","data-sw-idle","StreamWindows 1.1.2","vc-stream-windows-grip","vc-stream-windows-manager"])
         assert.ok(renderer.includes(marker),marker);
     assert.ok(build("native.ts").outputFiles[0].text.includes("SW_NATIVE_112_RELEASE"));
     const f=fixture(false,new Map(),"Win32",undefined,renderer);
@@ -2367,6 +2368,27 @@ if (process.env.STREAMWINDOWS_DOM_ROOT) test("real React roots survive modal cyc
     });
     await settled();
     const m=inside(f,"model"), doc=pop.window.document;
+    // Drive each document's inactivity clock independently of plugin reconciliation.
+    function clock(view) {
+        let time=0,id=0;
+        const timers=new Map();
+        view.setTimeout=(fn,delay)=>{
+            timers.set(--id,{fn,at:time+delay});
+            return id;
+        };
+        view.clearTimeout=key=>{timers.delete(key);};
+        view.performance.now=()=>time;
+        return {
+            get pending(){return timers.size;},
+            advance(ms){
+                time+=ms;
+                ReactDOM.flushSync(()=>{
+                    for(const [key,{fn,at}] of timers)if(at<=time){timers.delete(key);fn();}
+                });
+            }
+        };
+    }
+    const mainClock=clock(window),popClock=clock(pop.window);
     const w=fakeWindow(); w.document=doc;
     f.windows.set(handle("12"),w);
     const flush=async()=>{await settled();ReactDOM.flushSync(f.flush);await settled();};
@@ -2378,6 +2400,40 @@ if (process.env.STREAMWINDOWS_DOM_ROOT) test("real React roots survive modal cyc
     };
     try {
         verify();
+        const launcher=d=>d.querySelector(".vc-sw-launch");
+        const send=(d,event)=>ReactDOM.flushSync(()=>{
+            const host=launcher(d).closest(".vc-sw-layer").parentElement;
+            host.dispatchEvent(new d.defaultView.Event(event,{bubbles:true}));
+        });
+        const original=launcher(document);
+        mainClock.advance(2500);
+        assert.equal(original.dataset.swIdle,"true");
+        assert.equal(window.getComputedStyle(original).pointerEvents,"none");
+        assert.equal(launcher(doc).dataset.swIdle,"false");
+        original.focus();
+        // jsdom caches computed styles across focus changes until a DOM mutation.
+        original.toggleAttribute('data-test-focus');
+        assert.equal(window.getComputedStyle(original).pointerEvents,"auto");
+        original.blur();
+        send(document,"pointermove");
+        assert.equal(launcher(document),original);
+        assert.equal(original.dataset.swIdle,"false");
+        assert.equal(window.getComputedStyle(original).pointerEvents,"auto");
+        popClock.advance(2000);
+        send(doc,"pointermove");
+        popClock.advance(600);
+        assert.equal(launcher(doc).dataset.swIdle,"false");
+        popClock.advance(1900);
+        assert.equal(launcher(doc).dataset.swIdle,"true");
+        send(doc,"pointerenter");
+        assert.equal(launcher(doc).dataset.swIdle,"false");
+        send(doc,"pointerleave");
+        assert.equal(launcher(doc).dataset.swIdle,"true");
+        ReactDOM.flushSync(()=>m.changeSetting("floating",false));await flush();
+        send(doc,"pointermove");
+        assert.equal(launcher(doc).dataset.swIdle,"false");
+        assert.equal(doc.querySelector(".vc-sw-controls"),null);
+        ReactDOM.flushSync(()=>m.changeSetting("floating",true));await flush();
         for(let i=0;i<12;i++) {
             ReactDOM.flushSync(()=>(i%2?doc:document).querySelector(".vc-sw-launch").click());
             assert.ok(document.querySelector("#vc-stream-windows-manager"));
@@ -2388,9 +2444,16 @@ if (process.env.STREAMWINDOWS_DOM_ROOT) test("real React roots survive modal cyc
         doc.getElementById("app-mount").outerHTML='<div id="app-mount"></div>'; await flush(); verify();
         document.querySelector("[data-selenium-video-tile]").outerHTML='<div data-selenium-video-tile="11"><video></video></div>';
         await flush();verify();
+        send(document,"pointermove");send(doc,"pointermove");
+        assert.equal(mainClock.pending+popClock.pending,2);
+        ReactDOM.flushSync(()=>pop.window.dispatchEvent(new pop.window.Event("blur")));
+        assert.equal(launcher(doc).dataset.swIdle,"true");
+        assert.equal(launcher(document).dataset.swIdle,"false");
+        assert.equal(popClock.pending,0);
     } finally {
         f.plugin.stop();modal.unmount();
     }
+    assert.equal(mainClock.pending+popClock.pending,0);
     assert.equal(doc.querySelectorAll(".vc-sw-layer").length+document.querySelectorAll(".vc-sw-layer").length,0);
 });
 

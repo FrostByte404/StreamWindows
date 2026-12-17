@@ -17,6 +17,26 @@ export const files = readFileSync(join(here, "plugin-files.txt"), "utf8").trim()
 if (new Set(files).size !== files.length || !files.includes("index.ts") || !files.includes("native.ts")
     || files.some(file => !/^[A-Za-z][A-Za-z0-9_-]*\.(?:tsx?|css)$/.test(file))) throw Error("Invalid plugin file manifest.");
 
+// The first v1.1.2 candidate (4c0cd96) predates launcher auto-hide.
+const candidate112 = new Map([
+    ["index.ts", "c672b032650ddbad9dcd71a5de3cbd95097ccba6031936f785d59f9d4647da51"],
+    ["layout.ts", "a112e736fa86299400c501f1e5fc0bba5dc5a3d49e1d0fba0f04a1e3942e34f9"],
+    ["ui.tsx", "7ad5ba11e359551c8812fd64cfa6e037d17c049867d8117c5d6c5a56208ed83d"],
+    ["style.css", "c9b44fe0cf3804503e8392212bd2dc8f962045b96b17df2d27c0dcf33deda0ef"],
+    ["native.ts", "7776dcb8e50e3afdd29d6f4779f1c670f5ab9e4dedde3787d3a7bba213e49e97"],
+    ["overlays.ts", "442581efbc7e8f3412661ec2d098715097223f596abdc5863ce344dc22e7c77f"],
+    ["audio.ts", "06b3d3436198a8659473cdf69ccbfeea8f62e27c8ce5caae5223ccd39203c217"],
+    ["windows.ts", "aa318c3404263c409ab1fa622e92846d4b8ddf8e6cc6a15c2851ce2a0201672d"],
+    ["video.ts", "adbebef2acd781517bda4eb1aca47d904f061f53725dcfa450dc1510a13648ad"],
+    ["profiles.ts", "a5da7498402a4f379b83a00b08b91b734125b46c1ef7b8bfb323e30ffe21b169"],
+    ["runtime.ts", "630fc56b81e17152c9cf2eeda697946c1163146590d899e54d916e5019018913"],
+    ["windowState.ts", "e10de83decb1881f691a590cc2cef73fe6382e5dec474550d1b6f2ee58b74597"],
+    ["shortcuts.ts", "335be4d1b713fd6995b8945691013197594565fc4208cc4d5e6bde4e9b7db0e6"],
+    ["displays.ts", "480acf44483bb8e2b3a37d32c870bcd033ec42569c0fc07320810d4948bf6b98"],
+    ["fullscreen.ts", "271f3244fe452df48b4d29e31d4b492d7898ef4310ec7855631c10c2a5835e39"],
+    ["diagnostics.ts", "1f5d239a11e60726faf8ee075242d503c582c79e42079e7fe3d64bd304d5fe38"],
+    ["controller.ts", "1351932f9eb8ab224a5d1862ae5508a2de6ca42d99843a8c8e81d000950236a6"]
+]);
 const preview112b = new Map([
     ["index.ts", "b5fa602ee0569b3621f904fa2148f9171aca405037f7e5a4ff8ee1745dc0dcf5"],
     ["layout.ts", "a112e736fa86299400c501f1e5fc0bba5dc5a3d49e1d0fba0f04a1e3942e34f9"],
@@ -141,6 +161,7 @@ const previews111 = [preview111, preview111b, preview111c, preview111d, preview1
 export function installedVersion(current) {
     if (!current.size) return "None";
     const matches = ref => current.size === ref.size && [...ref].every(([file, hash]) => current.get(file) === hash);
+    if (matches(candidate112)) return "1.1.2-rc1";
     if (matches(preview112b)) return "1.1.2-test2";
     if (matches(preview112a)) return "1.1.2-test1";
     if (matches(shipped111)) return "1.1.1";
@@ -360,7 +381,8 @@ export function verifyRenderer(name, dist, action = "install") {
     const valid = action === "remove" || action === "rollback"
         ? grip === (action === "rollback") && !manager && !natives.size && !renderers.size
         : grip && manager && version.test(bundle) && natives.size === 1 && natives.has("SW_NATIVE_" + build)
-            && renderers.size === 1 && renderers.has("SW_RENDERER_" + build);
+            && renderers.size === 1 && renderers.has("SW_RENDERER_" + build)
+            && (build !== "112_RELEASE" || bundle.includes("data-sw-idle") === (action !== "snapshot112rc1"));
     if (!valid) throw Error("Unexpected StreamWindows version in " + renderer + " or " + patcher);
 }
 
