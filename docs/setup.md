@@ -13,9 +13,39 @@ Each [download](../README.md#download) includes the installer and plugin. You do
 
 If your operating system blocks the download, check the file against its SHA-256 digest under [release assets](https://github.com/FrostByte404/StreamWindows/releases/latest) and review the source before proceeding. Keep system protections enabled.
 
+## Vencord user plugins
+
+If you use a regular Vencord installation, choose the [Windows or Mac installer](../README.md#download). For an existing [Vencord source build](https://docs.vencord.dev/installing/custom-plugins/), choose one of the methods below. Skip this step if StreamWindows is already installed.
+
+### With UserpluginInstaller
+
+Vencord users can install [nin0’s UserpluginInstaller](https://git.nin0.dev/userplugins/userplugininstaller) separately. If you already have it, enable it under **Settings → Plugins**. Open **Settings → UserPlugins** and paste the following URL into **Install Plugin**.
+
+```text
+https://github.com/FrostByte404/StreamWindows-Plugin
+```
+
+Select **Install** and review the source and native helper warning. The [helper](https://github.com/FrostByte404/StreamWindows-Plugin/blob/main/native.ts) lists displays and controls popout placement and fullscreen. After the rebuild, fully restart Discord and enable **StreamWindows** under **Plugins**. Review future updates in **UserPlugins**.
+
+### Directly from source
+
+Without a plugin manager, open a terminal in your existing Vencord source folder and run
+
+```sh
+git clone https://github.com/FrostByte404/StreamWindows-Plugin src/userplugins/StreamWindows-Plugin
+pnpm build
+```
+
+Fully restart Discord and enable **StreamWindows** under **Plugins**. For future updates, run the following commands in the same Vencord source folder, then restart Discord.
+
+```sh
+git -C src/userplugins/StreamWindows-Plugin pull --ff-only
+pnpm build
+```
+
 ## Equicord UserPluginInstaller
 
-This option is for an existing [Equicord development build](https://docs.equicord.org/installing/custom-plugin/#installing-plugins-via-userplugininstaller) on Discord desktop with Git and pnpm available. If you use a regular Equicord build or Vencord, choose a [standalone installer](../README.md#download). If StreamWindows is already installed, avoid adding a duplicate copy.
+This option is for an existing [Equicord development build](https://docs.equicord.org/installing/custom-plugin/#installing-plugins-via-userplugininstaller) on Discord desktop with Git and pnpm available. If you use a regular Equicord build, choose a [standalone installer](../README.md#download). If StreamWindows is already installed, avoid adding a duplicate copy.
 
 1. In **Settings → Plugins**, enable **UserPluginInstaller**.
 2. Open **Settings → UserPlugins** and paste the following repository URL into **Install Plugin**.
