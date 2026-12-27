@@ -22,6 +22,8 @@ Each update uses a hidden `.sw-<client>-…` folder under the StreamWindows clie
 
 The [client compatibility workflow](https://github.com/FrostByte404/StreamWindows/actions/workflows/compatibility.yml) builds against each baseline and the current upstream main commit, deduplicating identical commits. It uses each project's pinned pnpm, a frozen lockfile, the desktop build and plugin tests. It verifies the renderer and patcher and records the revision in the job summary. It runs on pushes to main and the installer development branch, and every Monday at 10:17 UTC. Passing a run does not automatically change the installer baseline.
 
+For Equicord builds using pnpm 12, setup verifies the exact pnpm version in `package.json` and manages that version itself. An older pnpm entry in `pnpm-lock.yaml` can stay in place. Dependency mismatches still stop the frozen install. The workflow checks that the build leaves the manifest, lockfile and workspace settings unchanged on both clients.
+
 | Client | Baseline for new managed installs |
 | --- | --- |
 | Vencord | [a27255465f](https://github.com/Vendicated/Vencord/commit/a27255465f7c22389c6347a666dce4d70153e520) |

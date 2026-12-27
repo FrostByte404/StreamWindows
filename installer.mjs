@@ -364,6 +364,18 @@ export function ensurePnpm(version, check = false) {
     return env;
 }
 
+function buildEnvironment({ name, version }) {
+    const env = ensurePnpm(version);
+    // Equicord's packageManagerDependencies can lag its package.json pin.
+    // We just verified that exact binary. Keep pnpm 12 from managing itself
+    // again during install or build, leaving dependency checks frozen.
+    if (name === "Equicord" && version.startsWith("12.")) {
+        for (const key of Object.keys(env)) if (key.toLowerCase() === "pnpm_config_pm_on_fail") delete env[key];
+        env.pnpm_config_pm_on_fail = "ignore";
+    }
+    return env;
+}
+
 export function rendererPath(name, dist) {
     return name === "Equicord" ? join(dist, "desktop", "renderer.js") : join(dist, "renderer.js");
 }
@@ -394,7 +406,7 @@ export function verifyRenderer(name, dist, action = "install") {
 }
 
 export function buildDesktop(project, action) {
-    const env = ensurePnpm(project.version);
+    const env = buildEnvironment(project);
     const pnpm = (...args) => packageTool("pnpm", args, project.root, env);
     console.log("Installing dependencies from the lockfile…");
     replaceAndBuild(project, () => {
@@ -551,7 +563,7 @@ export async function main(name, mode = "setup") {
         console.log("Setup backs up the existing plugin and dist folder before rebuilding. Other plugins stay in place.");
         console.log("Only continue if you trust this checkout and its build scripts.");
         if (!await yes("Install the required tools and build StreamWindows " + version + " for " + name + "?")) return;
-        env = ensurePnpm(project.version);
+        env = buildEnvironment(project);
         const pnpm = (...args) => packageTool("pnpm", args, root, env);
         const install = fresh || await yes("Dependencies already exist. Refresh them from the lockfile?");
         replaceAndBuild(project, () => {

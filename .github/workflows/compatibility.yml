@@ -44,6 +44,9 @@ jobs:
               checkoutClient(name, root, revision);
               const project = inspect(root, name);
               buildDesktop(project, "build");
+              execFileSync("git", ["diff", "--exit-code", "HEAD", "--", "package.json", "pnpm-lock.yaml", "pnpm-workspace.yaml"], {
+                cwd: root, stdio: "inherit"
+              });
               verifyRenderer(name, project.dist);
               const file = join(dirname(rendererPath(name, project.dist)), "patcher.js");
               if (!statSync(file).size) throw Error("Empty desktop patcher");

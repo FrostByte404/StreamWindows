@@ -5,8 +5,9 @@ import { join, dirname } from "node:path";
 import { tmpdir } from "node:os";
 import { fileURLToPath } from "node:url";
 import { checkRunning, reviewClient, updateClient, restoreClient, apply, targetAt, plan, recoveryHint } from "./worker.mjs";
-import { files as pluginFiles, acquireLock, clients, clientRevision, installedVersion, replaceAndBuild, verifyRenderer, inspect, rendererPath } from "../installer.mjs";
-import { execFileSync } from "node:child_process";
+import { files as pluginFiles, acquireLock, clients, clientRevision, installedVersion, replaceAndBuild, verifyRenderer, inspect, rendererPath, buildDesktop, toolArgs } from "../installer.mjs";
+import childProcess, { execFileSync } from "node:child_process";
+import { syncBuiltinESMExports } from "node:module";
 
 // CI checks out the real v0.7.0 tree alongside this one. In a source ZIP
 // without that fixture we can still run all current-version checks.
@@ -161,6 +162,83 @@ function managedFixture(t,name,windows) {
     };
     return {...f,root,config,check,plugin,renderer,loader,copy,build};
 }
+
+function pnpmFixture(t, name, locked, failInstall = false) {
+    const f = managedFixture(t, name, process.platform === "win32");
+    const manifest = join(f.root, "package.json"), lock = join(f.root, "pnpm-lock.yaml");
+    const pkg = JSON.stringify({ name: name.toLowerCase(), packageManager: "pnpm@12.29.0" });
+    const yaml = `---
+lockfileVersion: '9.0'
+importers:
+  .:
+    configDependencies: {}
+    packageManagerDependencies:
+      pnpm:
+        specifier: ${locked}
+        version: ${locked}
+---
+lockfileVersion: '9.0'
+importers:
+  .: {}
+`;
+    writeFileSync(manifest, pkg);
+    writeFileSync(lock, yaml);
+    const project = inspect(f.root, name);
+    assert.equal(project.version, "12.29.0");
+    const calls = [];
+    // Windows reads process.env without regard to case, but the copied child
+    // environment can have separate uppercase and lowercase entries.
+    const policy = env => Object.fromEntries(Object.entries(env).filter(([key]) => key.toLowerCase() === "pnpm_config_pm_on_fail"));
+    const original = policy(process.env);
+    const unchanged = () => {
+        assert.equal(readFileSync(manifest, "utf8"), pkg);
+        assert.equal(readFileSync(lock, "utf8"), yaml);
+    };
+    const stub = t.mock.method(childProcess, "spawnSync", (file, args, { cwd, env }) => {
+        const argv = process.platform === "win32" ? args.slice(3) : args;
+        assert.deepEqual([file, args], toolArgs("pnpm", argv));
+        calls.push(argv);
+        if (argv[0] === "--version") {
+            assert.deepEqual(policy(env), original);
+            return { status: 0, stdout: "12.29.0" };
+        }
+        assert.equal(cwd, f.root);
+        unchanged();
+        assert.deepEqual(policy(env), name === "Equicord" ? { pnpm_config_pm_on_fail: "ignore" } : original);
+        if (argv[0] === "install" && failInstall) return { status: 1 };
+        if (argv[0] === "build") f.build();
+        return { status: 0 };
+    });
+    function run() {
+        syncBuiltinESMExports();
+        try { buildDesktop(project, "build"); }
+        finally {
+            stub.mock.restore();
+            syncBuiltinESMExports();
+            unchanged();
+            assert.deepEqual(policy(process.env), original);
+        }
+    }
+    return { calls, plugin: f.plugin, run };
+}
+
+test("pnpm uses Equicord's verified pin when the lockfile still records the previous pnpm", t => {
+    const f = pnpmFixture(t, "Equicord", "12.28.0");
+    f.run();
+    assert.deepEqual(f.calls, [["--version"], ["install", "--frozen-lockfile"], ["build"]]);
+});
+test("pnpm keeps Vencord's package manager policy and frozen install", t => {
+    const f = pnpmFixture(t, "Vencord", "12.29.0");
+    f.run();
+    assert.deepEqual(f.calls, [["--version"], ["install", "--frozen-lockfile"], ["build"]]);
+});
+test("pnpm install failure rolls back Equicord without retrying with an unfrozen lockfile", t => {
+    const f = pnpmFixture(t, "Equicord", "12.28.0", true);
+    assert.throws(f.run, /install --frozen-lockfile failed/);
+    assert.deepEqual(f.calls, [["--version"], ["install", "--frozen-lockfile"]]);
+    assert.ok(!existsSync(f.plugin));
+});
+
 for(const name of ["Vencord","Equicord"]) for(const windows of [false,true]) {
     test(name+(windows?" Windows":" macOS")+" recommends install, upgrade, rebuild, repair and launch",t=>{
         const f=managedFixture(t,name,windows);
