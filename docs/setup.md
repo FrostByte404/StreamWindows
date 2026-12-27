@@ -62,31 +62,31 @@ Use **UserPlugins** to review and apply future updates. The plugin repository ch
 
 ## Verify your download
 
-Before opening the installer, open [SHA256SUMS.txt](https://github.com/FrostByte404/StreamWindows/releases/download/v1.1.2/SHA256SUMS.txt) for v1.1.2. Find the line for your exact file. These commands assume the installer is in **Downloads** with its original name.
+Before opening the installer, open [SHA256SUMS.txt](https://github.com/FrostByte404/StreamWindows/releases/download/v1.1.3/SHA256SUMS.txt) for v1.1.3. Find the line for your exact file. These commands assume the installer is in **Downloads** with its original name.
 
 **Windows** · Open PowerShell and run
 
 ```powershell
-Get-FileHash -Algorithm SHA256 -LiteralPath "$HOME\Downloads\StreamWindows-1.1.2-Windows.exe" | Select-Object -ExpandProperty Hash
+Get-FileHash -Algorithm SHA256 -LiteralPath "$HOME\Downloads\StreamWindows-1.1.3-Windows.exe" | Select-Object -ExpandProperty Hash
 ```
 
 **macOS** · Open Terminal and run the command for your Mac before unzipping the download.
 
 ```sh
 # Apple silicon
-shasum -a 256 ~/Downloads/StreamWindows-1.1.2-macOS-arm64.zip
+shasum -a 256 ~/Downloads/StreamWindows-1.1.3-macOS-arm64.zip
 
 # Intel
-shasum -a 256 ~/Downloads/StreamWindows-1.1.2-macOS-x86_64.zip
+shasum -a 256 ~/Downloads/StreamWindows-1.1.3-macOS-x86_64.zip
 ```
 
-Compare all 64 characters of the result with the value next to the same filename. Uppercase and lowercase letters are equivalent. If the values differ, leave the installer closed and download it again from the [release page](https://github.com/FrostByte404/StreamWindows/releases/tag/v1.1.2).
+Compare all 64 characters of the result with the value next to the same filename. Uppercase and lowercase letters are equivalent. If the values differ, leave the installer closed and download it again from the [release page](https://github.com/FrostByte404/StreamWindows/releases/tag/v1.1.3).
 
 ## Updating StreamWindows
 
-Choose **Check for updates** in either installer to query GitHub for the latest stable version. You can also [open Releases](https://github.com/FrostByte404/StreamWindows/releases/latest) directly. Download the matching installer. In **Standard**, unchanged v0.5.0, v0.7.0, v0.8.0, v0.9.0, v1.0.0, v1.1.0 and v1.1.1 builds can be upgraded in place. The v1.1.2 installer also recognizes unchanged v1.1.1 Windows previews through Test Build 6 and both v1.1.2 test builds, along with the first v1.1.2 release candidate. If setup detects edited source files, keep those edits and choose a separate source folder under **Advanced**.
+Choose **Check for updates** in either installer to query GitHub for the latest stable version. You can also [open Releases](https://github.com/FrostByte404/StreamWindows/releases/latest) directly. Download the matching installer. In **Standard**, unchanged v0.5.0, v0.7.0, v0.8.0, v0.9.0, v1.0.0, v1.1.0, v1.1.1 and v1.1.2 builds can be upgraded in place. The v1.1.3 installer also recognizes unchanged v1.1.1 Windows previews through Test Build 6 and both v1.1.2 test builds, along with the first v1.1.2 release candidate. If setup detects edited source files, keep those edits and choose a separate source folder under **Advanced**.
 
-## Standard setup in v1.1.2
+## Standard setup in v1.1.3
 
 New managed copies start with a fixed client revision. [Update and recovery guide](compatibility.md)
 
@@ -95,7 +95,7 @@ The installer opens in **Standard**. It checks Git, Node.js, npm, and the detect
 1. Check the selected client and Discord channel. Choose Vencord or Equicord if this is your first installation. If Discord is missing, launch it once and click **Rescan**.
 2. If prompted, use **Install Tools** on Mac or **Get Git** on Windows. If Node.js is missing, **Prepare and install** downloads a verified runtime after confirmation, then checks the selected source.
 3. Quit Discord completely before applying changes. Use the recommended action and review the paths. Changes to the selected build between checks can require another scan.
-4. **Open Discord** and enable StreamWindows under your client’s **Plugins**. After a Discord update, open the installer again. **Repair connection** reuses a complete 1.1.2 build. A missing or incomplete build needs a rebuild.
+4. **Open Discord** and enable StreamWindows under your client’s **Plugins**. After a Discord update, open the installer again. **Repair connection** reuses a complete 1.1.3 build. A missing or incomplete build needs a rebuild.
 
 Use **Advanced** for a custom source, multiple matching builds, manual Discord selection, removal or rollback. After a failed setup, check the suggested next step above the progress bar. Review logs for private paths before sharing them.
 
@@ -133,7 +133,7 @@ Quit Discord first. In Advanced, select the same client and source folder you us
 | **Remove plugin** | Removes recognized StreamWindows files and rebuilds. Keeps the client and other plugins installed. |
 | **Update client** | Review the latest upstream revision and build a new managed copy with the bundled StreamWindows plugin. Quit Discord first. |
 | **Restore previous** | Recover the complete saved build from before an **Update client** operation without downloading or rebuilding the client. |
-| **Restore 0.3.0** | Rebuilds from a verified 0.3.0 plugin backup for the same client. Requires an unchanged 1.1.2 plugin. The client version and Discord settings stay in place. |
+| **Restore 0.3.0** | Rebuilds from a verified 0.3.0 plugin backup for the same client. Requires an unchanged 1.1.3 plugin. The client version and Discord settings stay in place. |
 
 If another modification is detected, use its own installer to remove it before reconnecting. If setup refuses to overwrite edited plugin files, keep a copy of your changes and use a separate trusted checkout.
 
