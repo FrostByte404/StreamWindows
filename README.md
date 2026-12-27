@@ -5,7 +5,7 @@
   <a href="#install-or-update">Install</a> ·
   <a href="docs/manager.md">Guide</a> ·
   <a href="docs/setup.md">Help</a> ·
-  <a href="https://github.com/FrostByte404/StreamWindows/releases/tag/v1.1.2">v1.1.2</a>
+  <a href="https://github.com/FrostByte404/StreamWindows/releases/tag/v1.1.3">v1.1.3</a>
 </p>
 
 **StreamWindows** is an independent plugin that opens Discord screen shares and live cameras in separate windows. Keep a friend’s camera above your game, tile several shares across monitors, or save a layout to use again next time.
@@ -24,16 +24,16 @@ Choose one installer for your computer. Each includes StreamWindows and can set 
 
 **Already building your client from source?** Use the [plugin-only repository](https://github.com/FrostByte404/StreamWindows-Plugin) with [Vencord](docs/setup.md#vencord-user-plugins) or [Equicord UserPluginInstaller](docs/setup.md#equicord-userplugininstaller). Install StreamWindows only once.
 
-| Download v1.1.2 | Requirements |
+| Download v1.1.3 | Requirements |
 | --- | --- |
-| **[↓ Windows (EXE)](https://github.com/FrostByte404/StreamWindows/releases/download/v1.1.2/StreamWindows-1.1.2-Windows.exe)** | Windows 10 or 11 with .NET Framework 4.8 |
-| **[↓ Mac · Apple silicon (ZIP)](https://github.com/FrostByte404/StreamWindows/releases/download/v1.1.2/StreamWindows-1.1.2-macOS-arm64.zip)** | macOS 12 or later with an Apple M-series chip |
-| **[↓ Mac · Intel (ZIP)](https://github.com/FrostByte404/StreamWindows/releases/download/v1.1.2/StreamWindows-1.1.2-macOS-x86_64.zip)** | macOS 12 or later with an Intel processor |
+| **[↓ Windows (EXE)](https://github.com/FrostByte404/StreamWindows/releases/download/v1.1.3/StreamWindows-1.1.3-Windows.exe)** | Windows 10 or 11 with .NET Framework 4.8 |
+| **[↓ Mac · Apple silicon (ZIP)](https://github.com/FrostByte404/StreamWindows/releases/download/v1.1.3/StreamWindows-1.1.3-macOS-arm64.zip)** | macOS 12 or later with an Apple M-series chip |
+| **[↓ Mac · Intel (ZIP)](https://github.com/FrostByte404/StreamWindows/releases/download/v1.1.3/StreamWindows-1.1.3-macOS-x86_64.zip)** | macOS 12 or later with an Intel processor |
 
-Unsure which Mac you have? Check **Apple menu → About This Mac**. [What’s new in v1.1.2](https://github.com/FrostByte404/StreamWindows/releases/tag/v1.1.2)
+Unsure which Mac you have? Check **Apple menu → About This Mac**. [What’s new in v1.1.3](https://github.com/FrostByte404/StreamWindows/releases/tag/v1.1.3)
 
 > [!IMPORTANT]
-> Setup downloads and builds your chosen client and can modify Discord’s app files. The Windows installer is unsigned. The Mac apps are ad hoc signed and unnotarized. [Verify your download](docs/setup.md#verify-your-download) using the [published SHA-256 checksums](https://github.com/FrostByte404/StreamWindows/releases/download/v1.1.2/SHA256SUMS.txt).
+> Setup downloads and builds your chosen client and can modify Discord’s app files. The Windows installer is unsigned. The Mac apps are ad hoc signed and unnotarized. [Verify your download](docs/setup.md#verify-your-download) using the [published SHA-256 checksums](https://github.com/FrostByte404/StreamWindows/releases/download/v1.1.3/SHA256SUMS.txt).
 
 ## Install or update
 
