@@ -48,7 +48,7 @@ jobs:
               const file = join(dirname(rendererPath(name, project.dist)), "patcher.js");
               if (!statSync(file).size) throw Error("Empty desktop patcher");
               execFileSync(process.execPath, ["--expose-gc", "--test", "test.mjs"], {
-                stdio: "inherit", env: { ...process.env, STREAMWINDOWS_TEST_ROOT: root, STREAMWINDOWS_DOM_ROOT: "." }
+                stdio: "inherit", env: { ...process.env, STREAMWINDOWS_TEST_ROOT: root, STREAMWINDOWS_DOM_ROOT: ".", STREAMWINDOWS_CHECK_TYPES: "1" }
               });
               summary("- Passed `" + revision + "`");
             } catch (error) {

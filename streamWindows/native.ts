@@ -3,6 +3,8 @@
 // code or a free-standing BrowserWindow ID from the renderer.
 import { BrowserWindow, type IpcMainInvokeEvent, screen, type WebContents } from "electron";
 
+import type { DesktopWindow } from "./windowState";
+
 const prefix = "DISCORD_CALL_TILE_POPOUT_";
 const observed = new WeakMap<WebContents, () => void>();
 const children = new WeakMap<BrowserWindow, { parent: WebContents; key: string; }>();
@@ -46,7 +48,7 @@ function match(parent: WebContents, keys: string[]) {
 }
 
 export function snapshot(event: IpcMainInvokeEvent, keys: string[]) {
-    const windows = [];
+    const windows: DesktopWindow[] = [];
     const parent = parentOf(event);
     if (keys.length) for (const [key, win] of match(parent, keys)) {
         if (win) windows.push({ key, id: win.id, full: win.isFullScreen() });
@@ -91,15 +93,16 @@ export async function fullscreen(event: IpcMainInvokeEvent, key: string, id: num
     // macOS finishes the transition asynchronously. Remove listeners on
     // every exit, including destruction and refused transitions.
     await new Promise<void>((resolve, reject) => {
-        const name = full ? "enter-full-screen" : "leave-full-screen";
         const finish = () => {
             clearTimeout(timer);
-            win.removeListener(name, finish);
+            if (full) win.removeListener("enter-full-screen", finish);
+            else win.removeListener("leave-full-screen", finish);
             win.removeListener("closed", finish);
             resolve();
         };
         const timer = setTimeout(finish, 1600);
-        win.once(name, finish);
+        if (full) win.once("enter-full-screen", finish);
+        else win.once("leave-full-screen", finish);
         win.once("closed", finish);
         try { win.setFullScreen(full); }
         catch (error) { reject(error); finish(); }

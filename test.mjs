@@ -1,5 +1,6 @@
 // Node 24. Offline tests load the actual TypeScript entry with fake Discord stores.
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { stripTypeScriptTypes } from "node:module";
 import test from "node:test";
@@ -595,6 +596,25 @@ test("store pin state wins over a local fallback and model updates stop after di
     const count=f.actions.length;
     m.act(()=>m.setPin(t,false));
     assert.equal(f.actions.length,count);
+});
+
+// The compatibility job stages the plugin in a clean client. esbuild strips
+// types, so also run that client's compiler with its own ambient declarations.
+if (process.env.STREAMWINDOWS_CHECK_TYPES === "1") test("the client type-checks every staged StreamWindows module", () => {
+    const root = resolve(process.env.STREAMWINDOWS_TEST_ROOT);
+    const result = spawnSync(process.execPath, ["node_modules/typescript/bin/tsc", "--noEmit", "--pretty", "false", "--listFiles"], {
+        cwd: root, encoding: "utf8", maxBuffer: 8 * 1024 * 1024
+    });
+    if (result.error) throw result.error;
+    const lines = result.stdout.split(/\r?\n/);
+    assert.equal(result.status, 0, result.stderr || lines.filter(line => line.includes("error TS")).join("\n"));
+    const included = new Set(lines.map(file => resolve(root, file)));
+    const files = readFileSync(new URL("plugin-files.txt", import.meta.url), "utf8").trim().split(/\r?\n/);
+    for (const file of files.filter(f => /\.tsx?$/.test(f))) {
+        const path = resolve(root, "src/userplugins/streamWindows", file);
+        assert.ok(included.has(path), "TypeScript skipped " + file);
+        assert.equal(readFileSync(path, "utf8"), read(file), "Stale plugin copy of " + file);
+    }
 });
 
 // Use the checkout's esbuild for component tests. A precompiled CommonJS
@@ -1740,27 +1760,38 @@ test("native helper authenticates the opener, rejects ambiguous or replaced chil
     const session = {}, mainFrame = { origin: "https://discord.com" };
     const sender = { session, mainFrame, isDestroyed: () => false, on() {} };
     const event = { sender, senderFrame: mainFrame };
+    const listeners = new Map();
     let rect = { x: 0, y: 0, width: 800, height: 450 }, active = false;
     const child = {
         webContents: { session, opener: mainFrame, mainFrame: { ...mainFrame, name: handle("11") }, isDestroyed: () => false },
         id: 34, isDestroyed: () => false, isMaximized: () => false, isMinimized: () => false,
         setBounds(a) { rect = a; }, getBounds: () => rect,
-        once(name, fn) { this[name] = fn; }, removeListener() {}, focus() {},
-        isFullScreen: () => active, setFullScreen(full) { active = full; this[full ? "enter-full-screen" : "leave-full-screen"](); }
+        once(name, fn) { listeners.set(name, fn); },
+        removeListener(name, fn) { assert.equal(listeners.get(name), fn); listeners.delete(name); },
+        focus() {}, isFullScreen: () => active,
+        setFullScreen(full) { active = full; listeners.get(full ? "enter-full-screen" : "leave-full-screen")(); }
     };
     const windows = [child, { ...child, id: 35, webContents: { ...child.webContents, opener: {} } }];
     const displays = [0,1920,-1920].map((x,id) => ({ id, workArea: { x, y: 0, width: 1920, height: 1080 } }));
     const ctx = { BrowserWindow: { getAllWindows: () => windows }, setTimeout, clearTimeout,
         screen: { getAllDisplays: () => displays, getDisplayMatching: () => displays[2], getDisplayNearestPoint: () => displays[2] } };
     vm.runInNewContext(stripTypeScriptTypes(read("native.ts")).replace(/^import .*;$/gm, "").replace(/^export /gm, ""), ctx);
-    assert.equal(ctx.snapshot(event, [handle("11")]).windows[0].id, 34);
+    assert.deepEqual({...ctx.snapshot(event, [handle("11")]).windows[0]}, {key:handle("11"),id:34,full:false});
     assert.throws(() => ctx.snapshot({ ...event, senderFrame: {} }, []));
     assert.equal(await ctx.move(event, handle("11"), 34, 2), true);
     assert.equal(rect.x, -1360);
     await assert.rejects(ctx.fullscreen(event, handle("11"), 35, true));
     assert.deepEqual({...await ctx.fullscreen(event, handle("11"), 34, true)}, {full:true,changed:true});
+    assert.equal(listeners.size,0);
     assert.deepEqual({...await ctx.fullscreen(event, handle("11"), 34, true)}, {full:true,changed:false});
     assert.deepEqual({...await ctx.fullscreen(event, handle("11"), 34, false)}, {full:false,changed:true});
+    assert.equal(listeners.size,0);
+    child.setFullScreen = () => listeners.get("closed")();
+    assert.deepEqual({...await ctx.fullscreen(event, handle("11"), 34, true)}, {full:false,changed:false});
+    assert.equal(listeners.size,0);
+    child.setFullScreen = () => { throw Error("refused transition"); };
+    await assert.rejects(ctx.fullscreen(event, handle("11"), 34, true), /refused transition/);
+    assert.equal(listeners.size,0);
     windows.push({ ...child, id: 36 });
     await assert.rejects(ctx.move(event, handle("11"), 34, 0));
     assert.equal(ctx.snapshot(event, [handle("11")]).windows.length, 0);
@@ -2155,6 +2186,7 @@ componentTest("recreate a missing toolbar on the same popout mount without touch
     m.changeSetting("floating",true); m.run("open"); f.flush();
     const [one,two]=f.ctx.roots.keys();
     one.node.querySelector=()=>({querySelector:selector=>selector===".vc-sw-launch"?{}:null});
+    two.node.querySelector=()=>({querySelector:selector=>[".vc-sw-launch",".vc-sw-controls"].includes(selector)?{}:null});
     surface().find(e=>e.props["aria-label"]==="Stream Manager").props.onClick();
     f.ctx.closeModal("sw"); f.flush();
     assert.ok(!f.ctx.roots.has(one));
