@@ -39,7 +39,7 @@ async function popAll(c) {
 test("simulated call · media mounts survive grid, focus and fullscreen with a share and camera", async t => {
     const c = await call(t, { cameras: [camera, camera] });
     counts(c, { streams: 1, cameras: 1, inlineTargets: 2, inlineButtons: 2 });
-    assert.match(manager(c).querySelector("footer").textContent, /^StreamWindows 1\.1\.4 ·/);
+    assert.match(manager(c).querySelector("footer").textContent, /^StreamWindows 1\.1\.5 ·/);
     c.close();
     for (const view of ["grid", "focus", "fullscreen", "grid"]) {
         c.view(view);
