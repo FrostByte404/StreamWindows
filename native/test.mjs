@@ -19,7 +19,7 @@ const preview = process.env.STREAMWINDOWS_PREVIEW;
 const upgrades = {
     "0.5.0": legacy, "0.7.0": legacy, "0.8.0": previous, "0.9.0": recent,
     "1.0.0": stable, "1.1.0": currentRelease, "1.1.1-test": preview, "1.1.1": process.env.STREAMWINDOWS_RELEASE111,
-    "1.1.2-test2": process.env.STREAMWINDOWS_TEST112B
+    "1.1.2-test2": process.env.STREAMWINDOWS_TEST112B, "1.1.2-stable": process.env.STREAMWINDOWS_RELEASE112
 };
 const fixtureFor = version => upgrades[version];
 const bundle = "data-sw-idle vc-stream-windows-grip vc-stream-windows-manager StreamWindows 1.1.2 SW_RENDERER_112_RELEASE";
@@ -145,11 +145,11 @@ function managedFixture(t,name,windows) {
     const copy=(version="")=>{
         mkdirSync(plugin,{recursive:true});
         const modules = pluginFiles.filter(file => !["index.ts","ui.tsx","style.css","layout.ts","native.ts"].includes(file));
-        const preview2 = version === "1.1.2-test2";
-        const native = !version || version === "1.1.1" || preview2;
+        const modular = version === "1.1.2-test2" || version === "1.1.2-stable";
+        const native = !version || version === "1.1.1" || modular;
         if (version) for (const file of modules) rmSync(join(plugin,file),{force:true});
         if (!native) rmSync(join(plugin,"native.ts"),{force:true});
-        for(const file of ["index.ts","ui.tsx","style.css","layout.ts",...(native ? ["native.ts"] : []),...(preview2 ? readdirSync(fixtureFor(version)).filter(file=>modules.includes(file)) : version ? [] : modules)]) {
+        for(const file of ["index.ts","ui.tsx","style.css","layout.ts",...(native ? ["native.ts"] : []),...(modular ? readdirSync(fixtureFor(version)).filter(file=>modules.includes(file)) : version ? [] : modules)]) {
             const data=readFileSync(version ? join(fixtureFor(version),file) : new URL("../streamWindows/"+file,import.meta.url),"utf8");
             writeFileSync(join(plugin,file),version==="0.5.0"?data.replace("StreamWindows 0.7.0","StreamWindows 0.5.0"):data);
         }
@@ -538,10 +538,11 @@ test("Test Build 1 requires all ten unmodified files and a matching native helpe
     assert.throws(()=>verifyRenderer("Vencord",dirname(f.renderer)),/Unexpected StreamWindows/);
 });
 
-test("the first release candidate upgrades only with its original files and renderer",t=>{
+test("the first release candidate upgrades only with its original files and renderer", {skip:!fixtureFor("1.1.2-stable")}, t=>{
     const f=managedFixture(t,"Vencord",true);
-    f.copy(); f.build();
+    f.copy("1.1.2-stable"); f.build();
     const files=inspect(f.root,"Vencord").installed;
+    assert.equal(installedVersion(files),"1.1.2-stable");
     files.set("ui.tsx","7ad5ba11e359551c8812fd64cfa6e037d17c049867d8117c5d6c5a56208ed83d");
     assert.equal(installedVersion(files),"1.1.2-rc1");
     files.set("native.ts","edited");
@@ -552,3 +553,81 @@ test("the first release candidate upgrades only with its original files and rend
     verifyRenderer("Vencord",dir,"snapshot112rc1");
     assert.throws(()=>verifyRenderer("Vencord",dir),/Unexpected StreamWindows/);
 });
+
+for (const name of ["Vencord","Equicord"]) {
+    test(name+" repair distinguishes incomplete builds from verified connection failures",t=>{
+        const f=fixture(t,name,true), dir=dirname(rendererPath(name,f.project.dist));
+        const renderer=join(dir,"renderer.js"), helper=join(dir,"patcher.js");
+        const target=targetAt(f.location,name,true);
+        let attempts=0;
+        const connect=()=>apply(f.project,target,()=>{ attempts++; return {status:1}; },true);
+        for (const broken of ["renderer","patcher","version","mixed"]) {
+            writeFileSync(renderer,broken==="version" ? bundle.replace("1.1.2","1.1.1") : bundle);
+            writeFileSync(helper,broken==="mixed" ? "SW_NATIVE_111_RELEASE" : "SW_NATIVE_112_RELEASE");
+            if(broken==="renderer" || broken==="patcher") rmSync(join(dir,broken+".js"));
+            assert.throws(connect,err=>{
+                assert.match(err.message,/rebuild/i);
+                assert.doesNotMatch(err.message,/Repair connection|build saved/i);
+                assert.match(recoveryHint(err),/rebuild/i);
+                assert.equal(err.exitCode,20);
+                return true;
+            });
+        }
+        assert.equal(attempts,0);
+        writeFileSync(helper,"SW_NATIVE_112_RELEASE");
+        assert.throws(connect,err=>{
+            assert.match(err.message,/Repair connection/i);
+            assert.equal(err.exitCode,21);
+            return true;
+        });
+        assert.equal(attempts,1);
+        assert.equal(readFileSync(f.file,"utf8"),"original");
+    });
+
+    test(name+" detects the documented plugin-only checkout before staging a duplicate",t=>{
+        const f=managedFixture(t,name,true);
+        const plugins=dirname(f.plugin), existing=join(plugins,"StreamWindows-Plugin");
+        mkdirSync(join(plugins,"OtherPlugin"),{recursive:true});
+        const neighbor=join(plugins,"OtherPlugin","index.ts");
+        writeFileSync(neighbor,"untouched");
+        const project=inspect(f.root,name);
+        cpSync(fileURLToPath(new URL("../streamWindows",import.meta.url)),existing,{recursive:true});
+        assert.throws(()=>inspect(f.root,name),/StreamWindows-Plugin.*separate/i);
+        let built=false;
+        assert.throws(()=>replaceAndBuild(project,()=>{built=true;},join(f.root,"backups")),/StreamWindows-Plugin/);
+        assert.equal(built,false);
+        assert.ok(!existsSync(f.plugin));
+        assert.ok(existsSync(join(existing,"index.ts")));
+        assert.equal(readFileSync(neighbor,"utf8"),"untouched");
+    });
+}
+
+if (["win32","darwin"].includes(process.platform)) {
+    test("desktop launcher propagates rebuild and repair outcomes without changing Discord",t=>{
+        const windows=process.platform==="win32";
+        const f=managedFixture(t,"Vencord",windows);
+        f.copy();
+        const home=join(f.root,"Test User");
+        mkdirSync(home);
+        const env={...process.env,HOME:home,LOCALAPPDATA:home,SW_CLIENT:"Vencord",SW_RUNNING:"[]",
+            SW_ACTION:"link",SW_DISCORD:f.location,SW_SOURCE:f.root};
+        const cmd=windows ? process.env.ComSpec : "/bin/bash";
+        const args=windows ? ["/d","/c","Setup.cmd","--desktop"] : ["Setup.command","--desktop"];
+        const run=()=>execFileSync(cmd,args,{cwd:fileURLToPath(new URL("../",import.meta.url)),env,
+            stdio:"pipe",encoding:"utf8",timeout:30000});
+        assert.throws(run,err=>{
+            assert.equal(err.status,20);
+            assert.match(err.stderr,/Rebuild required/);
+            assert.doesNotMatch(err.stderr,/Repair connection/);
+            return true;
+        });
+        f.build();
+        writeFileSync(join(f.root,"scripts/runInstaller.mjs"),"process.exitCode=1;");
+        assert.throws(run,err=>{
+            assert.equal(err.status,21);
+            assert.match(err.stderr,/Repair connection/);
+            return true;
+        });
+        assert.equal(readFileSync(f.file,"utf8"),"original");
+    });
+}

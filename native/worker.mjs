@@ -68,9 +68,27 @@ export function targetAt(path, client, windows = win, runningVersion = false) {
     return { location, resources, loader, kind };
 }
 
+// The launchers use these exit codes, independent of the log text.
+class SetupFailure extends Error {
+    constructor(exitCode, message, cause) {
+        super(message, { cause });
+        this.exitCode = exitCode;
+    }
+}
 export function apply(project, target, run = spawnSync, windows = win) {
-    const { root, name, dist } = project;
-    verifyRenderer(name, dist);
+    try { verifyRenderer(project.name, project.dist); }
+    catch (e) {
+        throw new SetupFailure(20, "Rebuild required. " + e.message + ". Choose Install or update to rebuild and reconnect.", e);
+    }
+    try { connectVerified(project, target, run, windows); }
+    catch (e) {
+        throw new SetupFailure(21, "Connection failed. " + e.message + (denied(e) ? " " + permissionHint : "") +
+            " Check the log, then use Repair connection with this source to retry without rebuilding.", e);
+    }
+}
+
+function connectVerified(project, target, run, windows) {
+    const { root, name } = project;
     const current = targetAt(target.location, name, windows);
     if (current.resources !== target.resources || current.loader !== target.loader)
         throw Error("Discord changed during the build. Rescan and choose Repair connection.");
@@ -199,7 +217,7 @@ function snapshotClient(root, name) {
     if (!lstatSync(join(root, ".git")).isDirectory()) throw Error("Linked Git folders are unsupported.");
     const project = inspect(root, name);
     const plugin = installedVersion(project.installed);
-    if (!["0.5.0", "0.7.0", "0.8.0", "0.9.0", "1.0.0", "1.1.0", "1.1.1-test", "1.1.1", "1.1.2-test1", "1.1.2-test2", "1.1.2-rc1", "1.1.2"].includes(plugin))
+    if (!["0.5.0", "0.7.0", "0.8.0", "0.9.0", "1.0.0", "1.1.0", "1.1.1-test", "1.1.1", "1.1.2-test1", "1.1.2-test2", "1.1.2-rc1", "1.1.2-stable", "1.1.2"].includes(plugin))
         throw Error("Install a complete StreamWindows build before updating the client.");
     const pluginDir = join(root, "src", "userplugins", "streamWindows");
     if (readdirSync(pluginDir).some(file => !project.installed.has(file)))
@@ -212,7 +230,7 @@ function snapshotClient(root, name) {
     if (plugin === "1.1.2-rc1") verifyRenderer(name, project.dist, "snapshot112rc1");
     if (plugin === "1.1.2-test2") verifyRenderer(name, project.dist, "snapshot112b");
     if (plugin === "1.1.2-test1") verifyRenderer(name, project.dist, "snapshot112a");
-    if (plugin === "1.1.2") verifyRenderer(name, project.dist);
+    if (plugin === "1.1.2" || plugin === "1.1.2-stable") verifyRenderer(name, project.dist);
     if (plugin === "1.1.1") verifyRenderer(name, project.dist, "snapshot111");
     return { name, revision: clientRevision(root), plugin, dist, userplugins: digestTree(join(root, "src", "userplugins")) };
 }
@@ -228,7 +246,7 @@ function checkUnchanged(root, name, before) {
     const current = snapshotClient(root, name);
     // New installers relabel older test builds. Their exact plugin and
     // distribution hashes must still match the original manifest.
-    if (["1.1.2-test1", "1.1.2-test2", "1.1.2-rc1"].includes(current.plugin) && before.plugin === "1.1.2") current.plugin = before.plugin;
+    if (["1.1.2-test1", "1.1.2-test2", "1.1.2-rc1", "1.1.2-stable"].includes(current.plugin) && before.plugin === "1.1.2") current.plugin = before.plugin;
     if (current.plugin === "1.1.1-test" && before.plugin === "1.1.1") current.plugin = before.plugin;
     if (JSON.stringify(current) !== JSON.stringify(before))
         throw Error("The client changed during setup. Review the selected build again.");
@@ -307,6 +325,11 @@ export function restoreClient(folder, name, parent = join(base, "clients")) {
 
 
 export function recoveryHint(error) {
+    if (error instanceof SetupFailure) {
+        if (error.exitCode === 20) return "Rebuild the selected source with Install or update, then reconnect.";
+        if (denied(error.cause)) return permissionHint;
+        return "The build passed verification. Check the log and retry Repair connection.";
+    }
     const reason = error.message || "";
     if (denied(error) || /permission denied|operation not permitted|EACCES|EPERM/i.test(reason)) return permissionHint;
     if (error.code === "ENOSPC" || /no space left|ENOSPC/i.test(reason)) return "Free disk space on the build drive, then rescan.";
@@ -383,9 +406,7 @@ export function main(config = process.env) {
     }
     if (connect) {
         console.log("Verifying the Discord connection…");
-        try { apply(project, target); }
-        catch (e) { throw Error("Connection failed. " + e.message + (denied(e) ? " " + permissionHint : "") +
-            " Check the log, then use Repair connection with this source to retry without rebuilding."); }
+        apply(project, target);
     }
     const done = {
         install: "Connected. Reopen Discord and enable StreamWindows in Plugins.",
@@ -411,7 +432,7 @@ if (process.argv[1] && pathToFileURL(resolve(process.argv[1])).href === import.m
         } catch (e) {
             console.error("Next step: " + recoveryHint(e));
             console.error("Setup stopped. " + e.message + (denied(e) ? " " + permissionHint : ""));
-            process.exitCode = 1;
+            process.exitCode = e instanceof SetupFailure ? e.exitCode : 1;
         } finally {
             disconnect?.();
             unlock?.();

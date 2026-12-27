@@ -433,9 +433,12 @@ sealed class Installer : Form
             }
             if(check) {if(!reviewOnly)ShowPlan();return;}
             if(SourcePath=="") Sources();
-            if(code!=0 && log.Text.Contains("Connection failed.")) {
+            if(code==20) {
+                task.SelectedIndex=0; plan="rebuild";
+                advice.Text="The desktop build is missing or does not match. Rebuild it before reconnecting.";
+            } else if(code==21) {
                 task.SelectedIndex=1; plan="link";
-                advice.Text="Build saved. Check the log, quit Discord and repair without rebuilding.";
+                advice.Text="Build verified. Check the log, quit Discord and repair without rebuilding.";
             } else if(!Advanced && code==0) {
                 plan="ready"; summary.Text=mod.Text+"   /   StreamWindows 1.1.2 installed\r\n"+discord.Text;
                 advice.Text="Open Discord and enable StreamWindows in the client's Plugins settings.";
@@ -443,7 +446,9 @@ sealed class Installer : Form
                 plan="blocked"; advice.Text=log.Lines.LastOrDefault(x=>x.StartsWith("Next step: ")) ?? "Review the log below, correct the issue and rescan.";
             }
             status.Text=code==0 ? "Step 5 of 5   /   "+(log.Lines.LastOrDefault(x=>x.Trim().Length>0) ?? "Finished.") :
-                (log.Text.Contains("Connection failed.")?"Build saved. Review the log and retry Repair connection.":log.Lines.LastOrDefault(x=>x.StartsWith("Setup stopped. "))??"Setup stopped. Check the log below, then retry.");
+                code==20 ? "Rebuild required. Choose Install or update to rebuild and reconnect." :
+                code==21 ? "Build verified. Review the log and retry Repair connection." :
+                log.Lines.LastOrDefault(x=>x.StartsWith("Setup stopped. "))??"Setup stopped. Check the log below, then retry.";
         } catch(Exception ex) { status.Text="Could not start setup.";log.AppendText(ex.Message); }
         finally {
             busy=false;foreach(var c in inputs)c.Enabled=true;

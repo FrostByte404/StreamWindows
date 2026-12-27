@@ -2554,3 +2554,281 @@ test("release entry delegates to focused modules and reports only the release bu
     assert.match(read("diagnostics.ts"),/SW_RENDERER_112_RELEASE/);
     assert.match(read("native.ts"),/SW_NATIVE_112_RELEASE/);
 });
+
+test("Return all covers a missing share before and after refresh, but only its original window",async()=>{
+    for (const mode of ["before","after","replacement","document","other call","other account"]) {
+        const f=fixture(); await settled(); f.flush();
+        const m=inside(f,"model");
+        f.states.delete("12");
+        f.ctx.ChannelRTCStore.getVideoParticipants=()=>[camera("11")];
+        m.run("open"); f.flush();
+        f.windows.set("unrelated",fakeWindow());
+        const share=handle("11");
+        f.states.delete("11");
+        if(mode!=="before") inside(f,"reconcile()");
+        if(mode==="replacement") f.windows.set(share,fakeWindow());
+        if(mode==="document") f.windows.get(share).document=fakeWindow().document;
+        if(mode==="other call") f.ctx.SelectedChannelStore.getVoiceChannelId=()=>"8";
+        if(mode==="other account") f.ctx.UserStore.getCurrentUser=()=>({id:"new"});
+        m.run("return"); f.flush();
+        const original=mode==="before" || mode==="after";
+        assert.equal(f.windows.has(share),!original,mode);
+        assert.ok(f.windows.has("unrelated"));
+        if(original) {
+            f.states.set("11","ACTIVE"); inside(f,"reconcile()"); f.flush();
+            assert.equal(f.windows.size,1);
+            assert.equal(m.overlays.length,0);
+            assert.equal(f.actions.filter(a=>a.type==="POPOUT_WINDOW_CLOSE").length,2);
+        }
+        f.plugin.stop();
+    }
+});
+
+test("Return all still covers a request when the share disappears before verification",async()=>{
+    const f=fixture(true); await settled(); f.flush();
+    const m=inside(f,"model"), tile=m.watched()[0];
+    m.run("open",tile);
+    f.states.delete("11"); f.flush();
+    m.run("return"); f.flush();
+    f.states.set("11","ACTIVE");
+    f.windows.set(tile.key,fakeWindow()); f.ctx.PopoutWindowStore.listener(); f.flush();
+    assert.equal(f.windows.size,0);
+    f.plugin.stop();
+});
+
+// Mount the actual dialog so a disabled button cannot pass via a direct handler call.
+async function withManager(block, testBody) {
+    const require=createRequire(resolve(process.env.STREAMWINDOWS_DOM_ROOT,"package.json"));
+    const {JSDOM}=require("jsdom");
+    const call=new JSDOM('<div id="modal"></div>',{pretendToBeVisual:true});
+    const {window}=call, {document}=window;
+    globalThis.window=window; globalThis.document=document;
+    const React=require("react"), ReactDOM=require("react-dom"), {createRoot}=require("react-dom/client");
+    const modal=createRoot(document.getElementById("modal"));
+    const shared={React,ReactDOM,useState:React.useState,Modal:({children})=>children};
+    const mod={exports:{}};
+    vm.runInNewContext(compiled,{module:mod,exports:mod.exports,require:id=>{
+        if(id==="@webpack/common")return shared;
+        if(id==="@components/ErrorBoundary")return ({children})=>children;
+        if(id==="./style.css")return {};
+        return require(id);
+    }});
+    const f=fixture(block,new Map(),"Win32",ctx=>{
+        Object.assign(ctx,{document,React,ReactDOM,createRoot,...mod.exports});
+        for(const name of ["Element","HTMLElement","DocumentFragment","MutationObserver"]) ctx[name]=window[name];
+        ctx.openModal=(render,options)=>{
+            ctx.requestClose=options.onCloseRequest;
+            ctx.afterClose=options.onCloseCallback;
+            modal.render(render({onClose:()=>ctx.closeModal()}));
+            return "sw";
+        };
+        ctx.closeModal=()=>{modal.render(null);ctx.afterClose();};
+    });
+    const m=inside(f,"model"), sync=ReactDOM.flushSync;
+    const button=name=>[...document.querySelectorAll("button")].find(b=>b.textContent===name);
+    const click=name=>sync(()=>button(name).click());
+    try {
+        await settled(); f.flush(); sync(()=>m.openManager());
+        await testBody({f,m,sync,button,click,document,window});
+    } finally {
+        sync(()=>f.plugin.stop()); modal.unmount(); window.close();
+        delete globalThis.window; delete globalThis.document;
+    }
+}
+const managerTest=process.env.STREAMWINDOWS_DOM_ROOT ? test : test.skip;
+
+managerTest("pending opens can be canceled from the real manager and the return shortcut",async()=>{
+    await withManager(true,({f,m,button,click,sync,document})=>{
+        click("Pop out all");
+        assert.equal(button("Return all").disabled,false);
+        f.ctx.Menu={MenuItem:"button",MenuSeparator:"hr"};
+        assert.ok(f.menu("11")["Return All Watched"]);
+        click("Return all");
+        assert.equal(JSON.parse(m.diagnosticReport()).opening,0);
+        for(const tile of m.watched().reverse()) f.windows.set(tile.key,fakeWindow());
+        f.ctx.PopoutWindowStore.listener(); sync(f.flush);
+        assert.equal(f.windows.size,0);
+        click("Pop out all"); click("Cancel");
+        assert.equal(JSON.parse(m.diagnosticReport()).opening,1);
+        assert.equal(f.press("KeyR",{target:document.createElement("input")}),false);
+        sync(()=>assert.equal(f.press("KeyR"),true));
+        assert.equal(JSON.parse(m.diagnosticReport()).opening,0);
+    });
+});
+
+test("canceled opens use arrival time and preserve native reopens and replacements",async()=>{
+    for (const mode of ["late","timeout","expired","native","explicit","replacement","changed call"]) {
+        const f=fixture(true); await settled(); f.flush();
+        const m=inside(f,"model"), tile=m.watched()[0];
+        let now=25000;
+        f.ctx.Date={now:()=>now};
+        m.run("open",tile);
+        if (mode==="timeout") f.flush();
+        else m.run("return");
+        now+=mode==="expired" ? 5001 : 4900;
+        if (mode==="native") f.ctx.FluxDispatcher.dispatch({type:"CHANNEL_RTC_POPOUT_PARTICIPANT",participantId:tile.participantId,channelId:"7"});
+        if (mode==="explicit") f.plugin.flux.CALL_TILE_POPOUT_WINDOW_OPEN({channelId:"7",participantId:tile.participantId});
+        if (mode==="changed call") f.ctx.SelectedChannelStore.getVoiceChannelId=()=>"8";
+        f.windows.set(tile.key,fakeWindow()); f.ctx.PopoutWindowStore.listener();
+        if (mode==="replacement") f.windows.set(tile.key,fakeWindow());
+        now+=120; f.flush();
+        assert.equal(f.windows.size,["late","timeout"].includes(mode)?0:1,mode);
+        f.plugin.stop();
+    }
+});
+
+componentTest("layout replacement requires explicit approval for a partial capture", async()=>{
+    for(const hidden of ["fullscreen","minimized","closed"]) {
+        const f=fixture(); await settled(); f.flush();
+        const {model:m,click,button,manager}=renderHarness(f);
+        m.openManager(); click("Pop out all"); f.flush();
+        m.savePreset("Pair"); const pair=m.profile.presets[0], original=pair.slots;
+        const w=f.windows.get(handle("12"));
+        if(hidden==="fullscreen") w.document.fullscreenElement={};
+        if(hidden==="minimized") w.document.hidden=true;
+        if(hidden==="closed") f.windows.delete(handle("12"));
+        click("Layouts"); click("Update"); click("Replace layout");
+        assert.equal(pair.slots,original);
+        assert.ok(manager().some(e=>e.props.role==="alert" && /2.*1/.test(e.props.children)));
+        click("Cancel"); assert.equal(pair.slots,original);
+        click("Update"); click("Replace layout");
+        assert.ok(button("Save fewer windows"));
+        click("Save fewer windows");
+        assert.equal(pair.slots.length,1);
+        assert.equal(pair.slots[0].owner,"11");
+        f.plugin.stop();
+    }
+});
+
+managerTest("layout pixel edits use the current screen and preserve untouched slots", async()=>{
+    await withManager(false, async({f,m,click,sync,document,window})=>{
+        sync(()=>m.changeSetting("button",false));
+        const screen={left:-2560,top:0,width:2560,height:1440};
+        const slots=m.template(screen,"Side by side").map((area,i)=>({screen,area,pin:false,owner:String(11+i)}));
+        sync(()=>m.savePreset("Desk",false,slots));
+        f.ctx.window.getScreenDetails=async()=>({screens:[fakeWindow().screen]});
+        await m.detectDisplays();
+        click("Layouts"); click("Edit / rename");
+        const boxes=()=>[...document.querySelectorAll("input[type=number]")];
+        assert.deepEqual(boxes().map(e=>e.valueAsNumber),[0,0,960,1080]);
+        const width=boxes()[2];
+        sync(()=>{width.focus();width.value="800";width.dispatchEvent(new window.KeyboardEvent("keydown",{key:"Enter",bubbles:true}));});
+        click("Save changes"); click("Apply"); sync(f.flush);
+        assert.equal(f.windows.get(handle("11")).outerWidth,800);
+        assert.equal(m.profile.presets[0].slots[0].area.left,-1920);
+        assert.deepEqual(m.profile.presets[0].slots[1],slots[1]);
+    });
+});
+
+managerTest("layout drafts survive switching pages and are discarded by Cancel", async()=>{
+    await withManager(false,({click,button,document})=>{
+        click("Layouts"); click("Design layout"); click("Add custom slot"); click("Add custom slot"); click("Pin");
+        click("Streams"); assert.equal(button("Remove slot"),undefined);
+        click("Layouts");
+        assert.ok(button("Remove slot"));
+        assert.equal(document.querySelector('[aria-label="Selected slot"]').value,"1");
+        assert.equal(button("Pin").getAttribute("aria-pressed"),"true");
+        click("Cancel"); click("Streams"); click("Layouts");
+        assert.ok(button("Design layout"));
+    });
+});
+
+test("portable display order follows the editor even when the second display was designed first",async()=>{
+    const f=fixture(); await settled(); f.flush();
+    const m=inside(f,"model");
+    for(const origins of [[0,1920],[0,-1920]]) {
+        const screens=origins.map(left=>({left,top:0,width:1920,height:1080}));
+        f.ctx.window.getScreenDetails=async()=>({screens:screens.map(s=>fakeWindow(s.left).screen)});
+        await m.detectDisplays();
+        const slots=[1,0].map(i=>({area:screens[i],screen:screens[i],owner:"camera:11",pin:i===1}));
+        const text=m.exportLayout(slots);
+        assert.doesNotMatch(text,/owner|camera|1920/);
+        const result=m.importLayout(text,screens);
+        assert.deepEqual(Array.from(result,s=>s.screen.left),[origins[1],0]);
+        assert.deepEqual(Array.from(result,s=>s.pin),[true,false]);
+    }
+    f.plugin.stop();
+});
+
+test("early restore, disable and stop undo pending Solo writes only on the original stream",async()=>{
+    for(const native of [false,true]) for(const done of ["restore","disable","stop","manual","replacement","refresh"]) {
+        const f=fixture(); await settled(); f.flush();
+        const {streams,m,voice,connect}=audioFixture(f);
+        const stream=streams[1], queue=[];
+        if(native) {
+            f.ctx.MediaEngineStore.getLocalVolume=()=>100;
+            f.ctx.findByProps=()=>({setLocalVolume(){assert.fail("permanent volume write");}});
+        }
+        stream.setLocalVolume=(id,n)=>{assert.equal(id,"12");queue.push(n);};
+        m.mixMode(m.watched()[0]);
+        assert.deepEqual(queue,[0]);
+        if(done==="refresh") { m.refreshAudio(); assert.ok(m.mixing); }
+        if(done==="manual") stream.level=22;
+        if(done==="replacement") streams[1]=connect("12",44);
+        if(done==="disable") m.changeSetting("audio",false);
+        else if(done==="stop") f.plugin.stop();
+        else m.restoreMix();
+        if(done==="manual" || done==="replacement") {
+            assert.deepEqual(queue,[0]);
+            assert.equal(streams[1].level,done==="manual"?22:44);
+        } else {
+            for(const value of queue) stream.level=value;
+            assert.equal(stream.level,125,done);
+            assert.deepEqual(queue,[0,125]);
+        }
+        assert.equal(voice.level,85);
+        if(done!=="stop") f.plugin.stop();
+    }
+});
+
+test("delayed first sign-in migrates legacy behavior once and respects saved profiles",async()=>{
+    for(const existing of [false,true]) {
+        const db=new Map();
+        if(existing) db.set("StreamWindows:manager:self",{behavior:{autoTile:false,remember:true}});
+        const f=fixture(false,db,"Win32",ctx=>{
+            ctx.UserStore.getCurrentUser=()=>null;
+            Object.assign(ctx.plugin.settings.store,{autoTile:true,remember:true});
+        });
+        await settled(); f.flush();
+        const m=inside(f,"model");
+        const login=async id=>{
+            f.ctx.UserStore.getCurrentUser=()=>id?{id}:null;
+            inside(f,"reconcile()"); await settled(); f.flush();
+        };
+        await login("self");
+        assert.equal(m.config.autoTile,!existing); assert.equal(m.config.remember,true);
+        assert.equal(db.get("StreamWindows:manager:self").behavior.remember,true);
+        await login(null); await login("second");
+        assert.equal(m.config.autoTile,false); assert.equal(m.config.remember,false);
+        f.plugin.stop();
+        const restart=fixture(false,db); await settled(); restart.flush();
+        assert.equal(inside(restart,"model").config.remember,true);
+        restart.plugin.stop();
+    }
+});
+
+componentTest("Return all remains available when the only window is still mounting during a participant gap",async()=>{
+    const f=fixture(); await settled(); f.flush();
+    const {model:m,button,click}=renderHarness(f);
+    m.openManager();
+    m.run("open",m.watched()[0]);
+    f.windows.get(handle("11")).document.getElementById=()=>null;
+    f.flush();
+    f.states.clear(); inside(f,"reconcile()"); f.flush();
+    assert.ok(button("Return all") && !button("Return all").props.disabled);
+    click("Return all"); f.flush();
+    assert.equal(f.windows.size,0);
+    f.plugin.stop();
+});
+
+managerTest("closing a changed layout from another page asks before discarding it",async()=>{
+    await withManager(false,({f,click,button,sync,document})=>{
+        click("Layouts"); click("Design layout"); click("Add custom slot"); click("Streams");
+        sync(()=>f.ctx.requestClose());
+        click("Keep editing");
+        assert.ok(button("Remove slot"));
+        sync(()=>f.ctx.requestClose());
+        click("Discard and close");
+        assert.equal(document.querySelector("#vc-stream-windows-manager"),null);
+    });
+});

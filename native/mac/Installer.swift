@@ -448,10 +448,13 @@ final class Installer: NSObject, NSApplicationDelegate, NSWindowDelegate {
             return
         }
         if root.isEmpty { refreshSources() }
-        let retry = code != 0 && log.string.contains("Connection failed.")
-        if retry {
+        let rebuild = code == 20, retry = code == 21
+        if rebuild {
+            task.selectItem(at:0); plan = "rebuild"
+            advice.stringValue = "The desktop build is missing or does not match. Rebuild it before reconnecting."
+        } else if retry {
             task.selectItem(at:1); plan = "link"
-            advice.stringValue = "Build saved. Check App Management, then repair without rebuilding."
+            advice.stringValue = "Build verified. Check App Management, then repair without rebuilding."
         } else if code == 0 {
             progress.doubleValue = 5
             if !advanced {
@@ -466,7 +469,8 @@ final class Installer: NSObject, NSApplicationDelegate, NSWindowDelegate {
         changed()
         let error = log.string.components(separatedBy:"\n").last { $0.hasPrefix("Setup stopped.") }
         status.stringValue = code == 0 ? "Step 5 of 5   ·   " + String(log.string.split(separator:"\n").last ?? "Finished.") :
-            (retry ? "Check App Management, then retry Repair connection. Your build is saved." : error ?? "Setup stopped. Check the log below and retry.")
+            (rebuild ? "Rebuild required. Choose Install or update to rebuild and reconnect." :
+                (retry ? "Build verified. Check App Management, then retry Repair connection." : error ?? "Setup stopped. Check the log below and retry."))
     }
     func windowShouldClose(_ sender: NSWindow) -> Bool { process == nil }
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply { process == nil ? .terminateNow : .terminateCancel }

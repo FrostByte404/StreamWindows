@@ -117,7 +117,9 @@ pause
 goto success
 :desktop
 node.exe "%~dp0native\worker.mjs"
-if errorlevel 1 goto failed
+set "SW_RESULT=%errorlevel%"
+popd
+exit /b %SW_RESULT%
 :success
 popd
 exit /b 0

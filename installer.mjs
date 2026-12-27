@@ -37,6 +37,8 @@ const candidate112 = new Map([
     ["diagnostics.ts", "1f5d239a11e60726faf8ee075242d503c582c79e42079e7fe3d64bd304d5fe38"],
     ["controller.ts", "1351932f9eb8ab224a5d1862ae5508a2de6ca42d99843a8c8e81d000950236a6"]
 ]);
+// The published v1.1.2 changed only the manager since the first candidate.
+const shipped112 = new Map(candidate112).set("ui.tsx", "7ba74996fa1a0c0c8d678883f26b4c1729cddb7e278c7b2cb7b81c03010aba8b");
 const preview112b = new Map([
     ["index.ts", "b5fa602ee0569b3621f904fa2148f9171aca405037f7e5a4ff8ee1745dc0dcf5"],
     ["layout.ts", "a112e736fa86299400c501f1e5fc0bba5dc5a3d49e1d0fba0f04a1e3942e34f9"],
@@ -173,6 +175,7 @@ export function installedVersion(current) {
     if (matches(shipped07)) return "0.7.0";
     if (matches(shipped05)) return "0.5.0";
     if (matches(inventory(dirname(source)))) return "1.1.2";
+    if (matches(shipped112)) return "1.1.2-stable";
     if (current.size === 1 && current.get("index.ts") === stableHash) return "0.3.0";
     return "Older or incomplete";
 }
@@ -251,6 +254,13 @@ function inventory(dir) {
     return entries;
 }
 function checkSource(dir) {
+    // Check at inspection and again before staging. A plugin manager can
+    // install its own checkout between these two steps.
+    const plugins = dirname(dir);
+    if (existsSync(plugins) && readdirSync(plugins).some(file => file.toLowerCase() === "streamwindows-plugin"))
+        throw Error("Another StreamWindows copy exists in StreamWindows-Plugin. Update it with its plugin manager or choose a separate build to avoid a duplicate plugin.");
+    if (["streamWindows.ts", "streamWindows.tsx", "streamWindows/index.tsx"].some(p => existsSync(join(plugins, p))))
+        throw Error("Another StreamWindows entry was found. Choose a separate build to avoid a duplicate plugin.");
     const current = inventory(dir);
     const packaged = inventory(dirname(source));
     if (packaged.size !== files.length) throw Error("Extract the complete StreamWindows archive.");
@@ -277,9 +287,6 @@ export function inspect(root, name) {
     const target = join(root, relative);
     const installed = checkSource(dirname(target));
     const oldHash = installed.get("index.ts") ?? null;
-    const plugins = join(root, "src", "userplugins");
-    if (["streamWindows.ts", "streamWindows.tsx", "streamWindows/index.tsx"].some(p => existsSync(join(plugins, p))))
-        throw Error("Another StreamWindows entry was found. Choose a separate build to avoid a duplicate plugin.");
     return { name, root, version: pin(manifest.packageManager), target, oldHash, installed, dist: join(root, "dist"), script: manifest.scripts?.build };
 }
 
