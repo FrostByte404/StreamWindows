@@ -24,7 +24,7 @@ Check Finder and the Dock on macOS, and Explorer, the title bar and the taskbar 
 3. Check detection while Discord is open and after quitting. On macOS verify the selected application contains Contents/Resources/app.asar. On Windows select the parent of app-version folders.
 4. Use **Install or update** after quitting Discord. Check that the chosen source and application are visible before starting. Decline a system permission request to check failure reporting. If the build completed, retry with **Repair connection** and check that the log has no build step.
 5. Repeat using the same connected source. Confirm the log reports no changes to Discord. Launch Discord and test the manager on a call.
-6. On a separate test checkout, try removal with another user plugin present. Verify only the ten known StreamWindows files are removed. Confirm edited sources and unrecognized files are refused. Rollback requires a known 0.3.0 backup and the current plugin.
+6. On a separate test checkout, try removal with another user plugin present. Verify that removal deletes only the StreamWindows files listed in [plugin-files.txt](../plugin-files.txt) and leaves the other plugin intact. Confirm edited sources and unrecognized files are refused. Rollback requires a known 0.3.0 backup and the current plugin.
 7. Verify both normal and high-DPI layouts, log scrolling, source selection, keyboard controls and the macOS privacy shortcut. Test with Intel and Apple Silicon, and Windows x64 and ARM64 before claiming platform support.
 
 ## Windows and Equicord regression checks

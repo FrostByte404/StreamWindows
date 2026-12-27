@@ -162,6 +162,12 @@ sealed class Installer : Form
             task.SelectedIndex=2;
             viewMode.SelectedIndex=0;
             if(!Connect) throw new InvalidOperationException("Standard mode lost the Discord check.");
+            string version=Path.Combine(RuntimeDir,"app-1.0.1");
+            string loader=Path.Combine(version,"resources","app.asar");
+            Directory.CreateDirectory(loader);
+            File.WriteAllText(Path.Combine(loader,"package.json"),"{\"main\":\"index.js\"}");
+            File.WriteAllText(Path.Combine(loader,"index.js"),"");
+            if(!HasDiscordResources(version)) throw new InvalidOperationException("Missing unpacked Discord loader.");
         }
     }
     static string ReleaseMessage(string tag) {
@@ -314,12 +320,18 @@ sealed class Installer : Form
         if(source.Items.Count==0) source.Items.Add("New managed copy of "+mod.Text);
         source.SelectedIndex=0;
     }
+    // Discovery only. The worker validates the loader and its backup before use.
+    static bool HasDiscordResources(string version) {
+        string asar=Path.Combine(version,"resources","app.asar");
+        return File.Exists(asar) || (Directory.Exists(asar) &&
+            File.Exists(Path.Combine(asar,"package.json")) && File.Exists(Path.Combine(asar,"index.js")));
+    }
     void Scan() {
         discord.Items.Clear();
         foreach(string channel in new []{"Discord","DiscordPTB","DiscordCanary","DiscordDevelopment"}) {
             var dir=Path.Combine(Local,channel);
             try {
-                if(Directory.Exists(dir) && Directory.GetDirectories(dir,"app-*").Any(x=>File.Exists(Path.Combine(x,"resources","app.asar"))))
+                if(Directory.Exists(dir) && Directory.GetDirectories(dir,"app-*").Any(HasDiscordResources))
                     discord.Items.Add(dir);
             } catch(UnauthorizedAccessException) { continue; }
         }

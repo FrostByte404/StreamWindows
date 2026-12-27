@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { cpSync, renameSync, readdirSync, realpathSync, mkdirSync, mkdtempSync, writeFileSync, readFileSync, existsSync, rmSync, copyFileSync } from "node:fs";
+import { cpSync, renameSync, readdirSync, realpathSync, mkdirSync, mkdtempSync, writeFileSync, readFileSync, existsSync, rmSync, copyFileSync, linkSync, symlinkSync } from "node:fs";
 import { join, dirname } from "node:path";
 import { tmpdir } from "node:os";
 import { fileURLToPath } from "node:url";
@@ -452,6 +452,107 @@ test("Test Build 3 upgrades only as an intact four-file set", () => {
     assert.equal(installedVersion(files),"1.1.1-test");
     files.set("native.ts","unexpected");
     assert.equal(installedVersion(files),"Older or incomplete");
+});
+
+function directoryLoader(f, path) {
+    rmSync(f.file);
+    mkdirSync(f.file);
+    writeFileSync(f.backup, "original");
+    writeFileSync(join(f.file, "package.json"), JSON.stringify({ name: "discord", main: "index.js" }));
+    writeFileSync(join(f.file, "index.js"), "require(" + JSON.stringify(path) + ");\r\n");
+}
+
+for (const [name, format] of [["Vencord", "patcher"], ["Equicord", "desktop"],
+    ["Equicord", "desktop/patcher.js"], ["Equicord", "directory"]]) {
+    test("Windows loader identifies " + name + " and protects its " + format + " build", t => {
+        const f = fixture(t, name, true);
+        const patcher = join(f.project.dist, "desktop", "patcher.js");
+        if (format === "directory") directoryLoader(f, patcher);
+        else if (format === "desktop/patcher.js") f.point(patcher);
+        else f.point();
+
+        assert.equal(targetAt(f.location, undefined, true).kind, name);
+        assert.throws(() => targetAt(f.location, name === "Vencord" ? "Equicord" : "Vencord", true), /different modification/);
+        const config = { SW_CLIENT: name, SW_SOURCE: f.root, SW_RUNNING: JSON.stringify([dirname(f.resources)]) };
+        assert.throws(() => checkRunning(config, true), /Quit Discord before changing the build/);
+        checkRunning({ ...config, SW_SOURCE: f.root + "-other" }, true);
+    });
+}
+
+test("Windows loader locks an active Equicord desktop/patcher.js even when only the Discord parent is known", t => {
+    const f = fixture(t, "Equicord", true);
+    f.point(join(f.project.dist, "desktop", "patcher.js"));
+    const config = { SW_CLIENT: "Equicord", SW_SOURCE: f.root, SW_RUNNING: JSON.stringify([f.location]) };
+    assert.throws(() => checkRunning(config, true), /Quit Discord before changing the build/);
+});
+
+for (const format of ["directory", "archive"]) {
+    test("Windows loader verifies Equicord " + format + " installs, detects the source and skips redundant repair", t => {
+        const f = managedFixture(t, "Equicord", true);
+        f.copy(); f.build();
+        const project = inspect(f.root, "Equicord");
+        const target = () => targetAt(f.location, "Equicord", true);
+        const patcher = join(f.loader, "patcher.js");
+        apply(project, target(), () => {
+            if (format === "directory") directoryLoader(f, patcher);
+            else f.point(patcher);
+            return { status: 0 };
+        }, true);
+        const result = f.check();
+        assert.equal(result.name, "Equicord");
+        assert.equal(result.source, "Equicord");
+        assert.equal(result.action, "ready");
+        apply(project, target(), () => assert.fail("unexpected second application"), true);
+        rmSync(f.renderer);
+        assert.equal(f.check().action, "rebuild");
+    });
+}
+
+test("Windows loader rejects unknown, incomplete and linked directories without running their contents", t => {
+    const f = fixture(t, "Equicord", true);
+    const entry = join(f.file, "index.js"), manifest = join(f.file, "package.json");
+    const marker = join(f.resources, "executed");
+    const reject = expected => {
+        assert.throws(() => targetAt(f.location, undefined, true), expected);
+        assert.throws(() => checkRunning({ SW_CLIENT: "Vencord", SW_SOURCE: f.root,
+            SW_RUNNING: JSON.stringify([f.location]) }, true), /Quit Discord/);
+        assert.ok(!existsSync(marker));
+    };
+    directoryLoader(f, join(f.project.dist, "desktop", "patcher.js"));
+    const original = readFileSync(entry, "utf8");
+    for (const invalid of ["// unknown", 'require("./patcher.js")', 'require("/unknown.js")',
+        'require("node:fs").writeFileSync(' + JSON.stringify(marker) + ', "ran");' + original,
+        original + 'require("other");', " ".repeat(65536) + original]) {
+        writeFileSync(entry, invalid);
+        reject();
+    }
+    writeFileSync(entry, original);
+    for (const invalid of ["{", "{}", '{"main":"../index.js"}', '{"main":"index.js","type":"module"}']) {
+        writeFileSync(manifest, invalid);
+        reject(/Unrecognized Discord modification/);
+    }
+    writeFileSync(manifest, '{"main":"index.js"}');
+    const extra = join(f.file, "other.js");
+    writeFileSync(extra, "");
+    reject();
+    rmSync(extra);
+    rmSync(f.backup);
+    reject();
+    writeFileSync(f.backup, "original");
+    writeFileSync(f.file + ".tmp", "pending");
+    assert.throws(() => targetAt(f.location, undefined, true), /Incomplete/);
+    rmSync(f.file + ".tmp");
+    assert.equal(targetAt(f.location, undefined, true).kind, "Equicord");
+    for (const file of [manifest, entry]) {
+        const alias = join(f.resources, "alias");
+        linkSync(file, alias);
+        reject();
+        rmSync(alias);
+    }
+    const moved = join(f.resources, "moved");
+    renameSync(f.file, moved);
+    symlinkSync(moved, f.file, "junction");
+    reject();
 });
 
 test("a running Discord locks its build but unrelated checkouts remain usable", t => {

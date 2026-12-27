@@ -14,11 +14,42 @@ const permissionHint = win
     : "Check System Settings → Privacy & Security → App Management for the installer. For a blocked folder, review Files & Folders. Quit and reopen after any change.";
 const expected = p => p.name === "Equicord" ? join(p.dist, "desktop") : join(p.dist, "patcher.js");
 const same = (a, b, windows = win) => windows ? a.toLowerCase() === b.toLowerCase() : a === b;
-function regular(file) {
-    const st = lstatSync(file);
+function regular(file, st = lstatSync(file)) {
     if (!st.isFile() || st.nlink !== 1) throw Error("Expected an unlinked file at " + file);
     return st;
 }
+
+const unknownLoader = () => Error("Unrecognized Discord modification. Remove it with its own installer first.");
+function loaderText(file) {
+    if (regular(file).size >= 65536) throw unknownLoader();
+    return readFileSync(file, "utf8");
+}
+function loaderJSON(text) {
+    // JSON parser errors can include fragments of an unknown loader in the log.
+    try { return JSON.parse(text); }
+    catch { throw unknownLoader(); }
+}
+function readLoader(asar, directory) {
+    // A packaged loader embeds its entry in a small archive. An unpacked
+    // loader must contain only the known manifest and a single literal require.
+    if (directory) {
+        const files = readdirSync(asar);
+        if (files.length !== 2 || !files.includes("package.json") || !files.includes("index.js")) throw unknownLoader();
+        const manifest = loaderJSON(loaderText(join(asar, "package.json")));
+        if (manifest?.main !== "index.js" || (manifest.type !== undefined && manifest.type !== "commonjs"))
+            throw unknownLoader();
+    }
+    const text = loaderText(directory ? join(asar, "index.js") : asar);
+    const match = text.match(/require\(\s*("(?:[^"\\]|\\.)*")\s*\)/);
+    if (!match || (directory && text.trim().replace(/;$/, "").trimEnd() !== match[0])) throw unknownLoader();
+    const path = loaderJSON(match[1]);
+    if (!isAbsolute(path) || /[\x00-\x1f]/.test(path)) throw unknownLoader();
+    // Equicord may require the desktop package or its entry file. Use the
+    // same package path for detection, connection checks and running builds.
+    const loader = resolve(path);
+    return /[\\/]desktop[\\/]patcher\.js$/i.test(loader) ? dirname(loader) : loader;
+}
+
 export function targetAt(path, client, windows = win, runningVersion = false) {
     if (!path || !isAbsolute(path)) throw Error("Locate the Discord application first or choose Build only.");
     const location = realpathSync(path);
@@ -43,26 +74,23 @@ export function targetAt(path, client, windows = win, runningVersion = false) {
     const asar = join(resources, "app.asar");
     const original = join(resources, "_app.asar");
     if (!same(realpathSync(resources), resources, windows)) throw Error("Linked Discord resources are unsupported.");
-    let size;
-    try { size = regular(asar).size; }
-    catch (e) {
-        if (e.code !== "ENOENT") throw e;
+    const entry = lstatSync(asar, { throwIfNoEntry: false });
+    if (!entry)
         throw Error("Missing app.asar. StreamWindows needs Electron Discord. Phoenix is unsupported. Open Discord once and rescan for the versioned app. If a previous patch failed, repair Discord first.");
-    }
+    const directory = entry.isDirectory();
+    const patched = lstatSync(original, { throwIfNoEntry: false });
+    if (directory && !patched) throw unknownLoader();
     // An in-progress update may leave a temporary file next to a perfectly
     // readable active loader. Only the running-build check may inspect it.
-    if (size === 0 || (existsSync(asar + ".tmp") && (!runningVersion || !existsSync(original)))) throw Error("Incomplete Discord files. Check Discord before applying a build.");
-    const patched = lstatSync(original, { throwIfNoEntry: false });
+    if ((!directory && !regular(asar, entry).size) || (existsSync(asar + ".tmp") && (!runningVersion || !patched)))
+        throw Error("Incomplete Discord files. Check Discord before applying a build.");
     let loader, kind;
     if (patched) {
         if (!regular(original).size) throw Error("Discord backup is empty. Repair Discord first.");
-        // Upstream writes a tiny Electron archive whose entry requires the local build.
-        // Parse the literal path only. Never evaluate a loader.
-        const match = size < 65536 && readFileSync(asar, "utf8").match(/require\(("(?:[^"\\]|\\.)*")\)/);
-        if (!match) throw Error("Unrecognized Discord modification. Remove it with its own installer first.");
-        loader = JSON.parse(match[1]);
+        loader = readLoader(asar, directory);
         kind = /[\\/]patcher\.js$/i.test(loader) ? "Vencord" :
             /[\\/](desktop|equicord\.asar)$/i.test(loader) ? "Equicord" : null;
+        if (!kind) throw unknownLoader();
         if (client && kind !== client) throw Error("A different modification is active. Remove it with its own installer first.");
     }
     return { location, resources, loader, kind };
