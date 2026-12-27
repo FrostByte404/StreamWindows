@@ -11,22 +11,26 @@ const git = (...args) => execFileSync("git", args, { cwd: root });
 const common = resolve(root, git("rev-parse", "--git-common-dir").toString().trim());
 const tools = join(common, "streamwindows");
 const env = { ...process.env };
-const pluginOnly = process.argv[2] === "--plugin";
-if (process.argv.length > (pluginOnly ? 3 : 2)) throw Error("Usage: node scripts/check.mjs [--plugin]");
+const mode = process.argv[2];
+if (process.argv.length > 3 || ![undefined, "--plugin", "--call"].includes(mode))
+    throw Error("Usage: node scripts/check.mjs [--plugin | --call]");
 if (Number(process.versions.node.split(".")[0]) < 24) throw Error("Use Node.js 24 or newer.");
 
-// The test process loads the installed esbuild package from this location.
+const domRoot = env.STREAMWINDOWS_DOM_ROOT || [join(root, "dist", "dom-tools"), root]
+    .find(dir => existsSync(join(dir, "node_modules", "jsdom")));
+if (domRoot) env.STREAMWINDOWS_DOM_ROOT = domRoot;
+else if (mode === "--call")
+    throw Error("Install the React DOM test dependencies in dist/dom-tools or set STREAMWINDOWS_DOM_ROOT. See docs/development.md.");
+
 // An explicit client checkout takes precedence over the local tooling cache.
-const roots = env.STREAMWINDOWS_TEST_ROOT ? [resolve(env.STREAMWINDOWS_TEST_ROOT)] : [root, tools];
+const roots = env.STREAMWINDOWS_TEST_ROOT ? [resolve(env.STREAMWINDOWS_TEST_ROOT)]
+    : [root, tools, domRoot].filter(Boolean);
 env.STREAMWINDOWS_TEST_ROOT = roots.find(dir => {
-    try { createRequire(join(dir, "package.json")).resolve("esbuild"); return true; }
+    try { createRequire(resolve(dir, "package.json")).resolve("esbuild"); return true; }
     catch { return false; }
 });
 if (!env.STREAMWINDOWS_TEST_ROOT)
     throw Error("Install esbuild or set STREAMWINDOWS_TEST_ROOT to a client checkout. See docs/development.md.");
-const domRoot = join(root, "dist", "dom-tools");
-if (!env.STREAMWINDOWS_DOM_ROOT && existsSync(join(domRoot, "node_modules", "jsdom")))
-    env.STREAMWINDOWS_DOM_ROOT = domRoot;
 delete env.STREAMWINDOWS_TEST_UI; // Compile this checkout's UI, including uncommitted edits.
 
 const pathKey = Object.keys(env).find(name => name.toUpperCase() === "PATH") ?? "PATH";
@@ -51,8 +55,8 @@ const fixtures = {
 };
 const scratch = mkdtempSync(join(tmpdir(), "streamwindows-check-"));
 try {
-    const files = ["test.mjs"];
-    if (!pluginOnly) {
+    const files = [mode === "--call" ? "tests/call.test.mjs" : "test.mjs"];
+    if (!mode) {
         for (const [name, commit] of Object.entries(fixtures)) {
             const dir = join(scratch, name);
             mkdirSync(dir);

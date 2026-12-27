@@ -1,0 +1,678 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { call, share } from "./call.mjs";
+import { display } from "./desktop.mjs";
+
+const screen = share("11"), camera = "11";
+const three = ["11", "12", "13"];
+const launcher = root => root.querySelector(".vc-sw-launch");
+const bar = win => win.doc.querySelector(".vc-sw-controls");
+const manager = c => c.doc.querySelector("#vc-stream-windows-manager");
+
+function styled(node, visible) {
+    const css = node.ownerDocument.defaultView.getComputedStyle(node);
+    // jsdom returns an empty string for the initial opacity of 1.
+    assert.equal(css.opacity || "1", visible ? "1" : "0", "Control opacity");
+    assert.equal(css.pointerEvents, visible ? "auto" : "none", "Control hit testing");
+}
+
+function upperLeft(button, popout = false, full = false) {
+    const css = button.ownerDocument.defaultView.getComputedStyle(button);
+    assert.equal(css.position, popout ? "fixed" : "absolute");
+    assert.equal(css.left, "12px");
+    assert.equal(css.top, popout && !full ? "52px" : "12px");
+}
+
+function counts(c, expected) {
+    const report = c.report();
+    assert.deepEqual(report.compatibility.unavailable, []);
+    for (const [field, count] of Object.entries(expected))
+        assert.equal(report[field], count, field + " in " + JSON.stringify(report));
+}
+
+async function popAll(c) {
+    c.click("Pop out all");
+    await c.advance(1800);
+    counts(c, { opening: 0, windows: c.windows.size, popoutTargets: c.windows.size, popoutButtons: c.windows.size });
+}
+
+test("simulated call · media mounts survive grid, focus and fullscreen with a share and camera", async t => {
+    const c = await call(t, { cameras: [camera, camera] });
+    counts(c, { streams: 1, cameras: 1, inlineTargets: 2, inlineButtons: 2 });
+    assert.match(manager(c).querySelector("footer").textContent, /^StreamWindows 1\.1\.4 ·/);
+    c.close();
+    for (const view of ["grid", "focus", "fullscreen", "grid"]) {
+        c.view(view);
+        await c.advance(80);
+        counts(c, { inlineTargets: 2, inlineButtons: 2 });
+        if (view === "fullscreen") await idle(c, c.doc.fullscreenElement);
+        assert.equal(launcher(c.doc.querySelector("aside")), null);
+        for (const id of ["self", "55", "66"]) assert.equal(launcher(c.inline(id)), null);
+        for (const id of [screen, camera]) {
+            const tile = c.inline(id);
+            assert.equal(tile.querySelectorAll(".vc-sw-launch").length, 1);
+            c.pointer(tile, "pointermove");
+            upperLeft(launcher(tile));
+            styled(launcher(tile), true);
+            c.click(launcher(tile));
+            assert.ok(manager(c));
+            c.close();
+        }
+    }
+    c.key("KeyM");
+    await popAll(c);
+    counts(c, { inlineButtons: 0, windows: 2, floatingBars: 0 });
+    c.click("Focus mode", c.card(camera));
+    await c.advance();
+    counts(c, { focus: true, popoutButtons: 2 });
+    c.click("Restore windows");
+    c.click("Return all");
+    await c.advance();
+    counts(c, { windows: 0, inlineButtons: 2 });
+});
+
+function cycle(c, host) {
+    c.pointer(host, "pointermove");
+    c.click(launcher(host));
+    assert.ok(manager(c), "Manager opened in the main document");
+    c.close();
+    assert.equal(manager(c), null);
+}
+
+async function idle(c, host) {
+    const button = launcher(host);
+    c.pointer(host, "pointermove");
+    await c.advance(2499);
+    assert.equal(button.dataset.swIdle, "false");
+    styled(button, true);
+    await c.advance(1);
+    assert.equal(button.dataset.swIdle, "true");
+    styled(button, false);
+    button.focus();
+    button.toggleAttribute("data-test-focus"); // Invalidate jsdom's computed style cache.
+    styled(button, true);
+    button.blur();
+    c.pointer(host, "pointermove");
+    assert.equal(launcher(host), button);
+    assert.equal(button.dataset.swIdle, "false");
+    styled(button, true);
+}
+
+for (const floating of [false, true]) test("simulated call · launchers and delayed Return all, floating=" + floating, async t => {
+    const c = await call(t, { cameras: [camera] });
+    c.settings({ floating });
+    await idle(c, c.inline(camera));
+    await popAll(c);
+    c.click("Tile windows");
+    c.close();
+    for (const id of [screen, camera]) {
+        const win = c.pop(id), host = win.doc.getElementById("app-mount");
+        upperLeft(launcher(host), true);
+        for (let i = 0; i < 3; i++) cycle(c, host);
+        assert.equal(c.desk.main.focused, true);
+        c.key("KeyM");
+        c.click("Fullscreen", c.card(id));
+        await c.advance();
+        assert.equal(win.full, true);
+        assert.equal(launcher(host).dataset.popout, "full");
+        upperLeft(launcher(host), true, true);
+        c.close();
+        await idle(c, host);
+        cycle(c, host);
+        assert.ok(c.key("Escape", host));
+        await c.advance();
+        counts(c, { popoutButtons: 2, floatingBars: floating ? 2 : 0 });
+    }
+    c.key("KeyM");
+    c.state.closeDelay = 800;
+    c.click("Return", c.card(screen));
+    await c.advance(500);
+    c.state.closeDelay = 0;
+    c.click("Return all");
+    c.close();
+    await c.advance(180);
+    assert.equal(c.windows.size, 1);
+    cycle(c, c.inline(camera));
+    assert.ok(c.key("KeyM"));
+    c.close();
+    await c.advance();
+    assert.equal(c.windows.size, 0);
+    cycle(c, c.inline(screen));
+    assert.ok(c.key("KeyM"));
+    c.click("General");
+    c.click(c.doc.querySelector('[aria-label="Show Stream Manager button"]'));
+    c.close();
+    await c.advance();
+    counts(c, { inlineButtons: 0, button: false });
+    assert.ok(c.key("KeyM"));
+    c.close();
+    c.contextMenu("11");
+    assert.ok(manager(c));
+});
+
+test("simulated call · camera-only automation and share auto-open are independent", async t => {
+    const c = await call(t, { shares: [] });
+    assert.match(manager(c).textContent, /Ready for video/);
+    c.settings({ audio: true, autoOpen: true });
+    c.state.cameras = [camera];
+    c.change();
+    await c.advance(1100);
+    counts(c, { streams: 0, cameras: 1, windows: 0, inlineButtons: 1 });
+    await popAll(c);
+    assert.equal(c.card(camera).querySelector("input"), null);
+    c.click("Return all");
+    await c.advance();
+    c.state.cameras = [];
+    c.change();
+    await c.advance();
+    c.settings({ autoOpen: false, autoCameras: true });
+    c.state.cameras = [camera];
+    c.change();
+    await c.advance(1000);
+    assert.ok(c.pop(camera));
+    c.watch("11");
+    await c.advance(1000);
+    counts(c, { streams: 1, cameras: 1, windows: 1, independentStreams: 1 });
+    assert.equal(c.pop(screen), undefined);
+    c.click("Return all");
+    await c.advance(5400);
+    counts(c, { windows: 0, inlineButtons: 2 });
+    assert.equal(c.engine.writes.length, 0);
+});
+
+for (const end of ["off", "switch", "timeout"]) test("simulated call · camera lookup gap then " + end, async t => {
+    const c = await call(t, { cameras: [camera] });
+    c.settings({ floating: true });
+    await popAll(c);
+    const win = c.pop(camera), button = launcher(win.doc);
+    c.click("Fullscreen", c.card(camera));
+    await c.advance();
+    c.state.cameras = undefined;
+    c.change();
+    await c.advance(4900);
+    assert.equal(launcher(win.doc), button);
+    assert.ok(win.full && bar(win));
+    c.state.cameras = [camera];
+    c.change();
+    await c.advance(650);
+    assert.equal(launcher(win.doc), button);
+    assert.ok(win.full);
+    if (end === "switch") {
+        c.state.channel = "8";
+        c.channel.emit();
+    }
+    c.state.cameras = end === "off" ? [] : undefined;
+    c.change();
+    await c.advance(end === "timeout" ? 6200 : 300);
+    assert.equal(launcher(win.doc), null);
+    assert.equal(bar(win), null);
+    assert.equal(win.full, false);
+    counts(c, { cameras: 0, popoutButtons: end === "switch" ? 0 : 1 });
+});
+
+test("simulated call · Return all cancels auto-open and late windows but allows an explicit reopen", async t => {
+    const c = await call(t, { shares: ["11", "12"] });
+    c.settings({ autoOpen: true });
+    c.state.openDelay = 900;
+    c.click("Pop out all");
+    counts(c, { opening: 2 });
+    c.click("Return all");
+    c.watch("13");
+    await c.advance(500);
+    counts(c, { opening: 1 });
+    c.click("Return all");
+    await c.advance(1200);
+    assert.equal(c.windows.size, 0);
+    c.state.openDelay = 0;
+    c.click("Pop out", c.card(screen));
+    await c.advance(5200);
+    counts(c, { opening: 0, windows: 1, inlineButtons: 2 });
+    assert.equal(c.windows.size, 1);
+    assert.ok(c.pop(screen));
+});
+
+// Project each edge into physical pixels independently. Total area alone
+// would miss an overlap masking a gap elsewhere on the same display.
+function tiled(c, display) {
+    const { pixels: [width, height], scaleFactor, workArea } = display;
+    const boxes = [];
+    let area = 0;
+    for (const win of c.windows.values()) {
+        const b = win.getBounds();
+        assert.equal(win.w.devicePixelRatio, scaleFactor);
+        const px = x => Math.round((x - workArea.x) * scaleFactor);
+        const py = y => Math.round((y - workArea.y) * scaleFactor);
+        const l = px(b.x), r = px(b.x + b.width), t = py(b.y), bottom = py(b.y + b.height);
+        assert.ok(l >= 0 && t >= 0 && r > l && bottom > t && r <= width && bottom <= height, "Outside work area");
+        for (const box of boxes)
+            assert.ok(l >= box.r || r <= box.l || t >= box.bottom || bottom <= box.t, "Overlapping windows");
+        boxes.push({ l, r, t, bottom });
+        area += (r - l) * (bottom - t);
+    }
+    assert.equal(boxes.length, 3);
+    assert.equal(area, width * height, "Gap between windows or at display edge");
+}
+
+function move(c, id, index) {
+    const select = c.card(id).querySelector("select");
+    assert.ok(!select.disabled);
+    c.input(select, index);
+}
+
+for (const autoTile of [false, true]) test("simulated call · three shares fill odd scaled work areas, autoTile=" + autoTile, async t => {
+    const c = await call(t, { shares: three });
+    c.settings({ remember: false, autoTile });
+    for (const display of c.displays.slice(0, 2)) {
+        c.state.destination = display;
+        await popAll(c);
+        tiled(c, display);
+        const win = c.pop(screen);
+        win.setBounds({ ...win.getBounds(), width: 450 });
+        c.click("Tile windows");
+        await c.advance(1300);
+        tiled(c, display);
+        c.click("Return all");
+        await c.advance();
+    }
+});
+
+test("simulated call · discover empty displays, race native moves, unplug and rescale the left display", async t => {
+    const c = await call(t);
+    await popAll(c);
+    const win = c.pop(screen);
+    const [primary, left, right] = c.displays;
+    c.click("Find displays");
+    await c.advance();
+    counts(c, { desktopHelper: true, displays: 3 });
+    const choices = () => c.card(screen).querySelector("select").options;
+    assert.match(choices()[2].textContent, /1365 × 769 · -1365, -123/);
+    for (const index of [1, 0, 2, 0]) {
+        move(c, screen, index);
+        await c.advance(850);
+        const { workArea: a, scaleFactor } = c.displays[index];
+        const b = win.getBounds();
+        assert.equal(b.x, a.x + Math.round((a.width - b.width) / 2));
+        assert.equal(b.y, a.y + Math.round((a.height - b.height) / 2));
+        assert.equal(win.w.devicePixelRatio, scaleFactor);
+    }
+    move(c, screen, 2);
+    move(c, screen, 1);
+    await c.advance(2000);
+    assert.deepEqual(c.desk.moves.map(m => m.destination), [left.id, primary.id, right.id, primary.id, right.id, left.id]);
+    assert.deepEqual(c.desk.moves.map(m => m.verified), [true, true, true, true, false, true]);
+    assert.equal(win.w.screen.availLeft, -1365);
+    c.displays.splice(1, 1);
+    await c.advance(2400);
+    counts(c, { displays: 2 });
+    assert.equal(choices().length, 4); // Two destinations, placeholder and Find displays.
+    assert.equal(win.w.screen.availLeft, 0);
+    assert.ok(win.w.screenX >= 0);
+    c.displays.push(display(left.id, -1638, -123, left.pixels, 1.25));
+    await c.advance(2400);
+    counts(c, { displays: 3 });
+    assert.equal(win.w.screen.availLeft, -1638);
+    assert.equal(win.w.devicePixelRatio, 1.25);
+    assert.equal(win.w.outerWidth, 1025);
+});
+
+test("simulated call · independent camera and share defaults, layout beats Pin new and an in-flight move", async t => {
+    const c = await call(t, { cameras: [camera] });
+    c.settings({ audio: true, floating: true, autoTile: false });
+    await popAll(c);
+    c.click("Tile windows");
+    await c.advance();
+    move(c, screen, 1);
+    move(c, camera, 2);
+    await c.advance(1000);
+    c.click("Pin", c.card(camera));
+    assert.equal(c.pop(camera).pinned, true);
+    assert.equal(c.pop(screen).pinned, false);
+    assert.ok(bar(c.pop(screen)).querySelector("input"));
+    assert.equal(bar(c.pop(camera)).querySelector("input"), null);
+    assert.equal(c.card(camera).querySelector("input"), null);
+    const saved = [screen, camera].map(id => c.pop(id).getBounds());
+    assert.ok(saved[0].x < 0 && saved[1].x >= 1921);
+    c.click("Set default", c.card(camera));
+    c.click("Set default", c.card(screen));
+    c.click("Layouts");
+    c.input(c.doc.querySelector('[aria-label="Layout name"]'), "Across monitors");
+    c.click("Save current");
+    counts(c, { streamerDefaults: 2, layouts: 1 });
+    c.click("Streams");
+    c.click("Return all");
+    await c.advance();
+    await popAll(c);
+    function verify() {
+        assert.deepEqual([screen, camera].map(id => c.pop(id).getBounds()), saved);
+        assert.ok(c.pop(camera).pinned && !c.pop(screen).pinned);
+    }
+    verify();
+    c.click("Return all");
+    await c.advance();
+    c.settings({ profiles: false, pinNew: true });
+    c.click("Layouts");
+    c.click("Apply");
+    await c.advance(1000);
+    verify();
+    c.click("Streams");
+    move(c, screen, 0);
+    assert.equal(c.pop(screen).w.screen.availLeft, 0);
+    c.click("Layouts");
+    c.click("Apply");
+    await c.advance(2000);
+    verify();
+    assert.deepEqual(c.engine.writes, []);
+});
+
+for (const eco of [false, true]) test("simulated call · 4:3 manual resize settles after a late frame, minimize and fullscreen, eco=" + eco, async t => {
+    const c = await call(t);
+    c.settings({ autoTile: false, aspect: true, eco });
+    await popAll(c);
+    const win = c.pop(screen);
+    win.frameDelay = 900;
+    for (const width of [800, 920, 720]) {
+        await c.advance(15000);
+        const before = win.resizes.length;
+        win.setBounds({ ...win.getBounds(), width });
+        await c.advance(15000);
+        assert.deepEqual(win.resizes.slice(before), [{ width, height: width * 3 / 4 }]);
+        assert.equal(win.w.outerHeight, width * 3 / 4 + 30);
+        const settled = win.getBounds();
+        await c.advance(15000);
+        assert.deepEqual(win.getBounds(), settled);
+        assert.equal(win.resizes.length, before + 1, "Unexpected repeated resize");
+        if (width === 800) {
+            win.minimized = true;
+            win.setBounds({ ...settled, width: 500 });
+            await c.advance(3500);
+            assert.equal(win.resizes.length, before + 1, "Resized a minimized window");
+            win.setBounds(settled);
+            win.restore();
+        } else if (width === 920) {
+            c.click("Fullscreen", c.card(screen));
+            await c.advance(3500);
+            assert.ok(win.full);
+            c.click("Exit fullscreen", c.card(screen));
+            await c.advance();
+        }
+    }
+});
+
+for (const borderless of [false, true]) test("simulated call · fullscreen ownership, re-entry and Escape, borderless=" + borderless, async t => {
+    const c = await call(t, { shares: three });
+    c.settings({ borderless, compactBar: true, floating: false });
+    await popAll(c);
+    const first = c.pop(screen), external = c.pop(share("12")), third = c.pop(share("13"));
+    const grip = () => first.doc.querySelector("#vc-stream-windows-grip");
+    assert.equal(!!grip(), borderless);
+    if (borderless) assert.equal(first.w.getComputedStyle(grip()).display, "grid");
+    for (const exit of ["manager", "Escape", null]) {
+        c.click("Fullscreen", c.card(screen));
+        await c.advance();
+        assert.deepEqual([first.full, external.full, third.full], [true, false, false]);
+        assert.deepEqual(first.eventNames(), [], "Fullscreen entry left native listeners");
+        assert.ok(c.card(screen).querySelector("select").disabled);
+        if (borderless) assert.equal(first.w.getComputedStyle(grip()).display, "none");
+        if (!exit) break;
+        if (exit === "manager") c.click("Exit fullscreen", c.card(screen));
+        else assert.ok(c.key("Escape", first.doc.body));
+        await c.advance();
+        assert.deepEqual([first.full, external.full, third.full], [false, false, false]);
+        assert.deepEqual(first.eventNames(), [], "Fullscreen exit left native listeners");
+        assert.equal(c.card(screen).querySelector("select").disabled, false);
+        if (borderless) {
+            assert.ok(c.key("F11", first.doc.body));
+            await c.advance();
+            assert.equal(first.doc.fullscreenElement, first.doc.getElementById("app-mount"));
+            assert.ok(c.key("Escape", first.doc.body));
+            await c.advance();
+            assert.equal(first.doc.fullscreenElement, null);
+        }
+    }
+    const initial = first.getBounds(), second = external.getBounds();
+    c.click("Tile windows");
+    await c.advance();
+    assert.deepEqual(first.getBounds(), initial);
+    assert.notDeepEqual(external.getBounds(), second, "Remaining windows retiled");
+    external.setFullScreen(true);
+    third.minimized = true;
+    await c.advance(2000);
+    assert.equal(launcher(external.doc).dataset.popout, "full");
+    const before = [...c.windows.values()].map(w => w.getBounds());
+    c.click("Tile windows");
+    await c.advance();
+    assert.deepEqual([...c.windows.values()].map(w => w.getBounds()), before);
+    const { version } = c.report();
+    c.stop();
+    await c.advance();
+    assert.deepEqual([first.full, external.full, third.full], [false, true, false]);
+    // v1.1.4 detaches before releasing native fullscreen. That final IPC
+    // calls parentOf again, which registers one new did-create-window listener.
+    // Report this separately from the fullscreen ownership checks above.
+    if (c.desk.parent.listenerCount("did-create-window") === 1 && version === "1.1.4") {
+        t.diagnostic("Known v1.1.4 issue — exiting manager fullscreen on stop reattaches one native window listener");
+        await c.desk.helper.detach();
+    }
+});
+
+test("simulated call · blocked cross-window fullscreen offers a local entry without the helper", async t => {
+    const c = await call(t, { helper: false });
+    await popAll(c);
+    counts(c, { desktopHelper: false });
+    const win = c.pop(screen), mount = win.doc.getElementById("app-mount");
+    const request = mount.requestFullscreen;
+    mount.requestFullscreen = async () => { throw Error("Local gesture required"); };
+    c.click("Fullscreen", c.card(screen));
+    await c.advance(120);
+    mount.requestFullscreen = request;
+    c.click("Enter fullscreen", win.doc);
+    await c.advance();
+    assert.equal(win.doc.fullscreenElement, mount);
+    assert.equal(launcher(mount).dataset.popout, "full");
+    c.stop();
+    assert.equal(win.doc.fullscreenElement, null);
+});
+
+function slider(c, where) {
+    const node = (where === "card" ? c.card(screen) : bar(c.pop(screen))).querySelector('input[type="range"]');
+    assert.ok(node, where + " volume slider");
+    return node;
+}
+
+function drag(c, node, ...values) {
+    c.pointer(node, "pointerdown");
+    assert.ok(node.captured);
+    for (const value of values) c.input(node, value);
+    c.pointer(node, "lostpointercapture");
+}
+
+test("simulated call · floating controls after focus, drag, fullscreen and a monitor change", async t => {
+    const c = await call(t);
+    c.settings({ floating: true, audio: true });
+    await popAll(c);
+    const win = c.pop(screen);
+    function hover() {
+        const controls = bar(win), content = controls.firstElementChild;
+        assert.equal(controls.dataset.visible, "false");
+        styled(content, false);
+        assert.equal(win.w.getComputedStyle(content.querySelector("button")).pointerEvents, "none");
+        c.pointer(controls, "pointermove");
+        assert.equal(controls.dataset.visible, "true");
+        styled(content, true);
+        assert.deepEqual([...controls.querySelectorAll("button")].map(b => b.textContent),
+            [win.full ? "Exit fullscreen" : "Fullscreen", win.pinned ? "Unpin" : "Pin", "Mute", "Return"]);
+    }
+    function leave() {
+        c.pointer(bar(win), "pointerout");
+        assert.equal(bar(win).dataset.visible, "false");
+    }
+    hover();
+    c.click("Pin", bar(win));
+    assert.ok(win.pinned);
+    leave();
+    c.card(screen).querySelector("button").focus();
+    hover();
+    leave();
+    const input = slider(c, "floating");
+    input.focus();
+    assert.equal(win.doc.activeElement, input);
+    input.toggleAttribute("data-test-focus");
+    styled(bar(win).firstElementChild, true);
+    input.blur();
+    input.toggleAttribute("data-test-focus");
+    hover();
+    c.pointer(input, "pointerdown");
+    c.input(input, 44);
+    c.pointer(bar(win), "pointerout");
+    assert.equal(bar(win).dataset.visible, "true", "Dragging keeps the buttons visible");
+    styled(bar(win).firstElementChild, true);
+    c.pointer(input, "lostpointercapture");
+    assert.equal(bar(win).dataset.visible, "false");
+    assert.equal(slider(c, "card").value, "44");
+    move(c, screen, 1);
+    await c.advance(1000);
+    assert.equal(win.w.devicePixelRatio, 1.5);
+    hover();
+    leave();
+    c.click("Fullscreen", c.card(screen));
+    await c.advance();
+    hover();
+    c.click("Exit fullscreen", bar(win));
+    await c.advance();
+    assert.equal(win.full, false);
+    c.click("Return", bar(win));
+    await c.advance();
+    assert.equal(c.windows.size, 0);
+    assert.ok(launcher(c.inline(screen)));
+});
+
+// Reference readings for Discord's perceptual slider. Keep these independent
+// of the conversion functions in audio.ts.
+const levels = [[1, 0.000251188643], [2, 0.001749379318], [44, 10.038469277], [100, 100], [137, 129.121927361]];
+
+function both(c, value) {
+    for (const where of ["card", "floating"]) assert.equal(slider(c, where).valueAsNumber, value, where);
+    assert.equal(c.card(screen).querySelector(".vc-sw-level span").textContent, value + "%");
+}
+
+for (const audio of ["discord", "percent", "gain"]) test("simulated call · audio readings, refresh, mute, solo and restore, " + audio, async t => {
+    const c = await call(t, { shares: three, cameras: [camera], audio });
+    const { live, writes } = c.engine;
+    const first = live.get("11"), peer = live.get("12"), other = live.get("13");
+    const native = audio === "discord", unit = audio === "percent" ? 1 : 100;
+    c.settings({ floating: true, audio: true });
+    await popAll(c);
+    counts(c, { independentStreams: 3, discordVolumeStreams: native ? 3 : 0 });
+    assert.equal(bar(c.pop(camera)).querySelector("input"), null);
+    c.click("Audio");
+    assert.equal(c.card(screen).querySelector("select").selectedOptions[0].textContent, native ? "Auto · Discord" : "Auto · Connection");
+    assert.equal(c.doc.querySelectorAll(".vc-sw-level").length, 3);
+    c.click("Streams");
+    for (const where of ["card", "floating"]) {
+        for (const [value, amplitude] of levels) {
+            drag(c, slider(c, where), value);
+            await c.advance(2400);
+            both(c, value);
+            const expected = native ? amplitude : value / unit;
+            assert.ok(Math.abs((native ? first.amplitude : first.raw) - expected) < 1e-8, "Wrong host level at " + value);
+        }
+    }
+    assert.equal(writes.length, 10);
+    assert.ok(writes.every(write => write.connection === first));
+    if (native) first.amplitude = 36.836173686;
+    else first.raw = 70 / unit;
+    await c.advance(1700);
+    both(c, 70);
+    c.click("Mute", c.card(screen));
+    await c.advance();
+    both(c, 0);
+    c.click("Restore", bar(c.pop(screen)));
+    await c.advance();
+    both(c, 70);
+    const raw = peer.raw;
+    c.click("Solo", c.card(screen));
+    assert.deepEqual([peer.raw, other.raw], [0, 0]);
+    assert.equal(peer.amplitude, 100, "Solo cannot change the saved Discord setting");
+    c.click("Restore mix");
+    assert.deepEqual([peer.raw, other.raw], [raw, raw]);
+    c.click("Audio");
+    c.click("Mute all streams");
+    assert.deepEqual([first.raw, peer.raw, other.raw], [0, 0, 0]);
+    peer.raw = 37 / unit;
+    c.click("Restore mix");
+    assert.equal(peer.raw, 37 / unit, "An external change takes precedence");
+    assert.equal(other.raw, raw);
+    c.click("Refresh audio");
+    both(c, 70);
+    c.click("Solo", c.card(screen));
+    assert.equal(peer.raw, 0);
+    c.stop();
+    assert.equal(peer.raw, 37 / unit);
+    assert.equal(other.raw, raw);
+});
+
+for (const where of ["card", "floating"]) test("simulated call · zero drag, stale read, replacement connection and fresh drag on " + where, async t => {
+    const c = await call(t, { shares: ["11", "12"] });
+    c.settings({ audio: true, floating: true });
+    await popAll(c);
+    const { live, writes, connect } = c.engine, old = live.get("11");
+    old.stale = true;
+    drag(c, slider(c, where), 40, 18, 0);
+    assert.deepEqual(writes.map(w => w.volume), [0]);
+    assert.equal(old.raw, 1);
+    c.streaming.emit();
+    await c.advance(350);
+    both(c, 0);
+    old.stale = false;
+    old.raw = 0;
+    await c.advance(900);
+    both(c, 0);
+    old.raw = 0.81;
+    await c.advance(1200);
+    both(c, 81);
+    const sliderBefore = slider(c, where);
+    c.pointer(sliderBefore, "pointerdown");
+    c.input(sliderBefore, 0);
+    const next = connect("11", 0.44);
+    c.streaming.emit();
+    await c.advance(25);
+    c.pointer(sliderBefore, "lostpointercapture");
+    await c.advance(1100);
+    assert.equal(writes.length, 1, "Old gesture wrote after the connection changed");
+    assert.equal(next.raw, 0.44);
+    both(c, 44);
+    drag(c, slider(c, where), 0);
+    await c.advance(1100);
+    both(c, 0);
+    assert.equal(writes.length, 2);
+    assert.equal(writes.at(-1).connection, next);
+    assert.equal(next.raw, 0);
+    next.raw = 1.37;
+    await c.advance(1100);
+    both(c, 137);
+    assert.equal(old.raw, 0.81);
+    assert.equal(live.get("12").raw, 1);
+});
+
+test("simulated call · Solo, muted stream reconnect and immediate audio disable", async t => {
+    const c = await call(t, { shares: ["11", "12"], cameras: [camera] });
+    const peer = c.engine.live.get("12");
+    peer.raw = 0.73;
+    c.settings({ audio: true, floating: true });
+    await popAll(c);
+    c.click("Solo", c.card(screen));
+    assert.equal(peer.raw, 0);
+    c.states.set("12", "RECONNECTING");
+    c.streaming.emit();
+    await c.advance();
+    counts(c, { independentStreams: 1 });
+    c.states.set("12", "ACTIVE");
+    c.streaming.emit();
+    c.click("Audio");
+    c.click(c.doc.querySelector('[aria-label="Enable stream volume"]'));
+    assert.equal(peer.raw, 0.73);
+    await c.advance(11000);
+    assert.deepEqual(c.engine.writes.map(w => [w.owner, w.volume]), [["12", 0], ["12", 0.73]]);
+    counts(c, { audio: false, temporaryMix: false, independentStreams: 0 });
+    assert.equal(bar(c.pop(screen)).querySelector("input"), null);
+});

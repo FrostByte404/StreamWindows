@@ -62,11 +62,41 @@ node scripts/check.mjs --plugin
 node scripts/check.mjs
 ```
 
-The React DOM test runs locally when `dist/dom-tools/node_modules/jsdom` is present. Install its test-only dependencies with `npm install --prefix dist/dom-tools --ignore-scripts --no-save --package-lock=false react@18.3.1 react-dom@18.3.1 jsdom@26.1.0`. Alternatively, set `STREAMWINDOWS_DOM_ROOT` to the directory containing those dependencies. The native and client compatibility jobs include this test. It mounts the plugin UI in two documents and exercises repeated modal opening, control removal, host replacement and shutdown.
+Both commands include the React DOM and [simulated call tests](#simulated-discord-calls) when their dependencies are present. The native and client compatibility jobs run them via `test.mjs`.
 
 Keep the names of all packaged plugin files in [plugin-files.txt](../plugin-files.txt), one filename per line, with LF endings. The installers and packaging scripts read this list. Preserve previous build hashes separately for upgrade checks.
 
 Both commands check the minified module graph for cycles and run 250 open and return rounds in one session with garbage collection enabled. The second command extracts historical sources into a temporary folder, including the v1.1.1 helper, the ten files listed in the v1.1.2 Test Build 2 manifest and the complete v1.1.2 and v1.1.3 releases. It leaves the branch and working files in place. Run both commands from a linked worktree to test that worktree's changes. If a shallow clone lacks a required revision, fetch the missing history before running the full suite.
+
+### Simulated Discord calls
+
+From the repository root with Node.js 24, install the test tools once. Skip this step if you already have esbuild and the React DOM test dependencies.
+
+```sh
+npm install --prefix dist/dom-tools --ignore-scripts --no-save --package-lock=false esbuild@0.28.2 react@18.3.1 react-dom@18.3.1 jsdom@26.1.0
+```
+
+Run the call scenarios offline with no Discord installation, account, participants or capture devices.
+
+```sh
+node scripts/check.mjs --call
+```
+
+The command compiles the current renderer and Electron helper in memory. It fails if the test tools are missing. It looks for React and jsdom in `dist/dom-tools` and the repository root. Set `STREAMWINDOWS_DOM_ROOT` to use another directory. `STREAMWINDOWS_TEST_ROOT` still takes priority for esbuild.
+
+| [Windows checklist](../native/TESTING.md#windows-and-equicord-regression-checks) | What the harness checks |
+| --- | --- |
+| 1, 4, 6, 13 | Three shares, odd work areas, shared edges at 125% and 150%, negative origins, moves across three displays, disconnect and rescale, saved positions and delayed frames after a 4:3 resize |
+| 2, 3, 7, 10 | Grid, focused and fullscreen media replacements, repeated manager opens, idle and hover styles, floating controls, shortcut and context menu, delayed returns |
+| 5 | Native and in-window fullscreen, Escape, borderless F11, compact handle, local activation fallback and ownership on shutdown |
+| 8, 11–13 | Camera-only calls, separate camera and share automation, the five-second camera lookup grace period, call changes, independent pins and layout assignments, cancellation and explicit reopen |
+| 3, 8, 14 | Discord amplitude, connection percentages and gain at 1%, 2%, 44%, 100% and 137%, both sliders, stale reads, manual changes, solo, mute, restore, reconnect and voice isolation |
+
+To add a scenario, start with `await call(t, { shares: ["11", "12"], cameras: ["11"] })` in [call.test.mjs](../tests/call.test.mjs). The manager starts open. Use `c.click("Pop out all")` and `await c.advance(1800)` to run the pending store events and React updates. Inspect `c.pop(share("11"))` and `c.pop("11")` for the same fictional participant’s share and camera. [call.mjs](../tests/call.mjs) supplies the in-memory stores and audio connections. [desktop.mjs](../tests/desktop.mjs) supplies the clock, documents, Electron windows and displays.
+
+**Known v1.1.4 finding.** Stopping the plugin in manager-owned fullscreen exits the correct window but reattaches one native window listener. The ownership tests report this separately and detach the simulated listener during cleanup.
+
+The tests inspect DOM state, CSS, volume writes and window coordinates. Real playback, audible levels, hit testing, OS focus and fullscreen transitions, installed client integration and physical monitor seams still need [live checks](../native/TESTING.md#windows-and-equicord-regression-checks). Installer upgrades in step 9 run separately in the full suite.
 
 ## Test the plugin
 

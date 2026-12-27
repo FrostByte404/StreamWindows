@@ -2864,3 +2864,7 @@ managerTest("closing a changed layout from another page asks before discarding i
         assert.equal(document.querySelector("#vc-stream-windows-manager"),null);
     });
 });
+
+// Also exercised by the client compatibility and native packaging jobs.
+if (process.env.STREAMWINDOWS_DOM_ROOT) await import("./tests/call.test.mjs");
+else test.skip("simulated calls require the React DOM test dependencies (see docs/development.md)");

@@ -29,6 +29,8 @@ Check Finder and the Dock on macOS, and Explorer, the title bar and the taskbar 
 
 ## Windows and Equicord regression checks
 
+Run `node scripts/check.mjs --call` for the [offline call scenarios and coverage map](../docs/development.md#simulated-discord-calls). Record simulated and live results separately. Step 9 belongs to the installer suite.
+
 Record the client commit, Windows version, display scaling, stream count and enabled settings. Omit names, identifiers and private media. Use the installer from the working tree. An installation from `eb6b2df` should appear as `1.1.1-test` and offer an update.
 
 1. On a scaled display, watch three streams with no saved defaults, Remember each call off and Auto-tile off. Choose Pop out all. Check the seams and outside edges before and after Tile windows. Repeat with Auto-tile on, including a display left of the primary. Check that saved defaults still win with Auto-tile off.
