@@ -191,7 +191,16 @@ export function plan(config, parent = dirname(managed("Vencord")), windows = win
     if (found && (!matching.length || !same(realpathSync(root), root, windows)))
         throw sourceProblem("The managed folder is incomplete or linked. Choose a trusted source.");
     if (!current) checkWrite(target);
-    const project = found ? inspect(root, name) : null;
+    let project = null;
+    if (found) {
+        try { project = inspect(root, name); }
+        catch (error) {
+            // Source validation needs a different checkout. System errors (including
+            // permission failures) still need a retry with the same detected client.
+            if (!error.code) throw sourceProblem(error.message);
+            throw Object.assign(error, { client: name });
+        }
+    }
     const version = project ? installedVersion(project.installed) : "None";
     const result = (action, message) => ({ action, name, source: found ? basename(root) : "", version, message });
     if (project && readyBuild(project)) {

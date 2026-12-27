@@ -263,6 +263,52 @@ function move(c, id, index) {
     c.input(select, index);
 }
 
+function action(root, label) {
+    const button = [...root.querySelectorAll("button")].find(b => b.textContent === label);
+    assert.ok(button, "Missing action " + label);
+    return button;
+}
+
+test("simulated call · layout availability follows movable peers on each display", async t => {
+    const c = await call(t, { shares: three });
+    await popAll(c);
+    const peer = share("12"), third = share("13");
+    const tile = () => action(manager(c), "Tile windows");
+    const focus = id => action(c.card(id), "Focus mode");
+    move(c, screen, 1);
+    await c.advance(1000);
+    assert.equal(focus(screen).disabled, true, "The only window on its display cannot focus");
+    assert.equal(focus(peer).disabled, false);
+    assert.equal(tile().disabled, false, "The other two can tile");
+    move(c, third, 2);
+    await c.advance(1000);
+    assert.ok(tile().disabled);
+    assert.ok(focus(peer).disabled && focus(third).disabled);
+    move(c, third, 0);
+    await c.advance(1000);
+    assert.equal(tile().disabled, false);
+    c.click(focus(peer));
+    await c.advance();
+    c.pop(third).minimized = true;
+    await c.advance(2000);
+    assert.ok(tile().disabled, "Minimized windows cannot tile");
+    c.click("Exit focus", c.card(peer));
+    await c.advance();
+    assert.ok(focus(peer).disabled);
+    c.pop(third).minimized = false;
+    await c.advance(2000);
+    assert.equal(focus(peer).disabled, false);
+    assert.equal(tile().disabled, false);
+});
+
+test("simulated call · layout availability accounts for the size of each display", async t => {
+    const c = await call(t, { shares: ["11", "12"] });
+    Object.assign(c.displays[0].workArea, { width: 600, height: 400 });
+    await popAll(c);
+    assert.equal(action(manager(c), "Tile windows").disabled, false, "Two equal windows fit");
+    assert.ok(action(c.card(screen), "Focus mode").disabled, "The narrow focus column does not fit");
+});
+
 for (const autoTile of [false, true]) test("simulated call · three shares fill odd scaled work areas, autoTile=" + autoTile, async t => {
     const c = await call(t, { shares: three });
     c.settings({ remember: false, autoTile });
@@ -446,7 +492,9 @@ for (const borderless of [false, true]) test("simulated call · fullscreen owner
     await c.advance(2000);
     assert.equal(launcher(external.doc).dataset.popout, "full");
     const before = [...c.windows.values()].map(w => w.getBounds());
-    c.click("Tile windows");
+    assert.ok(action(manager(c), "Tile windows").disabled);
+    c.close();
+    assert.ok(c.key("KeyG"), "The shortcut still checks the window state");
     await c.advance();
     assert.deepEqual([...c.windows.values()].map(w => w.getBounds()), before);
     assert.equal(c.desk.parent.listenerCount("did-create-window"), 1);
@@ -625,6 +673,65 @@ for (const audio of ["discord", "percent", "gain"]) test("simulated call · audi
     c.stop();
     assert.equal(peer.raw, 37 / unit);
     assert.equal(other.raw, raw);
+});
+
+for (const where of ["card", "floating"]) test("simulated call · interrupted slider on " + where + " releases its connection", async t => {
+    const c = await call(t);
+    c.settings({ audio: true, floating: true });
+    await popAll(c);
+    const win = c.pop(screen), input = slider(c, where);
+    c.pointer(input, "pointerdown");
+    c.input(input, 137);
+    await c.advance(100);
+    c.engine.live.delete("11");
+    c.streaming.emit();
+    await c.advance(1400);
+    assert.ok(!input.isConnected);
+    // The removed slider never receives the release.
+    const body = input.ownerDocument.body;
+    c.pointer(body, "pointerup");
+    c.pointer(body, "lostpointercapture");
+    c.pointer(win.doc.body, "pointermove");
+    const next = c.engine.connect("11", 0.44);
+    c.streaming.emit();
+    await c.advance(1800);
+    assert.equal(next.raw, 0.44);
+    c.click("Mute", c.card(screen));
+    await c.advance();
+    assert.equal(next.raw, 0, "Mute must work on the replacement connection");
+    assert.equal(bar(win).dataset.visible, "false", "The old drag cannot pin the bar open");
+});
+
+test("simulated call · a cancelled volume drag discards the pending value on both sliders", async t => {
+    const c = await call(t);
+    c.settings({ audio: true, floating: true });
+    await popAll(c);
+    for (const where of ["card", "floating"]) {
+        const input = slider(c, where);
+        c.pointer(input, "pointerdown");
+        c.input(input, 137);
+        both(c, 137);
+        c.pointer(input, "pointercancel");
+        c.pointer(input, "lostpointercapture");
+        await c.advance();
+        assert.equal(c.engine.writes.length, 0);
+        both(c, 100);
+        assert.equal(bar(c.pop(screen)).dataset.visible, "false");
+    }
+});
+
+test("simulated call · interrupted slider cleanup cannot cancel a newer drag", async t => {
+    const c = await call(t);
+    c.settings({ audio: true, floating: true });
+    await popAll(c);
+    const floating = slider(c, "floating"), card = slider(c, "card");
+    c.pointer(floating, "pointerdown");
+    c.pointer(card, "pointerdown");
+    c.input(card, 44);
+    c.settings({ floating: false });
+    assert.ok(!floating.isConnected);
+    c.pointer(card, "lostpointercapture");
+    assert.equal(c.engine.live.get("11").raw, 0.44);
 });
 
 for (const where of ["card", "floating"]) test("simulated call · zero drag, stale read, replacement connection and fresh drag on " + where, async t => {

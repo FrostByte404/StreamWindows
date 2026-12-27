@@ -46,23 +46,41 @@ function Toggle({ model, option, label, hint, requires }: Props & {
     );
 }
 
+function VolumeSlider({ model, tile, level, onDragging }: StreamProps & {
+    level: number; onDragging?(active: boolean): void;
+}) {
+    const release = React.useRef<ReturnType<Model["beginDrag"]>>(undefined);
+    function stop(commit: boolean) {
+        const finish = release.current;
+        release.current = undefined;
+        onDragging?.(false);
+        finish?.(commit);
+    }
+    // A slider removed during capture never receives lostpointercapture.
+    React.useEffect(() => () => {
+        if (release.current) stop(false);
+    }, [tile.key, onDragging]);
+
+    return <input type="range" min={0} max={200} value={Math.round(level)}
+        aria-label={onDragging ? "Stream volume" : "Volume for " + model.titleFor(tile.ownerId)}
+        onPointerDown={e => {
+            e.currentTarget.setPointerCapture(e.pointerId);
+            release.current = model.beginDrag(tile);
+            onDragging?.(true);
+        }}
+        onLostPointerCapture={() => stop(true)} onPointerCancel={() => stop(false)}
+        onChange={e => model.slideLevel(tile, e.currentTarget.valueAsNumber)} />;
+}
+
 function Volume({ model, tile }: StreamProps) {
     if (!model.options.audio || tile.camera) return null;
     const value = model.level(tile);
     if (value == null) return <small>Independent audio unavailable. Use Discord’s stream volume.</small>;
-    const level = Math.round(value);
     const solo = model.solo === tile.key;
     return (
         <div className="vc-sw-actions vc-sw-level">
-            <input type="range" min={0} max={200} value={level}
-                aria-label={"Volume for " + model.titleFor(tile.ownerId)}
-                onPointerDown={e => { e.currentTarget.setPointerCapture(e.pointerId); model.beginDrag(tile); }}
-                onLostPointerCapture={model.finishDrag} onPointerCancel={model.endDrag}
-                onChange={e => {
-                    const value = e.currentTarget.valueAsNumber;
-                    model.slideLevel(tile, value);
-                }} />
-            <span>{level}%</span>
+            <VolumeSlider model={model} tile={tile} level={value} />
+            <span>{Math.round(value)}%</span>
             <button disabled={model.mixing && !solo} onClick={() => model.act(() => model.mute(tile))}>{value ? "Mute" : "Restore"}</button>
             <button aria-pressed={solo} disabled={model.channelCount < 2 || (!value && !model.mixing)}
                 onClick={() => model.act(() => model.mixMode(tile))}>{solo ? "End solo" : "Solo"}</button>
@@ -98,10 +116,11 @@ function WindowButtons({ model: m, tile, w, floating }: StreamProps & { w: Windo
     </>;
 }
 
-type CardProps = StreamProps & { w?: Window; screens: Area[]; display?: Area; single: boolean; };
+type CardProps = StreamProps & { w?: Window; screens: Area[]; display?: Area; single: boolean; canFocus: boolean; };
 
-function StreamCard({ tile, model: m, w, screens, display, single }: CardProps) {
+function StreamCard({ tile, model: m, w, screens, display, single, canFocus }: CardProps) {
     const name = m.titleFor(m.slotOwner(tile));
+    const focused = m.focused === tile.key;
     const position = w ? (m.fullScreen(w) ? "Fullscreen" : w.outerWidth + " × " + w.outerHeight)
         : m.detached(tile) ? "Opening…" : "In call";
     const title = tile.camera ? name.replace(/ · Camera$/, "") : name;
@@ -127,8 +146,9 @@ function StreamCard({ tile, model: m, w, screens, display, single }: CardProps) 
                         ))}
                         <option value="detect">Find displays…</option>
                     </select>
-                    <button aria-pressed={m.focused === tile.key} disabled={!m.movable(w)}
-                        onClick={() => m.act(() => m.focusMode(tile))}>{m.focused === tile.key ? "Exit focus" : "Focus mode"}</button>
+                    <button aria-pressed={focused} disabled={!focused && !canFocus}
+                        title={!focused && !canFocus ? "Focus needs room for two windowed videos on this display." : undefined}
+                        onClick={() => m.act(() => m.focusMode(tile))}>{focused ? "Exit focus" : "Focus mode"}</button>
                     <WindowButtons model={m} tile={tile} w={w} />
                     <button onClick={() => m.act(() => m.run("return", tile))}>Return</button>
                     <details className="vc-sw-more">
@@ -156,7 +176,7 @@ function Card(props: CardProps) {
     const owner = m.slotOwner(t);
     return React.useMemo(() => <StreamCard {...props} />, [
         t.key, owner, m.titleFor(owner), w, w?.outerWidth, w?.outerHeight, props.display, screens, single,
-        w && m.fullScreen(w), w && m.expanded(w), w && m.isPinned(t), w && m.movable(w),
+        w && m.fullScreen(w), w && m.expanded(w), w && m.isPinned(t), props.canFocus,
         !w && m.detached(t), !w && m.opening(t), m.focused === t.key, m.profile.friends.some(s => s.owner === owner),
         m.options.audio, m.level(t), m.solo === t.key, m.mixing, m.channelCount
     ]);
@@ -177,8 +197,7 @@ function Streams({ model: m, design }: Props & { design(): void; }) {
         {m.config.shortcuts && <small>Open Stream Manager with <kbd>{m.keyLabel(m.profile.keys.manager)}</kbd></small>}
     </div>;
     const displays = windows.map(w => w && m.displayFor(m.workArea(w.screen), screens));
-    const movable = displays.filter((d, i) => d && m.movable(windows[i]!));
-    const canTile = new Set(movable).size < movable.length;
+    const { canTile, focusable } = m.layoutAvailability(windows);
     const canOpen = tiles.some((t, i) => !windows[i] && !m.detached(t));
     return (
         <>
@@ -193,12 +212,15 @@ function Streams({ model: m, design }: Props & { design(): void; }) {
                         : count >= (id === "grid" ? 2 : 1);
                     if (!available) return null;
                     const primary = id === "open" || (id === "grid" && !canOpen && canTile);
+                    const disabled = id === "grid" && !canTile;
                     return <button key={id} className={primary ? "vc-sw-primary" : undefined}
+                        disabled={disabled} title={disabled ? "Put two windowed videos on the same display to tile them." : undefined}
                         onClick={() => m.act(() => m.run(id))}>{m.labels[id]}</button>;
                 })}
                 <button onClick={() => void m.detectDisplays()}>Find displays</button>
             </div>
-            {tiles.map((t, i) => <Card key={t.key} model={m} tile={t} w={windows[i]} screens={screens} display={displays[i]} single={tiles.length === 1} />)}
+            {tiles.map((t, i) => <Card key={t.key} model={m} tile={t} w={windows[i]} screens={screens}
+                display={displays[i]} single={tiles.length === 1} canFocus={!!windows[i] && focusable.has(windows[i])} />)}
         </>
     );
 }
@@ -811,18 +833,12 @@ function PopoutControls({ tile, model: m, host, w }: StreamProps & { host: HTMLE
         {m.options.floating && <>
             <style>{controlsCSS}</style>
             <div className="vc-sw-controls" role="group" aria-label="Stream controls" data-visible={hover || dragging}
-                onPointerCancel={() => { setHover(false); setDragging(false); m.endDrag(); }}
+                onPointerCancel={() => setHover(false)}
                 onClick={e => e.stopPropagation()} onDoubleClick={e => e.stopPropagation()}>
                 <div style={{ backgroundColor: "rgba(19,22,32," + m.profile.opacity / 100 + ")" }}>
                     <WindowButtons model={m} tile={tile} w={w} floating />
                     {level != null && <>
-                        <input type="range" aria-label="Stream volume"
-                            onPointerDown={e => { e.currentTarget.setPointerCapture(e.pointerId); m.beginDrag(tile); setDragging(true); }}
-                            onLostPointerCapture={() => { setDragging(false); m.finishDrag(); }} min={0} max={200} value={Math.round(level)}
-                            onChange={e => {
-                                const level = e.currentTarget.valueAsNumber;
-                                m.slideLevel(tile, level);
-                            }} />
+                        <VolumeSlider model={m} tile={tile} level={level} onDragging={setDragging} />
                         <span>{Math.round(level)}%</span>
                         <IconButton label={m.mixing ? "Restore mix" : level ? "Mute" : "Restore"}
                             icon={level && !m.mixing ? "mute" : "volume"}
@@ -852,10 +868,10 @@ const controlsCSS = `
 .vc-sw-controls,.vc-sw-controls * {pointer-events:none!important}
 /* Keep a contrast floor on white video even with a translucent control surface. */
 .vc-sw-controls {background:transparent;border-radius:12px}
-.vc-sw-controls:is(:focus-within,[data-visible="true"]) {background:rgba(19,22,32,.5)}
+.vc-sw-controls:is(:has(:focus-visible),[data-visible="true"]) {background:rgba(19,22,32,.5)}
 .vc-sw-controls>div {display:flex;align-items:center;gap:4px;border-radius:12px;padding:5px;opacity:0;box-shadow:0 2px 10px #0003}
-.vc-sw-controls:is(:focus-within,[data-visible="true"])>div {opacity:1}
-.vc-sw-controls:is(:focus-within,[data-visible="true"]) :is(button,input) {pointer-events:auto!important;-webkit-app-region:no-drag;app-region:no-drag}
+.vc-sw-controls:is(:has(:focus-visible),[data-visible="true"])>div {opacity:1}
+.vc-sw-controls:is(:has(:focus-visible),[data-visible="true"]) :is(button,input) {pointer-events:auto!important;-webkit-app-region:no-drag;app-region:no-drag}
 .vc-sw-controls input {width:100px;min-width:36px;height:30px;margin:0;accent-color:#adb5ff}
 .vc-sw-controls span {min-width:39px;text-align:right;font-variant-numeric:tabular-nums}
 .vc-sw-controls button {display:grid;place-items:center;min-width:30px;height:32px;padding:0 9px;background:transparent;color:inherit;font:inherit;border:0;border-radius:7px;cursor:pointer}

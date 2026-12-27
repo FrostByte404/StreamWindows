@@ -181,6 +181,20 @@ test("all skips self, inactive and other calls, ignores repeats and leaves unrel
     f.press("KeyR"); f.flush();
     assert.deepEqual([...f.windows.keys()], ["DISCORD_CHANNEL_CALL_POPOUT"]);
 });
+test("the stream menu only offers tiling for movable windows sharing a display", () => {
+    const f = fixture();
+    f.press("KeyP"); f.flush();
+    const tile = () => f.menu("11")["Tile Stream Windows"];
+    const peer = f.windows.get(handle("12"));
+    assert.equal(typeof tile(), "function");
+    peer.document.hidden = true;
+    assert.equal(tile(), undefined);
+    peer.document.hidden = false;
+    peer.screen.availLeft = 0;
+    assert.equal(tile(), undefined);
+    peer.screen.availLeft = -1920;
+    assert.equal(typeof tile(), "function");
+});
 test("tiling supports negative coordinates and leaves a lone window on another monitor untouched", () => {
     const f = fixture();
     f.states.set("13", "ACTIVE"); f.press("KeyP"); f.flush();

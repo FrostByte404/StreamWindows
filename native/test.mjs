@@ -5,7 +5,7 @@ import { join, dirname } from "node:path";
 import { tmpdir } from "node:os";
 import { fileURLToPath } from "node:url";
 import { checkRunning, reviewClient, updateClient, restoreClient, apply, targetAt, plan, recoveryHint } from "./worker.mjs";
-import { files as pluginFiles, acquireLock, clients, clientRevision, installedVersion, replaceAndBuild, verifyRenderer, inspect, rendererPath, buildDesktop, toolArgs } from "../installer.mjs";
+import { files as pluginFiles, acquireLock, clients, dataFolder, clientRevision, installedVersion, replaceAndBuild, verifyRenderer, inspect, rendererPath, buildDesktop, toolArgs } from "../installer.mjs";
 import childProcess, { execFileSync } from "node:child_process";
 import { syncBuiltinESMExports } from "node:module";
 
@@ -309,6 +309,36 @@ test("modified plugin, ambiguous copies and external loaders require explicit re
     f.point(join(f.root,"other","patcher.js"));
     assert.throws(f.check, { message: /different folder/, recovery: "source" });
     assert.equal(readFileSync(join(f.plugin,"ui.tsx"),"utf8"),"custom work");
+});
+
+for (const name of ["Vencord", "Equicord"]) test("source recovery keeps the detected " + name + " on failed inspection", t => {
+    const f = managedFixture(t, name, process.platform === "win32");
+    f.copy();
+    f.build();
+    const home = join(dirname(dirname(f.root)), "Test User");
+    const root = join(dataFolder(process.platform, home, home), "clients", name);
+    cpSync(f.root, root, { recursive: true });
+    f.point(join(root, "dist", name === "Vencord" ? "patcher.js" : "desktop"));
+    const loader = readFileSync(f.file, "utf8");
+    const env = { ...process.env, HOME: home, LOCALAPPDATA: home, SW_ACTION: "probe", SW_REVIEW: "0",
+        SW_DETECT: "1", SW_DISCORD: f.location, SW_SOURCE: "", SW_CLIENT: name === "Equicord" ? "Vencord" : "Equicord" };
+    const probe = () => execFileSync(process.execPath, [fileURLToPath(new URL("./worker.mjs", import.meta.url))],
+        { env, encoding: "utf8", timeout: 30000 }).trim().split("|");
+    assert.deepEqual(probe().slice(0, 3), ["SWPLAN", "ready", name]);
+    const blocked = reason => {
+        const fields = probe();
+        assert.match(fields[5], reason);
+        assert.deepEqual([...fields.slice(0, 5), fields[6]], ["SWPLAN", "blocked", name, "", "Unknown", "source"]);
+    };
+    const plugins = join(root, "src/userplugins"), edit = join(plugins, "streamWindows/ui.tsx");
+    writeFileSync(edit, "local work");
+    blocked(/Unrecognized edits/);
+    mkdirSync(join(plugins, "StreamWindows-Plugin"));
+    blocked(/duplicate plugin/);
+    writeFileSync(join(root, "package.json"), "{}");
+    blocked(/source checkout/);
+    assert.equal(readFileSync(edit, "utf8"), "local work");
+    assert.equal(readFileSync(f.file, "utf8"), loader);
 });
 
 test("a missing Discord installation offers location recovery on either platform", t => {

@@ -130,4 +130,23 @@ test("manager fits the panel and floating controls leave unused video clickable"
             }
         }
     }
+
+    // Retain Chromium's actual button focus while applying the simulated popout's pointer exit.
+    const bar = page.locator(".vc-sw-controls");
+    const pin = bar.getByRole("button", { name: "Pin", exact: true });
+    await pin.click();
+    await page.mouse.move(4, 4);
+    c.pointer(win.doc.body, "pointermove");
+    const visible = win.doc.querySelector(".vc-sw-controls").dataset.visible;
+    assert.equal(visible, "false");
+    await bar.evaluate((n, value) => n.dataset.visible = value, visible);
+    assert.ok(await pin.evaluate(n => document.activeElement === n));
+    const state = () => bar.evaluate(n => {
+        const r = n.querySelector("button").getBoundingClientRect();
+        const hit = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2);
+        return [getComputedStyle(n.firstElementChild).opacity, n.contains(hit)];
+    });
+    assert.deepEqual(await state(), ["0", false], "Mouse focus must let the video receive clicks");
+    await page.keyboard.press("Tab");
+    assert.deepEqual(await state(), ["1", true], "Keyboard focus reveals the controls");
 });
