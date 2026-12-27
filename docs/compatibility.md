@@ -1,4 +1,4 @@
-# Updates and recovery in v1.1.3
+# Updates and recovery in v1.1.4
 
 ## Choose the right action
 
@@ -29,9 +29,11 @@ For Equicord builds using pnpm 12, setup verifies the exact pnpm version in `pac
 | Vencord | [a27255465f](https://github.com/Vendicated/Vencord/commit/a27255465f7c22389c6347a666dce4d70153e520) |
 | Equicord | [3237f6c6ee](https://github.com/Equicord/Equicord/commit/3237f6c6ee13ee1bd836b38a003d9d58a26276f3) |
 
-The [v1.1.3 compatibility run](https://github.com/FrostByte404/StreamWindows/actions/runs/52161371335) checked both baselines and the upstream main revisions of [Vencord](https://github.com/Vendicated/Vencord/commit/39263b01c71bc93d0c31dab5df4d28dfc99f29aa) and [Equicord](https://github.com/Equicord/Equicord/commit/3da8577e4f10acaf1a170c0e4b2bcac9771b7f47). Each revision passed 145 tests including TypeScript, with no skips. The [installer run](https://github.com/FrostByte404/StreamWindows/actions/runs/52161371245) passed all 217 tests on Windows, Apple silicon and Intel Mac. It launched the packaged installers and verified the three downloads. Both runs used [the same source commit](https://github.com/FrostByte404/StreamWindows/commit/351941b5faab4fc897024bf98cd671ad72c21ae2).
+The [v1.1.4 compatibility run](https://github.com/FrostByte404/StreamWindows/actions/runs/52169480573) checked both baselines and the latest main revisions of [Vencord](https://github.com/Vendicated/Vencord/commit/39263b01c71bc93d0c31dab5df4d28dfc99f29aa) and [Equicord](https://github.com/Equicord/Equicord/commit/3da8577e4f10acaf1a170c0e4b2bcac9771b7f47) at the time of the run. Each revision passed 145 tests including TypeScript, with no skips.
 
-The v1.1.3 installer checks that the desktop build includes both the Stream Manager and its matching Electron helper. Fully quit and reopen Discord after upgrading so it loads both parts. The helper lists connected displays and moves or toggles fullscreen for call popouts.
+The [installer run](https://github.com/FrostByte404/StreamWindows/actions/runs/52169480520) passed all 228 tests on each platform, including upgrades from v1.1.3 and restores on both clients. It launched the Windows, Apple silicon and Intel Mac installers and checked all three downloads. Both runs used [the same source commit](https://github.com/FrostByte404/StreamWindows/commit/c31d6644ddec60f8e26ae8a1893ebd96c6ef1f78).
+
+The v1.1.4 installer checks that the desktop build includes both the Stream Manager and its matching Electron helper. Fully quit and reopen Discord after upgrading so it loads both parts. The helper lists connected displays and moves or toggles fullscreen for call popouts.
 
 The plugin checks for required stream, account and window functions at startup and pauses stream actions when it detects an incompatibility. Diagnostics list affected functions without raw Discord errors. Independent audio still depends on Discord exposing a usable connection for a stream. Test a real voice call after updating, including opening and returning a stream, moving windows, and changing stream volume.
 
