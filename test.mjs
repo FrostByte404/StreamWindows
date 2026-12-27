@@ -679,6 +679,7 @@ function renderHarness(f) {
     const runtime={jsx,jsxs:jsx,Fragment:"fragment"};
     const hooks={
         useEffect(){}, // The two-document React test runs effects and verifies cleanup.
+        useRef(current){return {current};},
         useMemo(fn){return fn();},
         useSyncExternalStore(_subscribe,read){return read();},
         useState(initial) {
@@ -729,7 +730,7 @@ function renderHarness(f) {
         view.mount(); f.flush();
         return portal ? render(portal.props.children) : [];
     }
-    const button=name=>manager().find(el=>el.type==="button"&&(el.props.children===name ||
+    const button=name=>manager().find(el=>el.type==="button"&&(el.props["aria-label"]===name || el.props.children===name ||
         (Array.isArray(el.props.children) && el.props.children.includes(name))));
     const click=name=>{const b=button(name);assert.ok(b,"Missing "+name);b.props.onClick();};
     return {model,manager,surface,tile,click,button};
@@ -765,7 +766,7 @@ componentTest("React portals isolate each popout and preserve drag, pin and retu
     const first=nodes.find(n=>n.type==="portal");
     assert.equal(first.props.node,f.windows.get(handle("11")).document.getElementById("app-mount"));
     assert.equal(nodes.filter(n=>n.props.id==="vc-stream-windows-grip").length,2);
-    nodes.find(n=>n.props.children==="Pin").props.onClick();
+    nodes.find(n=>n.props["aria-label"]==="Pin").props.onClick();
     assert.equal(f.actions.at(-1).key,handle("11"));
     nodes.find(n=>n.props.children==="Return").props.onClick();
     f.flush();
@@ -1096,7 +1097,7 @@ test("update checks are opt-in, use numeric versions and safely handle offline G
     f.flush();m.openManager();assert.equal(calls,0);
     await Promise.all([m.checkUpdates(),m.checkUpdates()]);
     assert.equal(calls,1);assert.match(m.updateStatus,/Update available.*1.12.0/);
-    assert.match(inside(f,'releaseStatus("v1.1.5")'),/latest stable/);
+    assert.match(inside(f,'releaseStatus("v1.2.0")'),/latest stable/);
     assert.match(inside(f,'releaseStatus("v0.99.0")'),/Latest stable release/);
     assert.throws(()=>inside(f,'releaseStatus("v1.0.1-alpha")'));
     f.ctx.fetch=async()=>{throw Error("offline");};
@@ -1745,14 +1746,13 @@ componentTest("desktop helper discovers empty displays, moves by ID and re-enter
     w.document.fullscreenElement = w.document.getElementById("app-mount");
     active = false;
     click("Exit fullscreen"); await settled();
-    assert.ok(manager().some(e => e.props.children === "Fullscreen"));
+    assert.ok(manager().some(e => e.props["aria-label"] === "Fullscreen"));
     click("Fullscreen"); await settled();
     assert.equal(active, true);
     const controls = surface().find(e => e.props.className === "vc-sw-controls");
-    controls.props.onPointerEnter();
-    assert.equal(surface().find(e => e.props.className === "vc-sw-controls").props["data-visible"], true);
-    controls.props.onPointerLeave();
-    assert.equal(surface().find(e => e.props.className === "vc-sw-controls").props["data-visible"], false);
+    assert.equal(controls.props["data-visible"], false);
+    // Proximity, pass-through and capture run against the real portal in call.test.mjs.
+    assert.equal(controls.props.onPointerEnter, undefined);
     assert.equal(model.expanded(w), false);
     f.plugin.stop(); await settled(); assert.equal(active, false);
 });
@@ -2002,15 +2002,15 @@ test("auto-opening cameras is independent, opt-in, and leaves a returned camera 
 });
 
 
-componentTest("v1.1.5 reports the release version in the manager and diagnostics", async () => {
+componentTest("v1.2.0 reports the release version in the manager and diagnostics", async () => {
     const f = fixture(); await settled(); f.flush();
-    const {model, manager} = renderHarness(f);
+    const {model, manager, click} = renderHarness(f);
     model.openManager();
-    const footer = manager().find(el => el.type === "footer").props.children;
-    assert.match(footer, /StreamWindows 1\.1\.5/);
-    assert.doesNotMatch(footer, /test build/i);
+    assert.ok(!manager().find(el => el.type === "footer").props.children);
+    click("Advanced");
+    assert.ok(manager().some(el => el.props.children === "StreamWindows 1.2.0"));
     const data = JSON.parse(model.diagnosticReport());
-    assert.equal(data.build, "SW_RENDERER_115_RELEASE");
+    assert.equal(data.build, "SW_RENDERER_120_RELEASE");
     assert.ok(!("testBuild" in data));
     f.plugin.stop();
 });
@@ -2226,9 +2226,9 @@ test("the minified plugin has no import cycles and survives repeated open, tile 
     }
     for(const path of Object.keys(inputs)) visit(path);
     const renderer=outputFiles[0].text;
-    for(const marker of ["SW_RENDERER_115_RELEASE","data-sw-idle","StreamWindows 1.1.5","vc-stream-windows-grip","vc-stream-windows-manager"])
+    for(const marker of ["SW_RENDERER_120_RELEASE","data-sw-idle","StreamWindows 1.2.0","vc-stream-windows-grip","vc-stream-windows-manager"])
         assert.ok(renderer.includes(marker),marker);
-    assert.ok(build("native.ts").outputFiles[0].text.includes("SW_NATIVE_115_RELEASE"));
+    assert.ok(build("native.ts").outputFiles[0].text.includes("SW_NATIVE_120_RELEASE"));
     const f=fixture(false,new Map(),"Win32",undefined,renderer);
     await settled(); f.flush();
     for(let i=0;i<5;i++){
@@ -2595,8 +2595,8 @@ test("release entry delegates to focused modules and reports only the release bu
     const manifest=readFileSync(new URL("plugin-files.txt",import.meta.url),"utf8").trim().split(/\r?\n/);
     for(const name of ["windows","displays","fullscreen","audio","profiles","shortcuts","diagnostics"])
         assert.ok(manifest.includes(name+".ts"),name);
-    assert.match(read("diagnostics.ts"),/SW_RENDERER_115_RELEASE/);
-    assert.match(read("native.ts"),/SW_NATIVE_115_RELEASE/);
+    assert.match(read("diagnostics.ts"),/SW_RENDERER_120_RELEASE/);
+    assert.match(read("native.ts"),/SW_NATIVE_120_RELEASE/);
 });
 
 test("Return all covers a missing share before and after refresh, but only its original window",async()=>{

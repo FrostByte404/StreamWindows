@@ -86,6 +86,15 @@ Compare all 64 characters of the result with the value next to the same filename
 
 Choose **Check for updates** in either installer to query GitHub for the latest stable version. You can also [open Releases](https://github.com/FrostByte404/StreamWindows/releases/latest) directly. Download the matching installer. In **Standard**, unchanged v0.5.0, v0.7.0, v0.8.0, v0.9.0, v1.0.0, v1.1.0, v1.1.1, v1.1.2, v1.1.3 and v1.1.4 builds can be upgraded in place. The v1.1.5 installer also recognizes unchanged v1.1.1 Windows previews through Test Build 6 and both v1.1.2 test builds, along with the first v1.1.2 release candidate. If setup detects edited source files, keep those edits and choose a separate source folder under **Advanced**.
 
+## Using the v1.2.0 source build
+
+The [download verification commands](#verify-your-download) above are for the published v1.1.5 files. The v1.2.0 source build recognizes an unchanged v1.1.5 installation and earlier supported releases. It verifies the renderer and desktop helper together.
+
+- **Choose source…** opens Advanced for the detected client when more than one build matches. **Locate Discord…** opens the installation picker. Check the paths in the confirmation before continuing.
+- **Details** shows the exact detected build and setup history. It opens automatically after a failed operation. Use **Open full log** on Windows or **Show full log** on Mac for the last setup log. Review private paths before sharing logs.
+- **Build only** disables the Discord location and **Locate…**. It can still change a connected checkout. Quit Discord before rebuilding the copy it uses. Switch back to **Standard** for a fresh check.
+- **Repair connection** requires a verified v1.2.0 build. **Restore 0.3.0** requires an unchanged v1.2.0 installation and a verified backup.
+
 ## Standard setup in v1.1.5
 
 New managed copies start with a fixed client revision. [Update and recovery guide](compatibility.md)

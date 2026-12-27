@@ -1,0 +1,133 @@
+// Optional real layout checks. The simulated call drives React and the popout;
+// Chromium measures the resulting DOM, native keyboard controls and hit targets.
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { createRequire } from "node:module";
+import { resolve } from "node:path";
+import test from "node:test";
+import { call, share } from "./call.mjs";
+
+const { chromium } = createRequire(resolve(process.env.STREAMWINDOWS_BROWSER_ROOT || process.env.STREAMWINDOWS_DOM_ROOT || ".", "package.json"))("playwright");
+const css = readFileSync(new URL("../streamWindows/style.css", import.meta.url), "utf8");
+const base = "<!doctype html><meta charset=utf-8><style>*{box-sizing:border-box}body,h2,h3,p{margin:0}body{font:14px system-ui}</style>";
+
+function snapshot(element) {
+    const clone = element.cloneNode(true);
+    const values = element.querySelectorAll("input,select");
+    clone.querySelectorAll("input,select").forEach((node, i) => {
+        if (node.tagName === "SELECT")
+            [...node.options].forEach((o, j) => o.toggleAttribute("selected", values[i].selectedIndex === j));
+        else if (node.type === "checkbox") node.toggleAttribute("checked", values[i].checked);
+        else node.setAttribute("value", values[i].value);
+    });
+    return clone.outerHTML;
+}
+
+test("manager fits the panel and floating controls leave unused video clickable", async t => {
+    const browser = await chromium.launch({ args: ["--mute-audio"] });
+    t.after(() => browser.close());
+    const page = await browser.newPage({ reducedMotion: "reduce", viewport: { width: 1440, height: 900 } });
+    await page.route("**/*", route => route.abort());
+    const c = await call(t, { shares: ["11", "12"], cameras: ["11"], audio: "discord" });
+    c.settings({ audio: true, floating: true, borderless: false });
+    c.click("Pop out all");
+    await c.advance(1800);
+    const manager = async width => {
+        const html = snapshot(c.doc.querySelector("#vc-stream-windows-manager"));
+        await page.setContent(base + "<style>" + css + "</style><main style='width:" + width + "px;padding:20px'>" + html + "</main>");
+    };
+    const fullyVisible = selector => page.locator(selector).evaluateAll(nodes => {
+        const { top, bottom } = document.querySelector("section").getBoundingClientRect();
+        return nodes.filter(n => {
+            const r = n.getBoundingClientRect();
+            return r.height && r.top >= top && r.bottom <= bottom;
+        }).length;
+    });
+    await manager(900);
+    assert.equal(await fullyVisible(".vc-sw-video strong"), 3);
+    assert.equal(await fullyVisible(".vc-sw-video .vc-sw-row > button:last-of-type"), 3);
+    await page.locator("summary").first().press("Enter");
+    assert.ok(await page.getByText("Set default").first().isVisible());
+
+    for (const width of [760, 768, 1280]) {
+        await page.setViewportSize({ width, height: 768 });
+        await manager(544);
+        assert.equal(await page.locator("nav button:visible").count(), 3);
+        assert.ok(await page.locator("nav").evaluate(n => n.scrollWidth === n.clientWidth));
+        const menu = page.getByLabel("Settings");
+        await menu.press("End");
+        assert.equal(await menu.inputValue(), "Advanced");
+    }
+    await page.setViewportSize({ width: 1366, height: 768 });
+    c.click("Audio");
+    await manager(830);
+    assert.equal(await page.locator("nav button:visible").count(), 9);
+    assert.equal(await fullyVisible(".vc-sw-level input"), 2);
+    assert.equal(await fullyVisible(".vc-sw-level span"), 2);
+
+    c.click("Layouts");
+    c.click("Design layout");
+    for (const [i, select] of [...c.doc.querySelectorAll(".vc-sw-displays select")].entries())
+        c.input(select, i === 0 ? "Four-grid" : "Single");
+    c.click([...c.doc.querySelectorAll(".vc-sw-preview button")].at(-1));
+    for (const [width, height] of [[900, 900], [830, 768], [650, 720]]) {
+        await page.setViewportSize({ width: 1366, height });
+        await manager(width);
+        await page.locator(".vc-sw-assignment").evaluate(n => n.scrollIntoView({ block: "nearest" }));
+        assert.equal(await fullyVisible(".vc-sw-save input, .vc-sw-save button, .vc-sw-design-hint"), 5, "Name, actions and help at " + width);
+        assert.equal(await fullyVisible(".vc-sw-assignment strong, [aria-label='Assign stream'], [aria-label='Slot display']"), 3);
+    }
+
+    c.click("Appearance");
+    await manager(544);
+    assert.equal(await page.getByLabel("Settings").inputValue(), "Appearance");
+    const toggle = page.getByLabel("Borderless fullscreen");
+    await page.getByText("Borderless fullscreen", { exact: true }).click();
+    assert.ok(await toggle.isChecked());
+    await toggle.press("Space");
+    assert.ok(!await toggle.isChecked());
+    await page.emulateMedia({ forcedColors: "active" });
+    assert.equal(await toggle.evaluate(n => getComputedStyle(n).appearance), "auto");
+    await page.emulateMedia({ forcedColors: "none" });
+
+    const win = c.pop(share("11"));
+    for (const opacity of [40, 100]) {
+        c.input(c.doc.querySelector('[aria-label="Control opacity"]'), opacity);
+        await c.advance(300);
+        c.pointer(win.doc.body, "pointermove", { clientX: win.w.innerWidth / 2, clientY: win.w.innerHeight - 5 });
+        const surface = snapshot(win.doc.querySelector(".vc-sw-layer"));
+        for (const width of [360, 420, 640]) {
+            await page.setViewportSize({ width, height: Math.round(width * 9 / 16) });
+            for (const background of ["white", "black"]) {
+                await page.setContent(base + "<article style='height:100vh;background:" + background + "'></article>" + surface);
+                const bar = page.locator(".vc-sw-controls");
+                assert.ok(await bar.getByText("100%").isVisible());
+                assert.equal(await bar.locator("button[title][aria-label]").count(), 3);
+                const box = await bar.boundingBox();
+                assert.ok(box.height <= 46 && box.width <= width);
+                assert.ok(await bar.evaluate(n => {
+                    const row = n.firstElementChild;
+                    const hit = (x, y) => document.elementFromPoint(x, y);
+                    const track = row.querySelector("input").getBoundingClientRect();
+                    return getComputedStyle(row).opacity === "1"
+                        && hit(innerWidth / 2, innerHeight - 6).tagName === "ARTICLE"
+                        && hit(innerWidth / 2, row.getBoundingClientRect().top + 2).tagName === "ARTICLE"
+                        && hit(track.x + track.width / 2, track.y + 12).tagName === "INPUT";
+                }));
+                // Sample the actual composited color in the gap above the slider.
+                const pixel = await page.screenshot({ clip: { x: Math.floor(width / 2), y: Math.floor(box.y + 2), width: 1, height: 1 } });
+                const contrast = await page.evaluate(async data => {
+                    const img = new Image();
+                    img.src = "data:image/png;base64," + data;
+                    await img.decode();
+                    const ctx = document.createElement("canvas").getContext("2d");
+                    ctx.drawImage(img, 0, 0);
+                    const [r, g, b] = [...ctx.getImageData(0, 0, 1, 1).data].map(x => x / 255)
+                        .map(x => x <= .04045 ? x / 12.92 : ((x + .055) / 1.055) ** 2.4);
+                    return 1.05 / (.05 + .2126 * r + .7152 * g + .0722 * b);
+                }, pixel.toString("base64"));
+                assert.ok(contrast >= 4.5, "White label contrast " + contrast);
+            }
+        }
+    }
+});

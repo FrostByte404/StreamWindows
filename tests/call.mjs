@@ -236,7 +236,7 @@ export async function call(t, { shares = ["11"], cameras = [], audio = "gain", h
         return e.defaultPrevented;
     }
     function click(label, root = doc) {
-        const button = typeof label === "string" ? [...root.querySelectorAll("button")].find(b => b.textContent === label) : label;
+        const button = typeof label === "string" ? [...root.querySelectorAll("button")].find(b => b.textContent === label || b.getAttribute("aria-label") === label) : label;
         assert.ok(button?.isConnected && !button.disabled, "Expected enabled control " + label);
         sync(() => button.click());
     }
@@ -247,13 +247,13 @@ export async function call(t, { shares = ["11"], cameras = [], audio = "gain", h
         Object.getOwnPropertyDescriptor(Object.getPrototypeOf(node), "value").set.call(node, value);
         sync(() => node.dispatchEvent(new w.Event(select ? "change" : "input", { bubbles: true })));
     }
-    function pointer(node, type) {
+    function pointer(node, type, init = {}) {
         const w = node.ownerDocument.defaultView;
         // A pointer move uses React's continuous-event priority. flushSync alone
         // can return before the hover state has committed.
         const previous = globalThis.IS_REACT_ACT_ENVIRONMENT;
         globalThis.IS_REACT_ACT_ENVIRONMENT = true;
-        try { React.act(() => { node.dispatchEvent(new w.MouseEvent(type, { bubbles: true })); }); }
+        try { React.act(() => { node.dispatchEvent(new w.MouseEvent(type, { bubbles: true, ...init })); }); }
         finally {
             if (previous === undefined) delete globalThis.IS_REACT_ACT_ENVIRONMENT;
             else globalThis.IS_REACT_ACT_ENVIRONMENT = previous;

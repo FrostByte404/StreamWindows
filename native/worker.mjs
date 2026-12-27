@@ -50,8 +50,12 @@ function readLoader(asar, directory) {
     return /[\\/]desktop[\\/]patcher\.js$/i.test(loader) ? dirname(loader) : loader;
 }
 
+// The launcher routes recoverable setup problems by code, never by prose.
+function problem(recovery, message) {
+    return Object.assign(Error(message), { recovery });
+}
 export function targetAt(path, client, windows = win, runningVersion = false) {
-    if (!path || !isAbsolute(path)) throw Error("Locate the Discord application first or choose Build only.");
+    if (!path || !isAbsolute(path)) throw problem("discord", "Locate the Discord application first or choose Build only.");
     const location = realpathSync(path);
     let resources;
     if (windows && runningVersion && /^app-\d+(\.\d+)+$/.test(basename(location))) {
@@ -64,11 +68,11 @@ export function targetAt(path, client, windows = win, runningVersion = false) {
         const numeric = versions.slice().sort((a,b) => a.localeCompare(b,"en",{ numeric:true }));
         if (client === "Vencord" && numeric.at(-1) !== versions.at(-1))
             throw Error("Vencord would select an older Discord folder. Run the Discord updater and rescan, or choose Build only.");
-        if (!versions.length) throw Error("Choose the Discord folder containing app-<version> subfolders.");
+        if (!versions.length) throw problem("discord", "Choose the Discord folder containing app-<version> subfolders.");
         resources = join(location, numeric.at(-1), "resources");
     } else {
         if (!/^Discord( PTB| Canary| Development)?\.app$/i.test(basename(location)))
-            throw Error("Choose a Discord.app bundle.");
+            throw problem("discord", "Choose a Discord.app bundle.");
         resources = join(location, "Contents", "Resources");
     }
     const asar = join(resources, "app.asar");
@@ -148,7 +152,7 @@ function candidates(parent) {
     });
 }
 function readyBuild(project) {
-    if (installedVersion(project.installed) !== "1.1.5") return false;
+    if (installedVersion(project.installed) !== "1.2.0") return false;
     try {
         verifyRenderer(project.name, project.dist);
         return true;
@@ -163,34 +167,39 @@ export function plan(config, parent = dirname(managed("Vencord")), windows = win
     let name = config.SW_CLIENT;
     if (!Object.hasOwn(clients, name)) throw Error("Choose Vencord or Equicord.");
     const path = config.SW_DISCORD;
+    if (!path || !isAbsolute(path) || !existsSync(path))
+        throw problem("discord", "Choose the folder or app for your Discord installation.");
     const copies = candidates(parent);
     if (config.SW_DETECT === "1") {
         const detected = targetAt(path, undefined, windows);
         name = detected.kind || (copies.length === 1 ? copies[0].name : name);
     }
     const target = targetAt(path, name, windows);
+    // Automatic detection can disagree with the client initially selected
+    // in the launcher. A source picker must stay with the detected loader.
+    const sourceProblem = message => Object.assign(problem("source", message), { client: name });
     const matching = copies.filter(c => c.name === name);
     const current = matching.find(c => target.loader && same(target.loader,
         expected({ name, dist:join(c.root, "dist") }), windows));
     if (target.loader && !current)
-        throw Error(name + " uses a different folder. In Advanced, choose your trusted source and check the paths.");
+        throw sourceProblem(name + " uses a different folder. Choose the trusted source for that build.");
     if (!current && matching.length > 1)
-        throw Error("Multiple " + name + " builds found. Select the intended source in Advanced.");
+        throw sourceProblem("Multiple " + name + " builds found. Choose the source you want to update.");
     const root = (current || matching[0])?.root || join(parent, name);
-    if (/[\u0000-\u001f|]/.test(basename(root))) throw Error("Choose a valid source folder in Advanced.");
+    if (/[\u0000-\u001f|]/.test(basename(root))) throw sourceProblem("Choose a valid source folder.");
     const found = existsSync(root);
     if (found && (!matching.length || !same(realpathSync(root), root, windows)))
-        throw Error("The managed folder is incomplete or linked. Check it in Advanced.");
+        throw sourceProblem("The managed folder is incomplete or linked. Choose a trusted source.");
     if (!current) checkWrite(target);
     const project = found ? inspect(root, name) : null;
     const version = project ? installedVersion(project.installed) : "None";
     const result = (action, message) => ({ action, name, source: found ? basename(root) : "", version, message });
     if (project && readyBuild(project)) {
-        if (current) return result("ready", "Your build is connected. Enable StreamWindows in Plugins.");
+        if (current) return result("ready", "Open Discord and enable StreamWindows in Plugins.");
         return result("link", "The build is ready. Reconnect it to Discord without rebuilding.");
     }
     if (project) accessSync(project.root, constants.W_OK);
-    if (version === "1.1.5") return result("rebuild", "The build is missing or incomplete. Rebuild it, then reconnect.");
+    if (version === "1.2.0") return result("rebuild", "The build is missing or incomplete. Rebuild it, then reconnect.");
     if (version !== "None") return result("update", "Back up and update the existing plugin. Your settings stay in place.");
     return result("install", found ? "Add StreamWindows to the selected build." : "Set up a new managed copy of " + name + " and connect it to Discord.");
 }
@@ -205,7 +214,8 @@ function probe(config) {
         console.log(["SWPLAN", action, name, source, version, message].join("|"));
     } catch (error) {
         const message = denied(error) ? permissionHint : error.message;
-        console.log("SWPLAN|blocked|" + config.SW_CLIENT + "||Unknown|" + message.replace(/[\r\n|]/g, " "));
+        const recovery = ["source", "discord"].includes(error.recovery) ? error.recovery : "rescan";
+        console.log(["SWPLAN", "blocked", error.client ?? config.SW_CLIENT, "", "Unknown", message.replace(/[\r\n|]/g, " "), recovery].join("|"));
     }
 }
 
@@ -245,7 +255,7 @@ function snapshotClient(root, name) {
     if (!lstatSync(join(root, ".git")).isDirectory()) throw Error("Linked Git folders are unsupported.");
     const project = inspect(root, name);
     const plugin = installedVersion(project.installed);
-    if (!["0.5.0", "0.7.0", "0.8.0", "0.9.0", "1.0.0", "1.1.0", "1.1.1-test", "1.1.1", "1.1.2-test1", "1.1.2-test2", "1.1.2-rc1", "1.1.2-stable", "1.1.3", "1.1.4-stable", "1.1.5"].includes(plugin))
+    if (!["0.5.0", "0.7.0", "0.8.0", "0.9.0", "1.0.0", "1.1.0", "1.1.1-test", "1.1.1", "1.1.2-test1", "1.1.2-test2", "1.1.2-rc1", "1.1.2-stable", "1.1.3", "1.1.4-stable", "1.1.5", "1.2.0"].includes(plugin))
         throw Error("Install a complete StreamWindows build before updating the client.");
     const pluginDir = join(root, "src", "userplugins", "streamWindows");
     if (readdirSync(pluginDir).some(file => !project.installed.has(file)))
@@ -261,7 +271,8 @@ function snapshotClient(root, name) {
     if (plugin === "1.1.2-stable") verifyRenderer(name, project.dist, "snapshot112");
     if (plugin === "1.1.3") verifyRenderer(name, project.dist, "snapshot113");
     if (plugin === "1.1.4-stable") verifyRenderer(name, project.dist, "snapshot114");
-    if (plugin === "1.1.5") verifyRenderer(name, project.dist);
+    if (plugin === "1.1.5") verifyRenderer(name, project.dist, "snapshot115");
+    if (plugin === "1.2.0") verifyRenderer(name, project.dist);
     if (plugin === "1.1.1") verifyRenderer(name, project.dist, "snapshot111");
     return { name, revision: clientRevision(root), plugin, dist, userplugins: digestTree(join(root, "src", "userplugins")) };
 }
@@ -308,7 +319,7 @@ export function updateClient(folder, name, from, revision, options = {}) {
     const before = snapshotClient(root, name);
     if (before.revision !== from || !/^[0-9a-f]{40}$/.test(revision))
         throw Error("The client changed. Review the update again.");
-    if (before.revision === revision && before.plugin === "1.1.5") {
+    if (before.revision === revision && before.plugin === "1.2.0") {
         console.log(name + " already uses this revision. No changes made.");
         return;
     }
@@ -327,7 +338,7 @@ export function updateClient(folder, name, from, revision, options = {}) {
     (options.build ?? buildDesktop)(project, "build");
     verifyRenderer(name, project.dist);
     const after = snapshotClient(next, name);
-    if (after.revision !== revision || after.plugin !== "1.1.5") throw Error("Staged build verification failed.");
+    if (after.revision !== revision || after.plugin !== "1.2.0") throw Error("Staged build verification failed.");
     checkUnchanged(root, name, before);
     writeFileSync(join(storage, "snapshot.json"), JSON.stringify(before), { flag: "wx", mode: 0o600 });
     console.log("Verifying the new client and retaining the previous build…");

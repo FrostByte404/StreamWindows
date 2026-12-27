@@ -1,7 +1,7 @@
 name: Standalone installers
 on:
   push:
-    branches: [feature/standalone-installers, feature/v1.1.5]
+    branches: [feature/standalone-installers, feature/v1.2.0]
   workflow_dispatch:
 permissions:
   contents: read
@@ -55,6 +55,12 @@ jobs:
           sparse-checkout: streamWindows
       - uses: actions/checkout@v4
         with:
+          ref: 4ee74815016c792125d2a04dbbb70276b5169b2c
+          path: .release115
+          persist-credentials: false
+          sparse-checkout: streamWindows
+      - uses: actions/checkout@v4
+        with:
           ref: 99a1d1ec93c76107371d6f825a485783cf65e39b
           path: .release114
           persist-credentials: false
@@ -93,6 +99,7 @@ jobs:
       - run: node --expose-gc --test test.mjs native/test.mjs
         env:
           STREAMWINDOWS_DOM_ROOT: .
+          STREAMWINDOWS_RELEASE115: .release115/streamWindows
           STREAMWINDOWS_RELEASE114: .release114/streamWindows
           STREAMWINDOWS_RELEASE113: .release113/streamWindows
           STREAMWINDOWS_RELEASE112: .release112/streamWindows
@@ -108,7 +115,7 @@ jobs:
         run: |
           test "$(uname -m)" = "${{ matrix.arch }}"
           bash native/mac/package.sh
-          ditto -x -k dist/StreamWindows-1.1.5-macOS-${{ matrix.arch }}.zip "$RUNNER_TEMP/verify"
+          ditto -x -k dist/StreamWindows-1.2.0-macOS-${{ matrix.arch }}.zip "$RUNNER_TEMP/verify"
           app="$RUNNER_TEMP/verify/StreamWindows Installer.app"
           codesign --verify --strict "$app"
           binary="$app/Contents/MacOS/StreamWindows"
@@ -124,7 +131,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: StreamWindows-macOS-${{ matrix.arch }}
-          path: dist/StreamWindows-1.1.5-macOS-${{ matrix.arch }}.zip
+          path: dist/StreamWindows-1.2.0-macOS-${{ matrix.arch }}.zip
           if-no-files-found: error
   windows:
     runs-on: windows-latest
@@ -168,6 +175,12 @@ jobs:
           sparse-checkout: streamWindows
       - uses: actions/checkout@v4
         with:
+          ref: 4ee74815016c792125d2a04dbbb70276b5169b2c
+          path: .release115
+          persist-credentials: false
+          sparse-checkout: streamWindows
+      - uses: actions/checkout@v4
+        with:
           ref: 99a1d1ec93c76107371d6f825a485783cf65e39b
           path: .release114
           persist-credentials: false
@@ -206,6 +219,7 @@ jobs:
       - run: node --expose-gc --test test.mjs native/test.mjs
         env:
           STREAMWINDOWS_DOM_ROOT: .
+          STREAMWINDOWS_RELEASE115: .release115/streamWindows
           STREAMWINDOWS_RELEASE114: .release114/streamWindows
           STREAMWINDOWS_RELEASE113: .release113/streamWindows
           STREAMWINDOWS_RELEASE112: .release112/streamWindows
@@ -224,7 +238,7 @@ jobs:
         run: |
           $ErrorActionPreference = 'Stop'
           $folder = New-Item -ItemType Directory -Path "$env:RUNNER_TEMP/Single application"
-          $exe = Copy-Item -PassThru dist/StreamWindows-1.1.5-Windows.exe $folder
+          $exe = Copy-Item -PassThru dist/StreamWindows-1.2.0-Windows.exe $folder
           $p = Start-Process $exe.FullName -WorkingDirectory $folder.FullName -ArgumentList '--smoke-test' -PassThru -Wait
           if ($p.ExitCode -ne 0) { throw "Embedded resource check failed" }
           $hash = (Get-FileHash -LiteralPath $exe.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
@@ -232,7 +246,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: StreamWindows-Windows
-          path: dist/StreamWindows-1.1.5-Windows.exe
+          path: dist/StreamWindows-1.2.0-Windows.exe
           if-no-files-found: error
   verify:
     name: Verify packaged downloads
@@ -247,7 +261,7 @@ jobs:
       - name: Check extracted installer files and calculate release hashes
         run: |
           set -euo pipefail
-          files=(StreamWindows-1.1.5-Windows.exe StreamWindows-1.1.5-macOS-{arm64,x86_64}.zip)
+          files=(StreamWindows-1.2.0-Windows.exe StreamWindows-1.2.0-macOS-{arm64,x86_64}.zip)
           for file in "${files[@]}"; do
             test -s "$file" && test ! -L "$file" || exit 1
           done

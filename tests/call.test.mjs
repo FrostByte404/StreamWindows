@@ -13,7 +13,11 @@ function styled(node, visible) {
     const css = node.ownerDocument.defaultView.getComputedStyle(node);
     // jsdom returns an empty string for the initial opacity of 1.
     assert.equal(css.opacity || "1", visible ? "1" : "0", "Control opacity");
-    assert.equal(css.pointerEvents, visible ? "auto" : "none", "Control hit testing");
+    const button = node.querySelector("button");
+    if (button) {
+        assert.equal(css.pointerEvents, "none", "Padding never captures clicks");
+        assert.equal(node.ownerDocument.defaultView.getComputedStyle(button).pointerEvents, visible ? "auto" : "none");
+    } else assert.equal(css.pointerEvents, visible ? "auto" : "none", "Control hit testing");
 }
 
 function upperLeft(button, popout = false, full = false) {
@@ -31,7 +35,7 @@ function counts(c, expected) {
 }
 
 async function popAll(c) {
-    c.click("Pop out all");
+    c.click(manager(c).querySelectorAll(".vc-sw-video").length === 1 ? "Pop out" : "Pop out all");
     await c.advance(1800);
     counts(c, { opening: 0, windows: c.windows.size, popoutTargets: c.windows.size, popoutButtons: c.windows.size });
 }
@@ -39,7 +43,7 @@ async function popAll(c) {
 test("simulated call · media mounts survive grid, focus and fullscreen with a share and camera", async t => {
     const c = await call(t, { cameras: [camera, camera] });
     counts(c, { streams: 1, cameras: 1, inlineTargets: 2, inlineButtons: 2 });
-    assert.match(manager(c).querySelector("footer").textContent, /^StreamWindows 1\.1\.5 ·/);
+    assert.equal(manager(c).querySelector("footer").textContent, "");
     c.close();
     for (const view of ["grid", "focus", "fullscreen", "grid"]) {
         c.view(view);
@@ -324,6 +328,9 @@ test("simulated call · independent camera and share defaults, layout beats Pin 
     move(c, screen, 1);
     move(c, camera, 2);
     await c.advance(1000);
+    assert.equal(c.card(screen).querySelector("select").selectedOptions[0].textContent, "Display 2");
+    assert.equal(c.card(camera).querySelector("select").selectedOptions[0].textContent, "Display 3");
+    assert.equal(manager(c).querySelector("button.vc-sw-primary"), null, "Separate displays have no group to tile");
     c.click("Pin", c.card(camera));
     assert.equal(c.pop(camera).pinned, true);
     assert.equal(c.pop(screen).pinned, false);
@@ -503,14 +510,15 @@ test("simulated call · floating controls after focus, drag, fullscreen and a mo
         assert.equal(controls.dataset.visible, "false");
         styled(content, false);
         assert.equal(win.w.getComputedStyle(content.querySelector("button")).pointerEvents, "none");
-        c.pointer(controls, "pointermove");
+        assert.equal(win.w.getComputedStyle(controls).pointerEvents, "none");
+        c.pointer(win.doc.body, "pointermove", { clientX: win.w.innerWidth / 2, clientY: win.w.innerHeight - 6 });
         assert.equal(controls.dataset.visible, "true");
         styled(content, true);
-        assert.deepEqual([...controls.querySelectorAll("button")].map(b => b.textContent),
-            [win.full ? "Exit fullscreen" : "Fullscreen", win.pinned ? "Unpin" : "Pin", "Mute", "Return"]);
+        assert.deepEqual([...controls.querySelectorAll("button")].map(b => b.getAttribute("aria-label") || b.textContent),
+            [win.pinned ? "Unpin" : "Pin", win.full ? "Exit fullscreen" : "Fullscreen", "Mute", "Return"]);
     }
     function leave() {
-        c.pointer(bar(win), "pointerout");
+        c.pointer(win.doc.body, "pointermove");
         assert.equal(bar(win).dataset.visible, "false");
     }
     hover();
@@ -530,7 +538,8 @@ test("simulated call · floating controls after focus, drag, fullscreen and a mo
     hover();
     c.pointer(input, "pointerdown");
     c.input(input, 44);
-    c.pointer(bar(win), "pointerout");
+    assert.equal(bar(win).querySelector("span").textContent, "44%");
+    c.pointer(win.doc.body, "pointermove");
     assert.equal(bar(win).dataset.visible, "true", "Dragging keeps the buttons visible");
     styled(bar(win).firstElementChild, true);
     c.pointer(input, "lostpointercapture");
@@ -682,4 +691,122 @@ test("simulated call · Solo, muted stream reconnect and immediate audio disable
     assert.deepEqual(c.engine.writes.map(w => [w.owner, w.volume]), [["12", 0], ["12", 0.73]]);
     counts(c, { audio: false, temporaryMix: false, independentStreams: 0 });
     assert.equal(bar(c.pop(screen)).querySelector("input"), null);
+});
+
+test("simulated call · one main action, separate camera controls and current displays", async t => {
+    const c = await call(t, { shares: ["11", "12"], cameras: [camera] });
+    c.settings({ audio: true });
+    const primary = () => [...manager(c).querySelectorAll("button.vc-sw-primary")].map(b => b.textContent);
+    assert.deepEqual(primary(), ["Pop out all"]);
+    await popAll(c);
+    assert.deepEqual(primary(), ["Tile windows"]);
+    for (const id of [screen, share("12"), camera]) {
+        const card = c.card(id);
+        assert.match(card.querySelector("select").selectedOptions[0].textContent, /^Display \d/);
+        assert.match(card.querySelector("summary").getAttribute("aria-label"), /^More actions for /);
+        assert.match(card.querySelector("details").textContent, /Bring forward.*Set default/);
+        assert.equal(card.querySelectorAll("input[type=range]").length, id === camera ? 0 : 1);
+    }
+    c.click("Return", c.card(camera));
+    await c.advance();
+    assert.ok(c.pop(screen));
+    assert.ok(!c.pop(camera));
+});
+
+test("simulated call · pre-call design and single-video actions", async t => {
+    const c = await call(t, { shares: [] });
+    const pane = () => manager(c).querySelector("section");
+    assert.match(pane().querySelector("kbd").textContent, /Ctrl.*Alt.*M/i);
+    c.settings({ shortcuts: false });
+    assert.equal(pane().querySelector("kbd"), null);
+    c.click("Find displays");
+    await c.advance();
+    assert.match(manager(c).querySelector("footer").textContent, /3 desktop displays\./);
+    c.displays.splice(1);
+    c.click("Find displays");
+    await c.advance();
+    assert.match(manager(c).querySelector("footer").textContent, /1 desktop display\./);
+    c.click("Design a layout");
+    assert.ok(pane().querySelector('[aria-label="Design name"]'));
+    assert.equal(c.states.size, 0);
+    c.input(pane().querySelector('[aria-label="Design name"]'), "Single");
+    c.input(pane().querySelector('[aria-label="Template for display 1"]'), "Single");
+    c.click("Save layout");
+    assert.ok([...pane().querySelectorAll("small")].some(n => n.textContent === "1 window"));
+    c.click("Streams");
+    c.watch("11");
+    await c.advance();
+    assert.match(pane().querySelector(".vc-sw-count").textContent, /1 video\b.*1 display\b/);
+    assert.doesNotMatch(pane().textContent, /Pop out all/);
+    assert.equal(pane().querySelector(".vc-sw-primary").textContent, "Pop out");
+    c.click("Pop out");
+    await c.advance(1000);
+    assert.ok(c.pop(screen));
+});
+
+test("simulated call · compact navigation and labelled switches preserve dependent choices", async t => {
+    const c = await call(t);
+    c.settings({ borderless: false, compactBar: true, floating: false });
+    const settings = manager(c).querySelector('nav select[aria-label="Settings"]');
+    const input = name => manager(c).querySelector('input[aria-label="' + name + '"]');
+    assert.deepEqual([...settings.options].slice(1).map(o => o.value),
+        ["General", "Appearance", "Windows", "Automation", "Shortcuts", "Advanced"]);
+    for (const option of [...settings.options].slice(1)) {
+        c.input(settings, option.value);
+        assert.equal(manager(c).querySelector("h2").textContent, option.value);
+        assert.equal(settings.value, option.value);
+    }
+    c.input(settings, "Appearance");
+    assert.ok(input("Compact bar").disabled && input("Compact bar").checked);
+    assert.ok(input("Control opacity").disabled);
+    c.click(input("Borderless fullscreen").closest("label").querySelector("strong"));
+    assert.ok(!input("Compact bar").disabled && input("Compact bar").checked);
+    c.click(input("Compact bar"));
+    c.click(input("Borderless fullscreen"));
+    c.click(input("Borderless fullscreen"));
+    assert.equal(input("Compact bar").checked, false);
+    c.click(input("Floating controls"));
+    assert.equal(input("Control opacity").disabled, false);
+});
+
+test("simulated call · mixer levels precede help and remain share-only", async t => {
+    const c = await call(t, { shares: ["11", "12"], cameras: [camera], audio: "discord" });
+    c.settings({ audio: true });
+    c.click("Audio");
+    const pane = manager(c).querySelector("section");
+    const levels = pane.querySelectorAll('input[type="range"]');
+    assert.equal(levels.length, 2);
+    assert.match(pane.textContent, /voice.*unchanged/i);
+    const help = pane.querySelector("details");
+    assert.ok(help && !help.open && (levels[1].compareDocumentPosition(help) & 4));
+    assert.match(help.textContent, /Gain.*Percent/i);
+    c.click("Mute all streams");
+    assert.equal(pane.querySelector(".vc-sw-primary").textContent, "Restore mix");
+    c.click("Restore mix");
+});
+
+test("simulated call · selected layout slot identifies owner and display beside its controls", async t => {
+    const c = await call(t);
+    c.click("Layouts");
+    c.click("Design layout");
+    const pane = manager(c).querySelector("section");
+    const select = pane.querySelector('[aria-label="Template for display 1"]');
+    c.input(select, "Side by side");
+    assert.equal(select.selectedOptions[0].textContent, "Change template…");
+    const revealed = [];
+    pane.ownerDocument.defaultView.HTMLElement.prototype.scrollIntoView = function (options) {
+        revealed.push([this.querySelector("strong")?.textContent, options.block]);
+    };
+    c.click(pane.querySelectorAll(".vc-sw-preview button")[1]);
+    const assignment = pane.querySelector('[aria-label="Assign stream"]').closest(".vc-sw-card");
+    assert.match(assignment.querySelector("strong").textContent, /Slot 2.*Display 1.*Any stream/);
+    c.input(assignment.querySelector('[aria-label="Assign stream"]'), "11");
+    assert.match(assignment.querySelector("strong").textContent, /Slot 2.*Display 1.*Stream 11/);
+    c.click("Pin", assignment);
+    assert.match(pane.querySelector('.vc-sw-preview [aria-pressed="true"]').textContent, /Pinned/);
+    assert.ok(assignment.querySelector('details:not([open]) input[type="number"]'));
+    c.input(pane.querySelector('[aria-label="Selected slot"]'), "0");
+    assert.match(revealed[0][0], /Slot 2.*Display 1/);
+    assert.match(revealed.at(-1)[0], /Slot 1.*Display 1/);
+    assert.ok(revealed.every(([, block]) => block === "nearest"));
 });

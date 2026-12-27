@@ -14,7 +14,7 @@ import { clearStatus, clearTimers, disableRuntime, enabled, failures, feedback, 
 import { binding, handleShortcut } from "./shortcuts";
 import { Manager } from "./ui";
 import { cameraGapUntil, incompleteCameras, reconnecting, resetVideo, titleFor, voiceChannel, watched } from "./video";
-import { bar, borderlessCSS, bounds, clearReturning, desktop, detached, dispatch, getWindow, grip, initialized, isPinned, liveDocument, measureScreens, pending, pinned, planned, poppedOut, returning, sameValues, setPin, storedWindow, tracked } from "./windowState";
+import { bar, borderlessCSS, bounds, clearReturning, desktop, detached, dispatch, getWindow, grip, initialized, isPinned, liveDocument, measureScreens, pending, pinned, planned, poppedOut, returning, sameValues, setPin, storedWindow, tracked, workArea } from "./windowState";
 import { cancelledOpens, cancelOpening, cancelTiling, historySaves, initialGrid, open, queueTile, refreshWindows, releaseWindows, resetWindows, returnTargets, tileWindows, trackWindows, undoPending, unmountedWindows, untrack } from "./windows";
 
 function run(command: Command, selected?: Tile) {
@@ -531,7 +531,7 @@ const model = {
     get overlays() { return Array.from(tracked.values()); },
     get log() { return log; },
     labels, defaults, keyLabel, binding, changeSetting, notify: feedback, openManager,
-    watched, detached, getWindow, liveDocument, titleFor, slotOwner, movable, isPinned, setPin, fullscreen, fullScreen,
+    watched, detached, getWindow, liveDocument, titleFor, slotOwner, workArea, movable, isPinned, setPin, fullscreen, fullScreen,
     expanded: (w: Window) => expanded.has(w),
     borderlessCSS, fullscreenCSS: bar + " { display: none !important; }", grip, monitors, detectDisplays, moveToDisplay, changeLevel, mute, saveLevel, mixMode,
     focusMode, endFocus,

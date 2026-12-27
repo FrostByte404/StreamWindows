@@ -66,7 +66,7 @@ Both commands include the React DOM and [simulated call tests](#simulated-discor
 
 Keep the names of all packaged plugin files in [plugin-files.txt](../plugin-files.txt), one filename per line, with LF endings. The installers and packaging scripts read this list. Preserve previous build hashes separately for upgrade checks.
 
-Both commands check the minified module graph for cycles and run 250 open and return rounds in one session with garbage collection enabled. The second command extracts historical sources into a temporary folder, including the v1.1.1 helper, the ten files listed in the v1.1.2 Test Build 2 manifest and the complete v1.1.2, v1.1.3 and v1.1.4 releases. It leaves the branch and working files in place. Run both commands from a linked worktree to test that worktree's changes. If a shallow clone lacks a required revision, fetch the missing history before running the full suite.
+Both commands check the minified module graph for cycles and run 250 open and return rounds in one session with garbage collection enabled. The second command extracts historical sources into a temporary folder, including the v1.1.1 helper, the ten files listed in the v1.1.2 Test Build 2 manifest and the complete v1.1.2, v1.1.3, v1.1.4 and v1.1.5 releases. It leaves the branch and working files in place. Run both commands from a linked worktree to test that worktree's changes. If a shallow clone lacks a required revision, fetch the missing history before running the full suite.
 
 ### Simulated Discord calls
 
@@ -82,7 +82,15 @@ Run the call scenarios offline with no Discord installation, account, participan
 node scripts/check.mjs --call
 ```
 
-The command compiles the current renderer and Electron helper in memory. It fails if the test tools are missing. It looks for React and jsdom in `dist/dom-tools` and the repository root. Set `STREAMWINDOWS_DOM_ROOT` to use another directory. `STREAMWINDOWS_TEST_ROOT` still takes priority for esbuild.
+For optional browser checks, install Playwright alongside the tools above by adding `playwright` to the same npm install command. Install its Chromium browser with `node dist/dom-tools/node_modules/playwright/cli.js install chromium`. To use a separate Playwright installation, set `STREAMWINDOWS_BROWSER_ROOT` to its project directory.
+
+```sh
+node scripts/check.mjs --appearance
+```
+
+The browser renders snapshots from the simulated call and measures what fits in the manager and popouts. It checks keyboard controls, contrast and click targets on black and white video backgrounds. The call suite tests the React event handlers and changes to the model.
+
+The command `node scripts/check.mjs --call` compiles the current renderer and Electron helper in memory. It fails if the test tools are missing. It looks for React and jsdom in `dist/dom-tools` and the repository root. Set `STREAMWINDOWS_DOM_ROOT` to use another directory. `STREAMWINDOWS_TEST_ROOT` still takes priority for esbuild.
 
 | [Windows checklist](../native/TESTING.md#windows-and-equicord-regression-checks) | What the harness checks |
 | --- | --- |
@@ -120,6 +128,7 @@ The bare command skips tests when optional inputs are absent. For manual runs, p
 | `STREAMWINDOWS_RELEASE112` | `a2119b8` | v1.1.2 release with all 17 plugin files |
 | `STREAMWINDOWS_RELEASE113` | `cdab809` | v1.1.3 release with all 17 plugin files |
 | `STREAMWINDOWS_RELEASE114` | `99a1d1e` | v1.1.4 release before the fullscreen listener fix |
+| `STREAMWINDOWS_RELEASE115` | `4ee7481` | v1.1.5 release before the manager and installer redesign |
 | `STREAMWINDOWS_PREVIEW` | `eb6b2df` | Original v1.1.1 test build |
 
 Tests simulate Discord stores, windows, React hooks, button presses and portals. They cannot verify compatibility with a live call.

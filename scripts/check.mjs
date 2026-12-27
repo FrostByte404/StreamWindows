@@ -12,14 +12,14 @@ const common = resolve(root, git("rev-parse", "--git-common-dir").toString().tri
 const tools = join(common, "streamwindows");
 const env = { ...process.env };
 const mode = process.argv[2];
-if (process.argv.length > 3 || ![undefined, "--plugin", "--call"].includes(mode))
-    throw Error("Usage: node scripts/check.mjs [--plugin | --call]");
+if (process.argv.length > 3 || ![undefined, "--plugin", "--call", "--appearance"].includes(mode))
+    throw Error("Usage: node scripts/check.mjs [--plugin | --call | --appearance]");
 if (Number(process.versions.node.split(".")[0]) < 24) throw Error("Use Node.js 24 or newer.");
 
 const domRoot = env.STREAMWINDOWS_DOM_ROOT || [join(root, "dist", "dom-tools"), root]
     .find(dir => existsSync(join(dir, "node_modules", "jsdom")));
 if (domRoot) env.STREAMWINDOWS_DOM_ROOT = domRoot;
-else if (mode === "--call")
+else if (mode === "--call" || mode === "--appearance")
     throw Error("Install the React DOM test dependencies in dist/dom-tools or set STREAMWINDOWS_DOM_ROOT. See docs/development.md.");
 
 // An explicit client checkout takes precedence over the local tooling cache.
@@ -47,6 +47,7 @@ const fixtures = {
     RECENT: "27d8d27bfc8d7848edea8518982002b7beeb8ff1",
     STABLE: "4be2ea76feb1756194790ad02c5df8edde32b3f0",
     CURRENT: "34048ff40f30eb0fe051f039ff1fa3bbe1c1f071",
+    RELEASE115: "4ee74815016c792125d2a04dbbb70276b5169b2c",
     RELEASE114: "99a1d1ec93c76107371d6f825a485783cf65e39b",
     RELEASE113: "cdab809b05fb6e612dcdcc291e24a8a0320bf798",
     RELEASE112: "a2119b8b138be176a9eb60d8409c220af3a3923c",
@@ -56,12 +57,12 @@ const fixtures = {
 };
 const scratch = mkdtempSync(join(tmpdir(), "streamwindows-check-"));
 try {
-    const files = [mode === "--call" ? "tests/call.test.mjs" : "test.mjs"];
+    const files = [mode === "--call" ? "tests/call.test.mjs" : mode === "--appearance" ? "tests/appearance.mjs" : "test.mjs"];
     if (!mode) {
         for (const [name, commit] of Object.entries(fixtures)) {
             const dir = join(scratch, name);
             mkdirSync(dir);
-            const sources = ["TEST112B", "RELEASE112", "RELEASE113", "RELEASE114"].includes(name) ? git("cat-file", "blob", commit + ":plugin-files.txt").toString().trim().split(/\r?\n/)
+            const sources = ["TEST112B", "RELEASE112", "RELEASE113", "RELEASE114", "RELEASE115"].includes(name) ? git("cat-file", "blob", commit + ":plugin-files.txt").toString().trim().split(/\r?\n/)
                 : ["index.ts", "layout.ts", "style.css", "ui.tsx", ...(name === "RELEASE111" ? ["native.ts"] : [])];
             for (const file of sources) {
                 if (!/^[A-Za-z][\w-]*\.(tsx?|css)$/.test(file)) throw Error("Invalid fixture filename");

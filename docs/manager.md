@@ -4,6 +4,8 @@
 
 Join a call with a live camera or start watching someone else’s screen share. Move the pointer over a video or its popout and click the split-window icon at the upper left. It fades after 2.5 seconds of inactivity or when you move away. Move over the video again or tab to the button to reveal it. You can also right-click a watched share and choose **Stream Manager**, or use **Open Stream Manager** in the plugin’s settings.
 
+Before joining a call, open **Streams** and choose **Design a layout** or **Find displays**. The empty view also shows your manager shortcut when shortcuts are enabled. On a narrow panel, use **Settings** beside Streams, Layouts and Audio to reach the other six pages. **Advanced** shows the plugin version.
+
 ## Default shortcuts
 
 Click outside chat and other text fields first. To change a shortcut, open **Shortcuts**, click its binding and press the new combination. **Escape** cancels the change. Updates preserve custom bindings.
@@ -26,9 +28,9 @@ Choose **Pop out** on one card or **Pop out all** to open both kinds of video. S
 
 When all videos are still in the call, **Pop out all** arranges two or more new windows on the same display once. It skips this step if **Remember each call** is on or a matching streamer default is enabled. **Auto-tile** continues to rearrange windows as you open and close them.
 
-- **Bring forward** brings a window forward. **Pin** keeps it above other windows. **Return** puts that video back in the call.
+- Choose **More → Bring forward** to focus a window. **Pin** keeps it above other windows. **Return** puts that video back in the call.
 - **Fullscreen** switches the selected desktop window in or out of fullscreen. Escape also exits. If the desktop helper is unavailable, Discord may require a click on **Enter fullscreen** in the popout. **Restore window** or Escape cancels that prompt.
-- **Move to…** centers the selected stream on a connected monitor. **Find displays** refreshes the list, including screens with no windows. Menu numbers reflect list order. Check the resolution and coordinates when Windows numbers differ. If the helper is unavailable and display access is denied, only screens currently occupied by Discord or a stream can be listed.
+- The display menu shows the window’s current display. Choose a different display to center the window there. **Find displays** refreshes the list, including screens with no windows. Menu numbers reflect list order. Check the resolution and coordinates when Windows numbers differ. If the helper is unavailable and display access is denied, only screens currently occupied by Discord or a stream can be listed.
 - **Tile windows** arranges two or more windowed streams on each display. Exit fullscreen first. On macOS, keep the windows on the same Space. Your operating system may limit sizes and positioning.
 - **Bring here** moves windowed shares to Discord’s monitor. Use it after disconnecting a display.
 
@@ -38,7 +40,7 @@ For a repeatable setup, arrange the windows and pins, then open **Layouts**, ent
 
 Next time, watch the shares you want and choose **Apply**. StreamWindows matches each camera and screen share first and fills unused slots with other available videos. Extra shares stay where they are. Applying a layout turns off auto-tiling and never starts watching a new stream.
 
-To remember one person’s window across calls, choose **Set default** on their open stream. Use **Update default** to change it or **Forget** under **Layouts** to remove it. Up to 50 streamer defaults are saved. Use the manager’s **Pin** control to save the pin state consistently.
+To remember one person’s window across calls, choose **More → Set default** on their open stream. Use **Update default** to change it or **Forget** under **Layouts** to remove it. Up to 50 streamer defaults are saved. Use the manager’s **Pin** control to save the pin state consistently.
 
 ## Focus mode and the stream mixer
 
@@ -53,14 +55,15 @@ In **Audio**, turn on **Enable stream volume**. This experimental mixer works on
 - **Solo** temporarily silences other available streams. **Mute all streams** silences all available shares. **Restore mix** brings back the previous levels. Adjusting a slider ends the temporary mix. Levels changed outside the plugin and replacement connections keep their own values.
 - **Save level** stores a local preference for that streamer. The next time their share connects, the mixer applies it once if the stream is audible. **Update level** replaces the preference. **Forget level** removes it. Up to 50 streamer levels are stored per signed-in account.
 - The **Stream Manager** button in a popout opens the manager in the main Discord window. It works with Floating controls off. Hide it on all videos in **General → Show Stream Manager button**. The keyboard shortcut stays available.
-- Turn on **Appearance → Floating controls** to adjust supported streams directly in each popout.
+- Turn on **Appearance → Floating controls**, then move the pointer near the bottom center of a popout or tab to its controls. The percentage tracks the same share as the mixer. The bar keeps a dark backing at low opacity. Clicks in empty space reach the video.
+- Click a setting’s name or press Space on its switch. **Compact bar** requires **Borderless fullscreen**. **Control opacity** requires **Floating controls**. Turning a parent off keeps your preference for next time.
 
 ## Design a layout
 
 1. Open **Layouts → Design layout**. Choose **Find displays** to let Discord report all monitors. If your client cannot list them, drag a popout to each display first.
 2. Pick a template for each screen. Try **One large + two small** for a main stream with two side views, or **Ultrawide** for a centered stream. Other choices include a single window, side by side, vertical stack and four-grid.
 3. Drag a watched stream onto a slot. Dropping an assigned stream swaps the assignments. You can also select a slot and choose a stream from **Assign stream**. Leave **Any stream** for a guest. Use **Pin** for windows that should stay on top.
-4. For a custom arrangement, add or remove slots, change the display, or enter the left, top, width and height in pixels. Press Enter after editing a value. Select overlapping windows from the slot list.
+4. Check the slot number, display and assigned video above the controls. Use **Change template…** to replace a display’s layout. For a custom arrangement, add or remove slots, change the display, or open **Position and size** to enter the left, top, width and height in pixels. Press Enter after editing a value. Select overlapping windows from the slot list.
 5. Name the layout and choose **Save layout**. Saving leaves live windows unchanged. **Apply now** moves watched streams immediately and turns off auto-tile. **Cancel** discards edits and leaves any applied changes in place.
 
 Use **Edit / rename** to change an existing layout, **Duplicate** to create a new one, or **Update** to replace it with the current windows. To share a layout, choose **Export** and copy the selected text. It includes relative positions, display order and pins. It omits names and Discord IDs. On the other computer, select **Import**, paste the text and choose **Preview import**. Check display assignments, then give it a name and save.
@@ -69,7 +72,7 @@ Use **Edit / rename** to change an existing layout, **Duplicate** to create a ne
 
 ### Keep streams on the right display
 
-Use **Move to…** and **Set default** on a popped-out stream to remember a person's display, size, position and pin. On a resolution or scaling change, StreamWindows fits the saved placement to the new work area. It identifies displays by their desktop positions, so rearranging monitors may require editing the layout.
+Use the display menu and **More → Set default** on a popped-out stream to remember a person's display, size, position and pin. On a resolution or scaling change, StreamWindows fits the saved placement to the new work area. It identifies displays by their desktop positions, so rearranging monitors may require editing the layout.
 
 With the desktop helper or a successful **Find displays** scan, StreamWindows checks for changes while windows are open. If you unplug a monitor, its windows move to Discord’s display. When the monitor returns, the windows move back unless you repositioned them. Fullscreen and minimized windows wait until they are movable. If Discord cannot report connected displays, use **Bring here** to recover missing windows and reapply the layout after reconnecting.
 

@@ -58,11 +58,11 @@ codesign --verify --strict "$app"
 "$bin/StreamWindows" --smoke-test
 variant=$host
 if [ "$universal" = 1 ]; then variant=universal; fi
-archive="$out/StreamWindows-1.1.5-macOS-$variant.zip"
+archive="$out/StreamWindows-1.2.0-macOS-$variant.zip"
 ditto -c -k --keepParent "$app" "$archive"
 echo "Created $archive"
 if [ "$launch" = 1 ]; then
-    launchDir="$out/1.1.5-$variant"
+    launchDir="$out/1.2.0-$variant"
     mkdir -p "$launchDir"
     target="$launchDir/StreamWindows Installer.app"
     if [ -e "$target" ]; then
