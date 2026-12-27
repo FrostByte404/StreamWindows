@@ -59,6 +59,14 @@ const shipped113 = new Map([
     ["diagnostics.ts", "15f30d9652254a82beae140b29ba8ab6d5ede534af344ba2c84333cd213771d0"],
     ["controller.ts", "95f6d75184a00b9c15eb44d822a5a9f880cbd7c7d84a576cdc87af112acc7725"]
 ]);
+// v1.1.4 (99a1d1e) predates the native fullscreen observer fix.
+const shipped114 = new Map([
+    ...shipped113,
+    ["index.ts", "7540865ddc0064844add92993351ed65607d39c6360728a5b86b8b28e49ec862"],
+    ["ui.tsx", "3861d97c2f513d4925924a378331c7ff73753e4eeccbbba0c543cd3b7fd19b7c"],
+    ["native.ts", "977e6ee28239a82e34c16228944a34ccdd1a346b385e91146d7621a1ee26b6e0"],
+    ["diagnostics.ts", "42c81e5ed3341e9adac4776cdd2801f0f76694373815a4a20fa7504efc9eb128"]
+]);
 const preview112b = new Map([
     ["index.ts", "b5fa602ee0569b3621f904fa2148f9171aca405037f7e5a4ff8ee1745dc0dcf5"],
     ["layout.ts", "a112e736fa86299400c501f1e5fc0bba5dc5a3d49e1d0fba0f04a1e3942e34f9"],
@@ -195,6 +203,7 @@ export function installedVersion(current) {
     if (matches(shipped07)) return "0.7.0";
     if (matches(shipped05)) return "0.5.0";
     if (matches(inventory(dirname(source)))) return "1.1.4";
+    if (matches(shipped114)) return "1.1.4-stable";
     if (matches(shipped113)) return "1.1.3";
     if (matches(shipped112)) return "1.1.2-stable";
     if (current.size === 1 && current.get("index.ts") === stableHash) return "0.3.0";

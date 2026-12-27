@@ -1,6 +1,7 @@
 // Node 24. Offline tests load the actual TypeScript entry with fake Discord stores.
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
+import { EventEmitter } from "node:events";
 import { readFileSync } from "node:fs";
 import { stripTypeScriptTypes } from "node:module";
 import test from "node:test";
@@ -1758,7 +1759,7 @@ componentTest("desktop helper discovers empty displays, moves by ID and re-enter
 
 test("native helper authenticates the opener, rejects ambiguous or replaced children and uses the third display", async () => {
     const session = {}, mainFrame = { origin: "https://discord.com" };
-    const sender = { session, mainFrame, isDestroyed: () => false, on() {} };
+    const sender = Object.assign(new EventEmitter(), { session, mainFrame, isDestroyed: () => false });
     const event = { sender, senderFrame: mainFrame };
     const listeners = new Map();
     let rect = { x: 0, y: 0, width: 800, height: 450 }, active = false;
@@ -1784,8 +1785,17 @@ test("native helper authenticates the opener, rejects ambiguous or replaced chil
     assert.deepEqual({...await ctx.fullscreen(event, handle("11"), 34, true)}, {full:true,changed:true});
     assert.equal(listeners.size,0);
     assert.deepEqual({...await ctx.fullscreen(event, handle("11"), 34, true)}, {full:true,changed:false});
+    assert.equal(sender.listenerCount("did-create-window"), 1);
+    ctx.detach({ ...event, senderFrame: {} });
+    assert.equal(sender.listenerCount("did-create-window"), 1);
+    ctx.detach(event);
+    assert.equal(sender.listenerCount("did-create-window"), 0);
     assert.deepEqual({...await ctx.fullscreen(event, handle("11"), 34, false)}, {full:false,changed:true});
     assert.equal(listeners.size,0);
+    assert.equal(sender.listenerCount("did-create-window"), 0, "A shutdown command must not start observing again");
+    ctx.snapshot(event, []);
+    ctx.snapshot(event, []);
+    assert.equal(sender.listenerCount("did-create-window"), 1, "Re-enabling should attach exactly once");
     child.setFullScreen = () => listeners.get("closed")();
     assert.deepEqual({...await ctx.fullscreen(event, handle("11"), 34, true)}, {full:false,changed:false});
     assert.equal(listeners.size,0);
@@ -1795,6 +1805,8 @@ test("native helper authenticates the opener, rejects ambiguous or replaced chil
     windows.push({ ...child, id: 36 });
     await assert.rejects(ctx.move(event, handle("11"), 34, 0));
     assert.equal(ctx.snapshot(event, [handle("11")]).windows.length, 0);
+    ctx.detach(event);
+    assert.equal(sender.listenerCount("did-create-window"), 0);
 });
 
 componentTest("a missing fullscreen prompt restores movement and avoids promising an invisible button", async () => {

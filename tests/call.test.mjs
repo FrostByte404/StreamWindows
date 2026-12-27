@@ -442,17 +442,24 @@ for (const borderless of [false, true]) test("simulated call · fullscreen owner
     c.click("Tile windows");
     await c.advance();
     assert.deepEqual([...c.windows.values()].map(w => w.getBounds()), before);
-    const { version } = c.report();
+    assert.equal(c.desk.parent.listenerCount("did-create-window"), 1);
     c.stop();
     await c.advance();
     assert.deepEqual([first.full, external.full, third.full], [false, true, false]);
-    // v1.1.4 detaches before releasing native fullscreen. That final IPC
-    // calls parentOf again, which registers one new did-create-window listener.
-    // Report this separately from the fullscreen ownership checks above.
-    if (c.desk.parent.listenerCount("did-create-window") === 1 && version === "1.1.4") {
-        t.diagnostic("Known v1.1.4 issue — exiting manager fullscreen on stop reattaches one native window listener");
-        await c.desk.helper.detach();
-    }
+    assert.equal(c.desk.parent.listenerCount("did-create-window"), 0, "Fullscreen cleanup reattached the native observer");
+});
+
+test("simulated call · stopping before the native fullscreen reply leaves no observer", async t => {
+    const c = await call(t);
+    await popAll(c);
+    const win = c.pop(screen);
+    c.click("Fullscreen", c.card(screen));
+    // Electron has entered fullscreen, but the renderer is still awaiting IPC.
+    assert.equal(win.full, true);
+    c.stop();
+    await c.advance();
+    assert.equal(win.full, false);
+    assert.equal(c.desk.parent.listenerCount("did-create-window"), 0, "Late fullscreen reply reattached the native observer");
 });
 
 test("simulated call · blocked cross-window fullscreen offers a local entry without the helper", async t => {

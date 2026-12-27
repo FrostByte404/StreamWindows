@@ -66,7 +66,7 @@ Both commands include the React DOM and [simulated call tests](#simulated-discor
 
 Keep the names of all packaged plugin files in [plugin-files.txt](../plugin-files.txt), one filename per line, with LF endings. The installers and packaging scripts read this list. Preserve previous build hashes separately for upgrade checks.
 
-Both commands check the minified module graph for cycles and run 250 open and return rounds in one session with garbage collection enabled. The second command extracts historical sources into a temporary folder, including the v1.1.1 helper, the ten files listed in the v1.1.2 Test Build 2 manifest and the complete v1.1.2 and v1.1.3 releases. It leaves the branch and working files in place. Run both commands from a linked worktree to test that worktree's changes. If a shallow clone lacks a required revision, fetch the missing history before running the full suite.
+Both commands check the minified module graph for cycles and run 250 open and return rounds in one session with garbage collection enabled. The second command extracts historical sources into a temporary folder, including the v1.1.1 helper, the ten files listed in the v1.1.2 Test Build 2 manifest and the complete v1.1.2, v1.1.3 and v1.1.4 releases. It leaves the branch and working files in place. Run both commands from a linked worktree to test that worktree's changes. If a shallow clone lacks a required revision, fetch the missing history before running the full suite.
 
 ### Simulated Discord calls
 
@@ -94,7 +94,7 @@ The command compiles the current renderer and Electron helper in memory. It fail
 
 To add a scenario, start with `await call(t, { shares: ["11", "12"], cameras: ["11"] })` in [call.test.mjs](../tests/call.test.mjs). The manager starts open. Use `c.click("Pop out all")` and `await c.advance(1800)` to run the pending store events and React updates. Inspect `c.pop(share("11"))` and `c.pop("11")` for the same fictional participant’s share and camera. [call.mjs](../tests/call.mjs) supplies the in-memory stores and audio connections. [desktop.mjs](../tests/desktop.mjs) supplies the clock, documents, Electron windows and displays.
 
-**Known v1.1.4 finding.** Stopping the plugin in manager-owned fullscreen exits the correct window but reattaches one native window listener. The ownership tests report this separately and detach the simulated listener during cleanup.
+The fullscreen tests require zero native window listeners after shutdown, including when Electron’s fullscreen reply arrives late. They also check that externally started fullscreen stays active.
 
 The tests inspect DOM state, CSS, volume writes and window coordinates. Real playback, audible levels, hit testing, OS focus and fullscreen transitions, installed client integration and physical monitor seams still need [live checks](../native/TESTING.md#windows-and-equicord-regression-checks). Installer upgrades in step 9 run separately in the full suite.
 
@@ -119,6 +119,7 @@ The bare command skips tests when optional inputs are absent. For manual runs, p
 | `STREAMWINDOWS_TEST112B` | `e39f9bc` | v1.1.2 Test Build 2 |
 | `STREAMWINDOWS_RELEASE112` | `a2119b8` | v1.1.2 release with all 17 plugin files |
 | `STREAMWINDOWS_RELEASE113` | `cdab809` | v1.1.3 release with all 17 plugin files |
+| `STREAMWINDOWS_RELEASE114` | `99a1d1e` | v1.1.4 release before the fullscreen listener fix |
 | `STREAMWINDOWS_PREVIEW` | `eb6b2df` | Original v1.1.1 test build |
 
 Tests simulate Discord stores, windows, React hooks, button presses and portals. They cannot verify compatibility with a live call.

@@ -21,7 +21,7 @@ const upgrades = {
     "0.5.0": legacy, "0.7.0": legacy, "0.8.0": previous, "0.9.0": recent,
     "1.0.0": stable, "1.1.0": currentRelease, "1.1.1-test": preview, "1.1.1": process.env.STREAMWINDOWS_RELEASE111,
     "1.1.2-test2": process.env.STREAMWINDOWS_TEST112B, "1.1.2-stable": process.env.STREAMWINDOWS_RELEASE112,
-    "1.1.3": process.env.STREAMWINDOWS_RELEASE113
+    "1.1.3": process.env.STREAMWINDOWS_RELEASE113, "1.1.4-stable": process.env.STREAMWINDOWS_RELEASE114
 };
 const fixtureFor = version => upgrades[version];
 const bundle = "data-sw-idle vc-stream-windows-grip vc-stream-windows-manager StreamWindows 1.1.4 SW_RENDERER_114_RELEASE";
@@ -149,7 +149,7 @@ function managedFixture(t,name,windows) {
     const copy=(version="")=>{
         mkdirSync(plugin,{recursive:true});
         const modules = pluginFiles.filter(file => !["index.ts","ui.tsx","style.css","layout.ts","native.ts"].includes(file));
-        const modular = ["1.1.2-test2", "1.1.2-stable", "1.1.3"].includes(version);
+        const modular = ["1.1.2-test2", "1.1.2-stable", "1.1.3", "1.1.4-stable"].includes(version);
         const native = !version || version === "1.1.1" || modular;
         if (version) for (const file of modules) rmSync(join(plugin,file),{force:true});
         if (!native) rmSync(join(plugin,"native.ts"),{force:true});
@@ -706,6 +706,29 @@ test("v1.1.4 installer metadata, archive names and launchers match the plugin re
 });
 
 for (const name of ["Vencord", "Equicord"]) {
+    test(name + " upgrades the published v1.1.4 helper and restores an original snapshot", {skip: !fixtureFor("1.1.4-stable")}, t => {
+        const f = updateFixture(t, name);
+        f.copy("1.1.4-stable");
+        f.build();
+        f.point(f.loader);
+        const helper = join(f.plugin, "native.ts");
+        const original = readFileSync(helper);
+        assert.equal(f.check().action, "update");
+        f.update();
+        assert.equal(f.check().action, "ready");
+        assert.deepEqual(readFileSync(helper), readFileSync(new URL("../streamWindows/native.ts", import.meta.url)));
+        // The original installer recorded its own version without the stable suffix.
+        const file = join(f.parent, readdirSync(f.parent).find(dir => dir.startsWith(".sw-")), "snapshot.json");
+        const saved = JSON.parse(readFileSync(file, "utf8"));
+        assert.equal(saved.plugin, "1.1.4-stable");
+        writeFileSync(file, JSON.stringify({ ...saved, plugin: "1.1.4" }));
+        restoreClient(f.root, name, f.parent);
+        assert.deepEqual(readFileSync(helper), original);
+        assert.equal(f.check().version, "1.1.4-stable");
+        writeFileSync(helper, "edited helper");
+        assert.throws(f.check, /unrecognized edits/i);
+    });
+
     test(name + " upgrades the connected v1.1.3 build and restores its renderer and helper together", {skip: !fixtureFor("1.1.3")}, t => {
         const f = updateFixture(t, name);
         f.copy("1.1.3");

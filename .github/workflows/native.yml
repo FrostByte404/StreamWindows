@@ -55,6 +55,12 @@ jobs:
           sparse-checkout: streamWindows
       - uses: actions/checkout@v4
         with:
+          ref: 99a1d1ec93c76107371d6f825a485783cf65e39b
+          path: .release114
+          persist-credentials: false
+          sparse-checkout: streamWindows
+      - uses: actions/checkout@v4
+        with:
           ref: cdab809b05fb6e612dcdcc291e24a8a0320bf798
           path: .release113
           persist-credentials: false
@@ -87,6 +93,7 @@ jobs:
       - run: node --expose-gc --test test.mjs native/test.mjs
         env:
           STREAMWINDOWS_DOM_ROOT: .
+          STREAMWINDOWS_RELEASE114: .release114/streamWindows
           STREAMWINDOWS_RELEASE113: .release113/streamWindows
           STREAMWINDOWS_RELEASE112: .release112/streamWindows
           STREAMWINDOWS_TEST112B: .test112b/streamWindows
@@ -161,6 +168,12 @@ jobs:
           sparse-checkout: streamWindows
       - uses: actions/checkout@v4
         with:
+          ref: 99a1d1ec93c76107371d6f825a485783cf65e39b
+          path: .release114
+          persist-credentials: false
+          sparse-checkout: streamWindows
+      - uses: actions/checkout@v4
+        with:
           ref: cdab809b05fb6e612dcdcc291e24a8a0320bf798
           path: .release113
           persist-credentials: false
@@ -193,6 +206,7 @@ jobs:
       - run: node --expose-gc --test test.mjs native/test.mjs
         env:
           STREAMWINDOWS_DOM_ROOT: .
+          STREAMWINDOWS_RELEASE114: .release114/streamWindows
           STREAMWINDOWS_RELEASE113: .release113/streamWindows
           STREAMWINDOWS_RELEASE112: .release112/streamWindows
           STREAMWINDOWS_TEST112B: .test112b/streamWindows
