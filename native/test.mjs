@@ -999,6 +999,67 @@ for (const path of ["windows/Installer.cs", "mac/Installer.swift"]) {
     });
 }
 
+test("installer runners use macOS 26 on both architectures and keep retry permissions separate", () => {
+    const workflow = name => readFileSync(new URL("../.github/workflows/" + name + ".yml", import.meta.url), "utf8");
+    const build = workflow("native");
+    assert.ok(build.includes("runner: macos-26, arch: arm64"));
+    assert.ok(build.includes("runner: macos-26-intel, arch: x86_64"));
+    assert.doesNotMatch(build, /:\s*write\b/);
+    const retry = workflow("retry-native");
+    assert.match(retry, /workflow_run:[\s\S]*workflows: \[Standalone installers\]/);
+    assert.ok(retry.includes("github.workflow_sha"));
+    assert.doesNotMatch(retry, /head_sha|download-artifact|contents:\s*write/);
+    assert.ok(retry.includes("node scripts/retry-native.mjs"));
+});
+
+// GitHub reports a capacity failure as a failed run with a cancelled job.
+function runnerFailure() {
+    const run = { id: 42, path: ".github/workflows/native.yml", event: "push", run_attempt: 1,
+        status: "completed", conclusion: "failure", head_branch: "feature/standalone-installers",
+        head_sha: "abc", head_repository: { full_name: "FrostByte404/StreamWindows" } };
+    const mac = { id: 21, name: "macOS arm64", labels: ["macos-26"], runner_id: 0, runner_name: "",
+        steps: [], status: "completed", conclusion: "cancelled" };
+    const jobs = [mac, { name: "macOS x86_64", conclusion: "success" }, { name: "windows", conclusion: "success" },
+        { name: "Verify packaged downloads", conclusion: "skipped" }];
+    const annotations = [{ message: "The job was not acquired by Runner of type hosted even after multiple attempts" }];
+    const tip = { object: { sha: run.head_sha } };
+    const responses = new Map([
+        ["actions/runs/42", run], ["actions/runs/42/attempts/1/jobs", { jobs }],
+        ["check-runs/21/annotations", annotations], ["git/ref/heads/feature/standalone-installers", tip]
+    ]);
+    return { run, mac, jobs, annotations, tip, get(path) {
+        assert.ok(responses.has(path), "Unexpected API request " + path);
+        return responses.get(path);
+    } };
+}
+
+test("installer runner retry selects only the unassigned Mac job", async () => {
+    const { retryableJob } = await import("../scripts/retry-native.mjs");
+    const { mac, jobs, get } = runnerFailure();
+    assert.equal(retryableJob(42, get), 21);
+    mac.name = "macOS x86_64";
+    mac.labels = ["macos-26-intel"];
+    jobs[1].name = "macOS arm64";
+    assert.equal(retryableJob(42, get), 21);
+});
+
+test("installer runner retry refuses other failures, cancellations, stale candidates and repeat attempts", async () => {
+    const { retryableJob } = await import("../scripts/retry-native.mjs");
+    for (const change of [
+        f => f.run.run_attempt++, f => f.run.conclusion = "cancelled", f => f.run.event = "pull_request",
+        f => f.run.head_repository.full_name = "fork/StreamWindows", f => f.run.head_branch = "main",
+        f => f.run.path = ".github/workflows/compatibility.yml", f => f.tip.object.sha = "newer",
+        f => f.mac.runner_id = 123, f => f.mac.steps.push({ name: "Build" }), f => f.mac.conclusion = "failure",
+        f => f.mac.labels = ["self-hosted"], f => f.jobs[2].conclusion = "failure",
+        f => f.jobs[3].conclusion = "failure", f => f.annotations.length = 0,
+        f => f.annotations[0].message = "The operation was canceled."
+    ]) {
+        const fixture = runnerFailure();
+        change(fixture);
+        assert.equal(retryableJob(42, fixture.get), undefined, String(change));
+    }
+});
+
 test("Mac installer icon loads from the bundled ICNS before either launch mode", () => {
     const ui = readFileSync(new URL("mac/Installer.swift", import.meta.url), "utf8");
     const startup = ui.slice(ui.indexOf("func applicationDidFinishLaunching"), ui.indexOf('"--smoke-test"'));

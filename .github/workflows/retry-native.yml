@@ -1,0 +1,33 @@
+name: Retry an unassigned Mac installer job
+on:
+  workflow_run:
+    workflows: [Standalone installers]
+    types: [completed]
+    branches: [feature/standalone-installers, feature/v1.2.4]
+permissions: {}
+jobs:
+  retry:
+    if: >-
+      github.repository == 'FrostByte404/StreamWindows' &&
+      github.event.workflow_run.head_repository.full_name == github.repository &&
+      github.event.workflow_run.event == 'push' &&
+      github.event.workflow_run.conclusion == 'failure' &&
+      github.event.workflow_run.run_attempt == 1
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    permissions:
+      actions: write
+      checks: read
+      contents: read
+    steps:
+      # Only execute the helper from this workflow's trusted default-branch revision.
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.workflow_sha }}
+          sparse-checkout: scripts/retry-native.mjs
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
+      - run: node scripts/retry-native.mjs
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_ID: ${{ github.event.workflow_run.id }}
