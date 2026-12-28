@@ -22,7 +22,7 @@ const upgrades = {
     "1.0.0": stable, "1.1.0": currentRelease, "1.1.1-test": preview, "1.1.1": process.env.STREAMWINDOWS_RELEASE111,
     "1.1.2-test2": process.env.STREAMWINDOWS_TEST112B, "1.1.2-stable": process.env.STREAMWINDOWS_RELEASE112,
     "1.1.3": process.env.STREAMWINDOWS_RELEASE113, "1.1.4-stable": process.env.STREAMWINDOWS_RELEASE114,
-    "1.1.5": process.env.STREAMWINDOWS_RELEASE115
+    "1.1.5": process.env.STREAMWINDOWS_RELEASE115, "1.2.0-stable": process.env.STREAMWINDOWS_RELEASE120
 };
 const fixtureFor = version => upgrades[version];
 const bundle = "data-sw-idle vc-stream-windows-grip vc-stream-windows-manager StreamWindows 1.2.0 SW_RENDERER_120_RELEASE";
@@ -152,7 +152,7 @@ function managedFixture(t,name,windows) {
     const copy=(version="")=>{
         mkdirSync(plugin,{recursive:true});
         const modules = pluginFiles.filter(file => !["index.ts","ui.tsx","style.css","layout.ts","native.ts"].includes(file));
-        const modular = ["1.1.2-test2", "1.1.2-stable", "1.1.3", "1.1.4-stable", "1.1.5"].includes(version);
+        const modular = ["1.1.2-test2", "1.1.2-stable", "1.1.3", "1.1.4-stable", "1.1.5", "1.2.0-stable"].includes(version);
         const native = !version || version === "1.1.1" || modular;
         if (version) for (const file of modules) rmSync(join(plugin,file),{force:true});
         if (!native) rmSync(join(plugin,"native.ts"),{force:true});
@@ -830,16 +830,57 @@ if (process.platform === "win32") {
             mkdirSync(dirname(join(root, file)), { recursive: true });
             copyFileSync(join(repo, file), join(root, file));
         }
-        // Reproduce a desktop that clamps the top-level HWND below the synthetic
-        // 200% layout. Do not change the screen resolution of the test machine.
+        // Cap the actual window, including its frame, without changing desktop
+        // settings. Check the Update action before running the repair smoke test.
         const file = "native/windows/Installer.cs";
         const source = readFileSync(join(repo, file), "utf8");
-        const limited = source.replace("else SmokeTest();", "else { MaximumSize=new Size(800,600); SmokeTest(); }");
+        const limited = source.replace("else SmokeTest();", `else {
+            // Create the whole handle chain without showing the installer.
+            var handles=new[]{Handle,viewport.Handle,content.Handle};
+            log.Text="SWPLAN|update|Equicord|Equicord|1.1.4-stable|Back up and update.|detected";
+            ShowPlan(); Changed();
+            foreach(var limit in new[]{new Size(1280,672),new Size(800,600)}) {
+                MaximumSize=limit;
+                foreach(int scale in new[]{96,120,144,168,192,96}) {
+                    ApplyDpi(scale);
+                    foreach(bool show in new[]{false,true,false}) {
+                        ShowDetails(show);
+                        if(!start.Text.StartsWith("Update") || !ClientRectangle.Contains(start.Bounds) ||
+                            !ClientRectangle.Contains(details.Bounds) || !ClientRectangle.Contains(updates.Bounds) ||
+                            working.Bounds!=start.Bounds || updates.Bounds.IntersectsWith(start.Bounds) ||
+                            details.Bounds.IntersectsWith(updates.Bounds) || Width>limit.Width || Height>limit.Height)
+                            throw new InvalidOperationException("Update controls clipped at "+scale+" DPI on "+limit);
+                        if(compactLayout) {
+                            var button=start.Bounds;
+                            // Exercise the scrollbars directly while the window is hidden.
+                            if(viewport.HorizontalScroll.Visible) viewport.HorizontalScroll.Value=viewport.HorizontalScroll.Maximum;
+                            if(viewport.VerticalScroll.Visible) viewport.VerticalScroll.Value=viewport.VerticalScroll.Maximum;
+                            int bottom=show?logFrame.Bottom:sheet.Bottom;
+                            if(content.Left+sheet.Right>viewport.ClientSize.Width || content.Top+bottom>viewport.ClientSize.Height ||
+                                start.Bounds!=button || start.Top<viewport.Bottom)
+                                throw new InvalidOperationException("Unreachable installer content at "+scale+" DPI on "+limit+
+                                    " panel "+content.Bounds+" area "+viewport.ClientSize+" scroll "+viewport.AutoScrollPosition+
+                                    " extent "+viewport.DisplayRectangle+" button "+button);
+                            viewport.HorizontalScroll.Value=viewport.VerticalScroll.Value=0;
+                        }
+                    }
+                }
+            }
+            SmokeTest();
+        }`);
         assert.notEqual(limited, source, "Update the small desktop fixture");
-        writeFileSync(join(root, file), limited);
-        execFileSync(process.env.ComSpec, ["/d", "/c", "native\\windows\\package.cmd"], {
-            cwd: root, windowsHide: true, timeout: 60000
-        });
+        // The GUI executable has no stderr when launched by package.cmd.
+        writeFileSync(join(root, file), limited.replace("Console.Error.WriteLine(ex.Message);",
+            'File.WriteAllText(Path.Combine(Application.StartupPath,"smoke-error.txt"),ex.ToString());'));
+        try {
+            execFileSync(process.env.ComSpec, ["/d", "/c", "native\\windows\\package.cmd"], {
+                cwd: root, windowsHide: true, timeout: 60000
+            });
+        } catch (error) {
+            const report = join(root, "dist", "smoke-error.txt");
+            if (existsSync(report)) assert.fail(readFileSync(report, "utf8"));
+            throw error;
+        }
     });
 }
 
@@ -928,6 +969,29 @@ for (const name of ["Vencord", "Equicord"]) {
         assert.equal(readFileSync(patcher, "utf8"), "SW_NATIVE_114_RELEASE");
         assert.equal(f.check().version, "1.1.4-stable");
         writeFileSync(helper, "edited helper");
+        assert.throws(f.check, /unrecognized edits/i);
+    });
+
+    test(name + " upgrades the published v1.2.0 editor and restores its original snapshot", {skip: !fixtureFor("1.2.0-stable")}, t => {
+        const f = updateFixture(t, name);
+        f.copy("1.2.0-stable");
+        f.build();
+        f.point(f.loader);
+        const editor = join(f.plugin, "ui.tsx");
+        const old = readFileSync(editor);
+        assert.equal(f.check().version, "1.2.0-stable");
+        assert.equal(f.check().action, "update");
+        f.update();
+        assert.equal(f.check().action, "ready");
+        assert.deepEqual(readFileSync(editor), readFileSync(new URL("../streamWindows/ui.tsx", import.meta.url)));
+        const file = join(f.parent, readdirSync(f.parent).find(dir => dir.startsWith(".sw-")), "snapshot.json");
+        const saved = JSON.parse(readFileSync(file, "utf8"));
+        assert.equal(saved.plugin, "1.2.0-stable");
+        writeFileSync(file, JSON.stringify({ ...saved, plugin: "1.2.0" }));
+        restoreClient(f.root, name, f.parent);
+        assert.deepEqual(readFileSync(editor), old);
+        assert.equal(f.check().action, "update");
+        writeFileSync(editor, "user changes");
         assert.throws(f.check, /unrecognized edits/i);
     });
 

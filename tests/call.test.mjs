@@ -417,6 +417,47 @@ test("simulated call · independent camera and share defaults, layout beats Pin 
     assert.deepEqual(c.engine.writes, []);
 });
 
+test("simulated call · minimized cards hide placeholder bounds, block moves and retain fullscreen and return", async t => {
+    const c = await call(t);
+    c.settings({ autoTile: false, aspect: true, eco: true });
+    c.click("Pop out", c.card(screen));
+    await c.advance(3000);
+    const win = c.pop(screen);
+    const original = win.getBounds();
+    const caption = () => c.card(screen).querySelector("small").textContent;
+    const move = () => c.card(screen).querySelector(".vc-sw-display");
+    const size = caption();
+    assert.equal(move().disabled, false);
+    // Some clients keep the original bounds and only hide the document.
+    win.minimized = true;
+    await c.advance(4500);
+    assert.match(caption(), /Minimized/);
+    assert.equal(move().disabled, true);
+    win.setBounds({ x: -32000, y: -32000, width: 160, height: 28 });
+    // The placeholder can outlive the visibility change during restoration.
+    win.minimized = false;
+    await c.advance(4500);
+    assert.match(caption(), /Minimized/);
+    assert.doesNotMatch(caption(), /160 × 28/);
+    assert.equal(move().disabled, true);
+    win.minimized = true;
+    win.setBounds(original);
+    c.click("Fullscreen", c.card(screen));
+    await c.advance(3500);
+    assert.ok(!win.minimized && win.full);
+    assert.match(caption(), /Fullscreen/);
+    assert.equal(move().disabled, true);
+    c.click("Exit fullscreen", c.card(screen));
+    await c.advance(4500);
+    assert.equal(caption(), size);
+    assert.equal(move().disabled, false);
+    win.minimized = true;
+    await c.advance(4500);
+    c.click("Return", c.card(screen));
+    await c.advance(4500);
+    assert.equal(c.report().windows, 0);
+});
+
 for (const eco of [false, true]) test("simulated call · 4:3 manual resize settles after a late frame, minimize and fullscreen, eco=" + eco, async t => {
     const c = await call(t);
     c.settings({ autoTile: false, aspect: true, eco });
@@ -890,6 +931,36 @@ test("simulated call · mixer levels precede help and remain share-only", async 
     c.click("Mute all streams");
     assert.equal(pane.querySelector(".vc-sw-primary").textContent, "Restore mix");
     c.click("Restore mix");
+});
+
+test("simulated call · a scroll promise is never treated as layout editor cleanup", async t => {
+    const c = await call(t, { shares: ["11", "12"], cameras: [camera] });
+    const field = label => manager(c).querySelector('[aria-label="' + label + '"]');
+    const revealed = [];
+    c.doc.defaultView.HTMLElement.prototype.scrollIntoView = async function ({ block }) {
+        revealed.push([this.querySelector("strong")?.textContent, block]);
+    };
+    c.click("Layouts");
+    c.click("Design layout");
+    c.click("Add custom slot");
+    c.click("Add custom slot");
+    assert.equal(field("Selected slot").value, "1");
+    c.input(field("Selected slot"), "0");
+    assert.match(revealed.at(-1)[0], /Slot 1/);
+    assert.ok(revealed.every(([, block]) => block === "nearest"));
+    c.click("Remove slot");
+    c.click("Streams");
+    c.click("Layouts");
+    assert.equal(field("Selected slot").options.length, 1);
+    c.click("Cancel");
+    assert.equal(c.report().layouts, 0);
+    c.click("Design layout");
+    c.input(field("Design name"), "Two windows");
+    c.input(field("Template for display 1"), "Side by side");
+    c.input(field("Selected slot"), "1");
+    c.click("Save layout");
+    assert.equal(c.report().layouts, 1);
+    assert.match(manager(c).textContent, /Two windows.*2 windows/);
 });
 
 test("simulated call · selected layout slot identifies owner and display beside its controls", async t => {

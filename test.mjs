@@ -2023,10 +2023,22 @@ componentTest("v1.2.0 reports the release version in the manager and diagnostics
     assert.ok(!manager().find(el => el.type === "footer").props.children);
     click("Advanced");
     assert.ok(manager().some(el => el.props.children === "StreamWindows 1.2.0"));
-    const data = JSON.parse(model.diagnosticReport());
+    click("Preview report");
+    const data = JSON.parse(manager().find(el => el.type === "textarea").props.value);
+    assert.equal(data.version, "1.2.0");
     assert.equal(data.build, "SW_RENDERER_120_RELEASE");
     assert.ok(!("testBuild" in data));
+    click("Windows"); click("Find displays"); await settled();
+    assert.match(manager().find(el => el.type === "footer").props.children, /display|screen/i);
     f.plugin.stop();
+
+    const checklist = readFileSync(new URL("./native/TESTING.md", import.meta.url), "utf8");
+    const step = checklist.split("## Windows and Equicord regression checks")[1].split("\n3. ")[1].split("\n4. ")[0];
+    assert.match(step, /Advanced.*StreamWindows 1\.2\.0/);
+    assert.match(step, /Preview report/);
+    assert.ok(step.includes(data.build));
+    assert.match(step, /Find displays.*footer/i);
+    assert.doesNotMatch(step, /footer shows StreamWindows/i);
 });
 
 test("Return all also cancels interrupted shares no longer in the store", async () => {

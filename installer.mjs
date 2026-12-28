@@ -75,6 +75,19 @@ const shipped115 = new Map([
     ["native.ts", "1e5e5249acdd76783f0b81600f39758292c8ae45cc479c3d1a83b3e9c15c5f0c"],
     ["ui.tsx", "baa6e08d4f14228c311841550c6c0ce5c07ae5280889b7ca00b21476682ba67f"]
 ]);
+// Published v1.2.0 (3a6c88a), before the layout editor and window card fixes.
+const shipped120 = new Map([
+    ...shipped115,
+    ["index.ts", "9eeccb820ba86173009d044a9c4fdcb3556fa9b4de83902a9e310f39e8975f67"],
+    ["ui.tsx", "2537540623906abfa92c8b669b6e0c60ecd965931c4952e222516b25b4609c1a"],
+    ["style.css", "beb2e3629b3087c9242e72ef21e90361923028ddeeaf75bb4e738d77c216b389"],
+    ["native.ts", "d3fd179493be4b9ac5c1c5072303b3af971dfecd25bce13042b8152e35c1be71"],
+    ["audio.ts", "59cda8788f4fea17d075e524a1766e460fca8262d48c115414d50a722f35daab"],
+    ["windows.ts", "07cc288290268df18bff664473242d1de4209f8ebe4a242e74c893b9739597fc"],
+    ["displays.ts", "b6e4ff21eaf106d2f167398c20767f667a47c39fb9631611fbfe66d82391d193"],
+    ["diagnostics.ts", "aaa3f3cec0304006ea4b41b426ce33766da096348cccbe46dd7ba4aeee9eb17e"],
+    ["controller.ts", "e43f068c3bfbdb5aae5007901c9150124e803c88e6d03f4d4b4e863cb843109a"]
+]);
 const preview112b = new Map([
     ["index.ts", "b5fa602ee0569b3621f904fa2148f9171aca405037f7e5a4ff8ee1745dc0dcf5"],
     ["layout.ts", "a112e736fa86299400c501f1e5fc0bba5dc5a3d49e1d0fba0f04a1e3942e34f9"],
@@ -211,6 +224,7 @@ export function installedVersion(current) {
     if (matches(shipped07)) return "0.7.0";
     if (matches(shipped05)) return "0.5.0";
     if (matches(inventory(dirname(source)))) return "1.2.0";
+    if (matches(shipped120)) return "1.2.0-stable";
     if (matches(shipped115)) return "1.1.5";
     if (matches(shipped114)) return "1.1.4-stable";
     if (matches(shipped113)) return "1.1.3";

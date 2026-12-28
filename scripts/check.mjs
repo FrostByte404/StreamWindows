@@ -47,6 +47,7 @@ const fixtures = {
     RECENT: "27d8d27bfc8d7848edea8518982002b7beeb8ff1",
     STABLE: "4be2ea76feb1756194790ad02c5df8edde32b3f0",
     CURRENT: "34048ff40f30eb0fe051f039ff1fa3bbe1c1f071",
+    RELEASE120: "3a6c88a2cd70327ee770f09bc4504ea8cfe78d28",
     RELEASE115: "4ee74815016c792125d2a04dbbb70276b5169b2c",
     RELEASE114: "99a1d1ec93c76107371d6f825a485783cf65e39b",
     RELEASE113: "cdab809b05fb6e612dcdcc291e24a8a0320bf798",
@@ -62,7 +63,7 @@ try {
         for (const [name, commit] of Object.entries(fixtures)) {
             const dir = join(scratch, name);
             mkdirSync(dir);
-            const sources = ["TEST112B", "RELEASE112", "RELEASE113", "RELEASE114", "RELEASE115"].includes(name) ? git("cat-file", "blob", commit + ":plugin-files.txt").toString().trim().split(/\r?\n/)
+            const sources = ["TEST112B", "RELEASE112", "RELEASE113", "RELEASE114", "RELEASE115", "RELEASE120"].includes(name) ? git("cat-file", "blob", commit + ":plugin-files.txt").toString().trim().split(/\r?\n/)
                 : ["index.ts", "layout.ts", "style.css", "ui.tsx", ...(name === "RELEASE111" ? ["native.ts"] : [])];
             for (const file of sources) {
                 if (!/^[A-Za-z][\w-]*\.(tsx?|css)$/.test(file)) throw Error("Invalid fixture filename");

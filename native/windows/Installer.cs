@@ -353,6 +353,9 @@ sealed class Installer : Form
     [StructLayout(LayoutKind.Sequential)] struct DpiRect { public int left,top,right,bottom; }
     int dpi=96;
     bool marked,applyingDpi,dpiApplied;
+    readonly Panel viewport=new Panel {AutoScroll=true};
+    readonly Panel content=new Panel();
+    bool compactLayout;
     readonly List<Action> scaleControls=new List<Action>();
     Dictionary<Font,Font> displayFonts=new Dictionary<Font,Font>();
     int ScaleX(int n) { return (int)Math.Round(n*dpi/96.0,MidpointRounding.AwayFromZero); }
@@ -421,6 +424,11 @@ sealed class Installer : Form
         ApplyDpi(initial);
         if(StartPosition==FormStartPosition.CenterScreen) CenterToScreen();
         base.OnLoad(e);
+    }
+    protected override void OnResizeEnd(EventArgs e) {
+        base.OnResizeEnd(e);
+        // Moving between monitors with the same DPI can still change the work area.
+        if(dpiApplied) SizeToContent();
     }
     protected override void WndProc(ref Message m) {
         const int WM_DPICHANGED=0x02e0;
@@ -518,7 +526,11 @@ sealed class Installer : Form
             ForeColor=Ink,Font=logFont,AccessibleName="Setup history",
             Text="Logs stay on this PC."},44,498,622,98);
         logFrame.SendToBack();
-        Paint+=DrawFrame;
+        content.Paint+=DrawFrame;
+        Paint+=delegate(object sender,PaintEventArgs e) {
+            if(compactLayout) using(var pen=new Pen(Rule))
+                e.Graphics.DrawLine(pen,0,viewport.Bottom,ClientSize.Width,viewport.Bottom);
+        };
         standardMode.CheckedChanged+=delegate {
             if(!standardMode.Checked) return;
             DisplayMode(); Sources(); if(!smoke) Check(false);
@@ -542,23 +554,32 @@ sealed class Installer : Form
         };
         FormClosing+=delegate(object sender,FormClosingEventArgs e) { if(busy) {e.Cancel=true; status.Text="Wait for the current operation to finish."; } };
         RecordLayout(this);
+        // Keep the action buttons on the form. Scrolling moves only the content
+        // panel, so all design coordinates stay independent of the scroll offset.
+        foreach(var child in Controls.Cast<Control>().ToArray())
+            if(child!=start && child!=working && child!=details && child!=updates) content.Controls.Add(child);
+        viewport.Controls.Add(content);
+        Controls.Add(viewport);
+        viewport.SendToBack();
+        viewport.TabIndex=0;
         Sources(); DisplayMode(); Changed(); ShowDetails(false);
         if (!smoke) Shown+=delegate { Scan(); };
         else SmokeTest();
     }
     void CheckSummaryLayout(int expectedTop,int action,int historyRow) {
         if(sheet.Top!=ScaleX(expectedTop)) throw new InvalidOperationException("Summary is misplaced.");
-        // Windows caps the hidden form at the build desktop's maximum window
-        // size. Exercise the full synthetic DPI layout on an offscreen bitmap.
-        var bounds=new Rectangle(Point.Empty,ContentSize);
-        if(!bounds.Contains(start.Bounds) || !bounds.Contains(sheet.Bounds))
+        var bounds=content.ClientRectangle;
+        if(!ClientRectangle.Contains(start.Bounds) || !bounds.Contains(sheet.Bounds) ||
+            (expanded && !bounds.Contains(logFrame.Bounds)) || (compactLayout && start.Top<viewport.Bottom))
             throw new InvalidOperationException("Installer controls exceed the layout at "+dpi+" DPI.");
         using(var bitmap=new Bitmap(bounds.Width,bounds.Height))
         using(var g=Graphics.FromImage(bitmap))
         using(var paint=new PaintEventArgs(g,bounds)) {
             DrawFrame(this,paint);
             foreach(int row in new[]{action,historyRow}) {
-                if(row==0) continue;
+                // In compact mode only the expanded history divider scrolls
+                // with the content. The action divider is painted on the form.
+                if(row==0 || (compactLayout && (!expanded || row==historyRow))) continue;
                 int y=ScaleX(row), x=bounds.Width/2;
                 if(bitmap.GetPixel(x,y).ToArgb()!=Rule.ToArgb() || bitmap.GetPixel(x,y-1).A!=0 || bitmap.GetPixel(x,y+1).A!=0)
                     throw new InvalidOperationException("Misplaced or double divider at row "+row);
@@ -573,7 +594,7 @@ sealed class Installer : Form
             if(status.Font.Unit!=GraphicsUnit.Pixel || status.Font.Size!=ScaleX(25) ||
                 advice.Font.Unit!=GraphicsUnit.Pixel || advice.Font.Size!=ScaleX(15) || log.Font.Size!=ScaleX(13))
                 throw new InvalidOperationException("Unscaled installer text at "+next+" DPI.");
-            if(start.Right!=sheet.Right || start.Bottom>ScaleX(439) || mod.Left!=values[0].Left ||
+            if((!compactLayout && (start.Right!=sheet.Right || start.Bottom>ScaleX(439))) || mod.Left!=values[0].Left ||
                 status.Right!=sheet.Right || status.Left!=ScaleX(65) || logo.Image.Width!=logo.Width)
                 throw new InvalidOperationException("Misaligned installer controls at "+next+" DPI.");
             CheckSummaryLayout(177,371,440);
@@ -629,7 +650,7 @@ sealed class Installer : Form
         log.Text="SWPLAN|update|Equicord|Equicord|1.1.4-stable|Back up and update.|detected";
         ShowPlan(); Changed();
         if(values[0].Note!="Included in this installer" || detected.Badge!="Detected" ||
-            !sheet.Bounds.Equals(progress.Bounds) || start.Top<sheet.Bottom || mod.Left!=values[0].Left)
+            !sheet.Bounds.Equals(progress.Bounds) || (!compactLayout && start.Top<sheet.Bottom) || mod.Left!=values[0].Left)
             throw new InvalidOperationException("Installer layout misaligned.");
         SetBusy(true); Phase("connect");
         if(currentStage!=2 || stages[1].Text!="Build" || stages[2].Text!="Connecting…" ||
@@ -665,7 +686,7 @@ sealed class Installer : Form
             throw new InvalidOperationException("Lost repair context.");
         if(Steps()[1]!="Verify" || clientKey.Text!="Build" || keys[2].Text!="Source" || !repairing)
             throw new InvalidOperationException("Repair summary missing.");
-        if(!expanded || ClientSize.Height<=compact) throw new InvalidOperationException("History did not expand.");
+        if(!expanded || (!compactLayout && ClientSize.Height<=compact)) throw new InvalidOperationException("History did not expand.");
         CheckSummaryLayout(177,371,440);
         CheckDpiChanges();
         ShowDetails(false);
@@ -729,7 +750,7 @@ sealed class Installer : Form
         int top=ScaleX(176+RepairOffset);
         if(sheet.Top==top) return;
         sheet.Top=top;
-        Invalidate();
+        content.Invalidate();
     }
     void DrawFrame(object sender,PaintEventArgs e) {
         var g=e.Graphics;
@@ -740,6 +761,7 @@ sealed class Installer : Form
         }
         using(var pen=new Pen(Rule)) {
             foreach(int row in new []{80,370+RepairOffset,439+RepairOffset}) {
+                if(compactLayout && row>=439) continue;
                 int y=ScaleX(row);
                 g.DrawLine(pen,sheet.Left,y,sheet.Right,y);
             }
@@ -831,19 +853,53 @@ sealed class Installer : Form
         details.AccessibleDescription=visible?"Hide setup history":"Show setup history";
         details.Invalidate();
         SizeToContent();
+        if(visible && compactLayout) viewport.AutoScrollPosition=new Point(0,content.Height);
     }
-    Size ContentSize { get { return new Size(ScaleX(710),expanded?logFrame.Bottom+ScaleX(28):ScaleX(439)); } }
     void SizeToContent() {
+        var work=Screen.FromControl(this).WorkingArea;
+        var frame=Size-ClientSize;
         int available=Screen.FromControl(this).WorkingArea.Height-(Height-ClientSize.Height);
-        logFrame.Height=Math.Max(2*start.Height,Math.Min(ScaleX(126),available-logFrame.Top-ScaleX(28)));
+        int width=ScaleX(710), logTop=ScaleX(484);
+        logFrame.Height=Math.Max(2*start.Height,Math.Min(ScaleX(126),available-logTop-ScaleX(28)));
         log.Height=logFrame.Height-2*(log.Top-logFrame.Top);
-        var client=ContentSize;
+        int height=expanded?logTop+logFrame.Height+ScaleX(28):ScaleX(439);
+        int extra=height>available ? SystemInformation.VerticalScrollBarWidth : 0;
+        var client=new Size(Math.Min(width+extra,work.Width-frame.Width),Math.Min(height,available));
         // Framework ClientSize uses system-DPI title bar metrics. Once the
         // handle exists, keep the actual frame thickness on this monitor.
-        if(IsHandleCreated) Size=client+(Size-ClientSize);
+        if(IsHandleCreated) Size=client+frame;
         else ClientSize=client;
-        if(Visible && Bounds.Bottom>Screen.FromControl(this).WorkingArea.Bottom)
-            Top=Math.Max(Screen.FromControl(this).WorkingArea.Top,Screen.FromControl(this).WorkingArea.Bottom-Height);
+        if(Visible) Location=new Point(Math.Max(work.Left,Math.Min(Left,work.Right-Width)),
+            Math.Max(work.Top,Math.Min(Top,work.Bottom-Height)));
+
+        // Windows can impose a smaller maximum than the requested outer size.
+        // Use the resulting client rectangle for both axes, including at high DPI.
+        compactLayout=ClientSize.Width<width || ClientSize.Height<height;
+        int strip=ScaleX(439)-ScaleX(370);
+        int removed=compactLayout ? strip : 0;
+        int shift=logTop-removed-logFrame.Top;
+        foreach(var child in new Control[]{history,scanResult,git,openLog,logFrame,log}) child.Top+=shift;
+        int secondary=details.Width+updates.Width, group=secondary+ScaleX(20)+start.Width;
+        bool wrap=ClientSize.Width<group;
+        int footer=compactLayout ? (wrap?ScaleX(105):strip) : 0;
+        viewport.AutoScrollPosition=Point.Empty;
+        viewport.Size=new Size(ClientSize.Width,ClientSize.Height-footer);
+        content.Size=new Size(width,height-removed);
+        viewport.AutoScrollMinSize=content.Size;
+        if(compactLayout) {
+            int left=(ClientSize.Width-(wrap?secondary:group))/2;
+            int middle=viewport.Bottom+footer/2;
+            details.Location=new Point(left,wrap?viewport.Bottom+ScaleX(8):middle-details.Height/2);
+            updates.Location=new Point(details.Right,details.Top);
+            start.Location=new Point(wrap?(ClientSize.Width-start.Width)/2:left+group-start.Width,
+                wrap?ClientSize.Height-start.Height-ScaleX(10):middle-start.Height/2);
+        } else {
+            details.Location=new Point(ScaleX(20),ScaleX(388));
+            updates.Location=new Point(ScaleX(101),ScaleX(388));
+            start.Location=new Point(ScaleX(492),ScaleX(385));
+        }
+        working.Location=start.Location;
+        Invalidate(true);
     }
     void PositionStatus() {
         status.Left=ScaleX(marked?65:24);

@@ -11,6 +11,69 @@ const { chromium } = createRequire(resolve(process.env.STREAMWINDOWS_BROWSER_ROO
 const css = readFileSync(new URL("../streamWindows/style.css", import.meta.url), "utf8");
 const base = "<!doctype html><meta charset=utf-8><style>*{box-sizing:border-box}body,h2,h3,p{margin:0}body{font:14px system-ui}</style>";
 
+// Layout effects need a mounted tree. Copying HTML into Chromium never runs
+// React cleanup, and scrollIntoView can return a Promise in a real browser.
+test("layout editor survives native scrolling, slot changes and unmount", async t => {
+    const tools = createRequire(resolve(process.env.STREAMWINDOWS_TEST_ROOT || ".", "package.json"));
+    const dom = resolve(process.env.STREAMWINDOWS_DOM_ROOT || ".", "node_modules");
+    const { outputFiles } = await tools("esbuild").build({
+        bundle: true, write: false, jsx: "automatic", loader: { ".css": "empty" },
+        nodePaths: [dom],
+        plugins: [{
+            name: "discord-host",
+            setup(build) {
+                build.onResolve({ filter: /^@(webpack\/common|components\/ErrorBoundary)$/ },
+                    ({ path }) => ({ path, namespace: "discord" }));
+                build.onLoad({ filter: /.*/, namespace: "discord" }, () => ({
+                    resolveDir: resolve("streamWindows"),
+                    contents: `
+                        export { default as React, useState } from "react";
+                        export { default as ReactDOM } from "react-dom";
+                        export const Modal = ({ children }) => children;
+                        export default Modal;
+                    `
+                }));
+            }
+        }],
+        stdin: { loader: "jsx", resolveDir: resolve("streamWindows"), contents: `
+            import { createRoot } from "react-dom/client";
+            import { Manager } from "./ui";
+            import * as layout from "./layout";
+            const model = {
+                ...layout, ready: true, health: [], config: {}, visibleTiles: [], getWindow: () => null,
+                subscribe: () => () => {}, revision: () => 0, profile: { presets: [], friends: [] },
+                monitors: () => [{ left: 0, top: 0, width: 2560, height: 1392 }]
+            };
+            createRoot(document.querySelector("main")).render(<Manager model={model} dialog={{}} />);
+        ` }
+    });
+    const browser = await chromium.launch({ args: ["--mute-audio"] });
+    t.after(() => browser.close());
+    const page = await browser.newPage();
+    await page.route("**/*", route => route.abort());
+    const errors = [];
+    page.on("pageerror", e => errors.push(e.message));
+    await page.setContent(base + "<style>" + css + "</style><main></main>");
+    await page.addScriptTag({ content: outputFiles[0].text });
+    const click = name => page.getByRole("button", { name, exact: true }).click({ timeout: 3000 });
+    const selected = page.getByLabel("Selected slot");
+    await click("Design a layout");
+    await click("Add custom slot");
+    await click("Add custom slot");
+    assert.deepEqual(errors, []);
+    assert.equal(await selected.inputValue(), "1");
+    await selected.selectOption("0");
+    await click("Remove slot");
+    assert.equal(await selected.locator("option").count(), 1);
+    await click("Cancel");
+    await click("Design layout");
+    await page.getByLabel("Template for display 1").selectOption("Side by side");
+    await selected.selectOption("1");
+    await click("Cancel");
+    assert.ok(await page.getByText("Design layout", { exact: true }).isVisible());
+    assert.deepEqual(errors, []);
+});
+
 function snapshot(element) {
     const clone = element.cloneNode(true);
     const values = element.querySelectorAll("input,select");

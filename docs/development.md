@@ -66,7 +66,7 @@ Both commands include the React DOM and [simulated call tests](#simulated-discor
 
 Keep the names of all packaged plugin files in [plugin-files.txt](../plugin-files.txt), one filename per line, with LF endings. The installers and packaging scripts read this list. Preserve previous build hashes separately for upgrade checks.
 
-Both commands check the minified module graph for cycles and run 250 open and return rounds in one session with garbage collection enabled. The second command extracts historical sources into a temporary folder, including the v1.1.1 helper, the ten files listed in the v1.1.2 Test Build 2 manifest and the complete v1.1.2, v1.1.3, v1.1.4 and v1.1.5 releases. It leaves the branch and working files in place. Run both commands from a linked worktree to test that worktree's changes. If a shallow clone lacks a required revision, fetch the missing history before running the full suite.
+Both commands check the minified module graph for cycles and run 250 open and return rounds in one session with garbage collection enabled. The second command extracts historical sources into a temporary folder, including the v1.1.1 helper, the ten files listed in the v1.1.2 Test Build 2 manifest and the complete v1.1.2, v1.1.3, v1.1.4, v1.1.5 and v1.2.0 releases. It leaves the branch and working files in place. Run both commands from a linked worktree to test that worktree's changes. If a shallow clone lacks a required revision, fetch the missing history before running the full suite.
 
 ### Simulated Discord calls
 
@@ -88,16 +88,16 @@ For optional browser checks, install Playwright alongside the tools above by add
 node scripts/check.mjs --appearance
 ```
 
-The browser renders snapshots from the simulated call and measures what fits in the manager and popouts. It checks keyboard controls, contrast and click targets on black and white video backgrounds. The call suite tests the React event handlers and changes to the model.
+The browser mounts the React layout editor to exercise native scrolling, slot changes and cleanup. It also renders snapshots from the simulated call and measures what fits in the manager and popouts. It checks keyboard controls, contrast and click targets on black and white video backgrounds. The call suite tests the React event handlers and changes to the model.
 
 The command `node scripts/check.mjs --call` compiles the current renderer and Electron helper in memory. It fails if the test tools are missing. It looks for React and jsdom in `dist/dom-tools` and the repository root. Set `STREAMWINDOWS_DOM_ROOT` to use another directory. `STREAMWINDOWS_TEST_ROOT` still takes priority for esbuild.
 
 | [Windows checklist](../native/TESTING.md#windows-and-equicord-regression-checks) | What the harness checks |
 | --- | --- |
-| 1, 4, 6, 13 | Three shares, odd work areas, shared edges at 125% and 150%, negative origins, moves across three displays, disconnect and rescale, saved positions and delayed frames after a 4:3 resize |
+| 1, 4, 6, 13 | Three shares, odd work areas, shared edges at 125% and 150%, negative origins, moves across three displays, disconnect and rescale, minimized cards, saved positions and delayed frames after a 4:3 resize |
 | 2, 3, 7, 10 | Grid, focused and fullscreen media replacements, repeated manager opens, idle and hover styles, floating controls, shortcut and context menu, delayed returns |
 | 5 | Native and in-window fullscreen, Escape, borderless F11, compact handle, local activation fallback and ownership on shutdown |
-| 8, 11–13 | Camera-only calls, separate camera and share automation, the five-second camera lookup grace period, call changes, independent pins and layout assignments, cancellation and explicit reopen |
+| 8, 11–13 | Camera-only calls, separate camera and share automation, the five-second camera lookup grace period, call changes, independent pins and layout assignments, editing and saving slots with asynchronous scrolling, cancellation and explicit reopen |
 | 3, 8, 14 | Discord amplitude, connection percentages and gain at 1%, 2%, 44%, 100% and 137%, both sliders, stale reads, manual changes, solo, mute, restore, reconnect and voice isolation |
 
 To add a scenario, start with `await call(t, { shares: ["11", "12"], cameras: ["11"] })` in [call.test.mjs](../tests/call.test.mjs). The manager starts open. Use `c.click("Pop out all")` and `await c.advance(1800)` to run the pending store events and React updates. Inspect `c.pop(share("11"))` and `c.pop("11")` for the same fictional participant’s share and camera. [call.mjs](../tests/call.mjs) supplies the in-memory stores and audio connections. [desktop.mjs](../tests/desktop.mjs) supplies the clock, documents, Electron windows and displays.
