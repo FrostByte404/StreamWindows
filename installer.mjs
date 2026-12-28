@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// StreamWindows 1.2.2 - run Setup.cmd on Windows or Setup.command on macOS.
+// StreamWindows 1.2.3 - run Setup.cmd on Windows or Setup.command on macOS.
 import { rmdirSync, writeFileSync, mkdtempSync, copyFileSync, cpSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, unlinkSync } from "node:fs";
 import { createHash } from "node:crypto";
 import { spawnSync } from "node:child_process";
@@ -245,7 +245,7 @@ export function installedVersion(current) {
     if (matches(shipped08)) return "0.8.0";
     if (matches(shipped07)) return "0.7.0";
     if (matches(shipped05)) return "0.5.0";
-    if (matches(inventory(dirname(source)))) return "1.2.2";
+    if (matches(inventory(dirname(source)))) return "1.2.3";
     if (matches(shipped122)) return "1.2.2-stable";
     if (matches(shipped121)) return "1.2.1-stable";
     if (matches(shipped120)) return "1.2.0-stable";
@@ -475,20 +475,21 @@ export function verifyRenderer(name, dist, action = "install") {
     const build = ({
         snapshot111: "111_RELEASE", snapshot112a: "112_TEST1", snapshot112b: "112_TEST2",
         snapshot112rc1: "112_RELEASE", snapshot112: "112_RELEASE", snapshot113: "113_RELEASE", snapshot114: "114_RELEASE",
-        snapshot115: "115_RELEASE", snapshot120: "120_RELEASE", snapshot121: "121_RELEASE"
-    })[action] ?? "122_RELEASE";
+        snapshot115: "115_RELEASE", snapshot120: "120_RELEASE", snapshot121: "121_RELEASE", snapshot122: "122_RELEASE"
+    })[action] ?? "123_RELEASE";
     const version = build === "111_RELEASE" ? /StreamWindows 1\.1\.1(?![.\d])/
         : build.startsWith("112_") ? /StreamWindows 1\.1\.2(?![.\d])/
         : build === "113_RELEASE" ? /StreamWindows 1\.1\.3(?![.\d])/
         : build === "114_RELEASE" ? /StreamWindows 1\.1\.4(?![.\d])/
         : build === "115_RELEASE" ? /StreamWindows 1\.1\.5(?![.\d])/
         : build === "120_RELEASE" ? /StreamWindows 1\.2\.0(?![.\d])/
-        : build === "121_RELEASE" ? /StreamWindows 1\.2\.1(?![.\d])/ : /StreamWindows 1\.2\.2(?![.\d])/;
+        : build === "121_RELEASE" ? /StreamWindows 1\.2\.1(?![.\d])/
+        : build === "122_RELEASE" ? /StreamWindows 1\.2\.2(?![.\d])/ : /StreamWindows 1\.2\.3(?![.\d])/;
     const valid = action === "remove" || action === "rollback"
         ? grip === (action === "rollback") && !manager && !natives.size && !renderers.size
         : grip && manager && version.test(bundle) && natives.size === 1 && natives.has("SW_NATIVE_" + build)
             && renderers.size === 1 && renderers.has("SW_RENDERER_" + build)
-            && (!["112_RELEASE", "113_RELEASE", "114_RELEASE", "115_RELEASE", "120_RELEASE", "121_RELEASE", "122_RELEASE"].includes(build) || bundle.includes("data-sw-idle") === (action !== "snapshot112rc1"));
+            && (!["112_RELEASE", "113_RELEASE", "114_RELEASE", "115_RELEASE", "120_RELEASE", "121_RELEASE", "122_RELEASE", "123_RELEASE"].includes(build) || bundle.includes("data-sw-idle") === (action !== "snapshot112rc1"));
     if (!valid) throw Error("Unexpected StreamWindows version in " + renderer + " or " + patcher);
 }
 
@@ -518,7 +519,7 @@ export function stableSource(name, dir = join(base, "backups")) {
 export function replaceAndBuild(project, build, backupDir = join(base, "backups"), rollback = false, remove = false, move = renameSync) {
     const input = rollback ? stableSource(project.name, backupDir) : source;
     if (!input || (rollback && project.oldHash !== sha(source)))
-        throw Error("Rollback requires this 1.2.2 build and an intact 0.3.0 source backup for this client.");
+        throw Error("Rollback requires this 1.2.3 build and an intact 0.3.0 source backup for this client.");
     const { name, target, dist } = project;
     const dir = dirname(target);
     const hadBuild = existsSync(dist), hadDir = existsSync(dir);
@@ -641,13 +642,13 @@ export async function main(name, mode = "setup") {
         unlock ??= acquireLock(root);
         project = inspect(root, name);
         if (project.oldHash === sha(source) && stableSource(name)) {
-            console.log("This folder already has StreamWindows 1.2.2.");
-            const task = (await ask("Enter R to restore 0.3.0, Q to quit, or press Enter to rebuild 1.2.2: ")).toUpperCase();
+            console.log("This folder already has StreamWindows 1.2.3.");
+            const task = (await ask("Enter R to restore 0.3.0, Q to quit, or press Enter to rebuild 1.2.3: ")).toUpperCase();
             if (task === "Q") return;
             if (task && task !== "R") throw Error("Invalid choice.");
             rollback = task === "R";
         }
-        const version = rollback ? "0.3.0" : "1.2.2";
+        const version = rollback ? "0.3.0" : "1.2.3";
         const fresh = !existsSync(join(root, "node_modules", "esbuild", "package.json")) || !existsSync(rendererPath(name, project.dist));
         console.log("\nSelected: " + root + "\nPackage manager: pnpm " + project.version);
         console.log("Setup backs up the existing plugin and dist folder before rebuilding. Other plugins stay in place.");

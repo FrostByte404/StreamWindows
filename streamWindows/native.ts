@@ -59,7 +59,7 @@ export function snapshot(event: IpcMainInvokeEvent, keys: string[]) {
         if (win) windows.push({ key, id: win.id, full: win.isFullScreen(), pinned: win.isAlwaysOnTop() });
     }
     return {
-        build: "SW_NATIVE_122_RELEASE",
+        build: "SW_NATIVE_123_RELEASE",
         displays: screen.getAllDisplays().map(({ id, workArea: a }) => ({
             id, left: a.x, top: a.y, width: a.width, height: a.height
         })),

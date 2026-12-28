@@ -1,7 +1,7 @@
 name: Standalone installers
 on:
   push:
-    branches: [feature/standalone-installers, feature/v1.2.2]
+    branches: [feature/standalone-installers, feature/v1.2.3]
   workflow_dispatch:
 permissions:
   contents: read
@@ -136,7 +136,7 @@ jobs:
         run: |
           test "$(uname -m)" = "${{ matrix.arch }}"
           bash native/mac/package.sh
-          ditto -x -k dist/StreamWindows-1.2.2-macOS-${{ matrix.arch }}.zip "$RUNNER_TEMP/verify"
+          ditto -x -k dist/StreamWindows-1.2.3-macOS-${{ matrix.arch }}.zip "$RUNNER_TEMP/verify"
           app="$RUNNER_TEMP/verify/StreamWindows Installer.app"
           codesign --verify --strict "$app"
           binary="$app/Contents/MacOS/StreamWindows"
@@ -152,7 +152,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: StreamWindows-macOS-${{ matrix.arch }}
-          path: dist/StreamWindows-1.2.2-macOS-${{ matrix.arch }}.zip
+          path: dist/StreamWindows-1.2.3-macOS-${{ matrix.arch }}.zip
           if-no-files-found: error
   windows:
     runs-on: windows-latest
@@ -280,7 +280,7 @@ jobs:
         run: |
           $ErrorActionPreference = 'Stop'
           $folder = New-Item -ItemType Directory -Path "$env:RUNNER_TEMP/Single application"
-          $exe = Copy-Item -PassThru dist/StreamWindows-1.2.2-Windows.exe $folder
+          $exe = Copy-Item -PassThru dist/StreamWindows-1.2.3-Windows.exe $folder
           $p = Start-Process $exe.FullName -WorkingDirectory $folder.FullName -ArgumentList '--smoke-test' -PassThru -Wait
           if ($p.ExitCode -ne 0) { throw "Embedded resource check failed" }
           $hash = (Get-FileHash -LiteralPath $exe.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
@@ -288,7 +288,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: StreamWindows-Windows
-          path: dist/StreamWindows-1.2.2-Windows.exe
+          path: dist/StreamWindows-1.2.3-Windows.exe
           if-no-files-found: error
   verify:
     name: Verify packaged downloads
@@ -303,7 +303,7 @@ jobs:
       - name: Check extracted installer files and calculate release hashes
         run: |
           set -euo pipefail
-          files=(StreamWindows-1.2.2-Windows.exe StreamWindows-1.2.2-macOS-{arm64,x86_64}.zip)
+          files=(StreamWindows-1.2.3-Windows.exe StreamWindows-1.2.3-macOS-{arm64,x86_64}.zip)
           for file in "${files[@]}"; do
             test -s "$file" && test ! -L "$file" || exit 1
           done
