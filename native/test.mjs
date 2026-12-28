@@ -798,6 +798,22 @@ for(const name of ["Vencord","Equicord"])test(name+" checks the running loader e
 test("the installer manifest matches the exact plugin file set",()=>{
     assert.deepEqual([...pluginFiles].sort(),readdirSync(new URL("../streamWindows/",import.meta.url)).sort());
 });
+// Native startup tests exercise the row contents and transitions on each OS.
+// Keep the status and action vocabulary consistent even on a single-host run.
+for (const path of ["windows/Installer.cs", "mac/Installer.swift"]) {
+    test(path + " distinguishes installation, progress, recovery and success", () => {
+        const ui = readFileSync(new URL(path, import.meta.url), "utf8");
+        for (const label of ["Detected", "Managed", "Included in this installer", "What stays",
+            "Show full source path", "Checks", "Connecting…", "Verified", "Connection",
+            "Verification failed", "Connected", "Default shortcut after enabling"]) {
+            assert.ok(ui.includes('"' + label + '"'), "Missing distinct field or status label " + label);
+        }
+        for (const phase of ["runtime", "checks", "download", "dependencies", "build", "verify", "connect", "switch", "restore"]) {
+            assert.ok(ui.includes('"' + phase + '"'), "Missing worker phase " + phase);
+        }
+    });
+}
+
 test("v1.2.0 installer metadata, archive names and launchers match the plugin release", () => {
     const read = file => readFileSync(new URL("../" + file, import.meta.url), "utf8");
     for (const path of ["Setup.cmd", "Setup.command", "native/windows/Installer.cs", "native/mac/Installer.swift",

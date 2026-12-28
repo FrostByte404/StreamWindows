@@ -10,7 +10,7 @@ let modes = ["install", "link", "build", "remove", "rollback", "client", "restor
 let help = [
     "Build from source. Connect Discord only if it isn’t already using this build.",
     "Connect a previously built copy without downloading dependencies or rebuilding.",
-    "Build the plugin without applying it to Discord. An already connected build will update.",
+    "Only this source will be rebuilt. If Discord uses it, restart Discord to load the changes.",
     "Remove only StreamWindows from this build. Keep the client and other plugins.",
     "Rebuild using a verified 0.3.0 backup for this client. Requires an installed 1.2.0 copy.",
     "Check the latest client code and build separately. The current managed build is saved.",
@@ -40,18 +40,51 @@ func locate() -> [URL] {
     return found
 }
 
+// Resolve the review colours against the window's appearance on every redraw.
+enum SetupColor {
+    static func pair(_ light: Int, _ dark: Int) -> NSColor {
+        NSColor(name:nil) { appearance in
+            let rgb = appearance.bestMatch(from:[.darkAqua,.aqua]) == .darkAqua ? dark : light
+            return NSColor(srgbRed:CGFloat((rgb >> 16) & 255)/255, green:CGFloat((rgb >> 8) & 255)/255,
+                           blue:CGFloat(rgb & 255)/255, alpha:1)
+        }
+    }
+    static let paper = pair(0xffffff,0x191b2a), surface = pair(0xf5f7fb,0x23263a)
+    static let ink = pair(0x1c2740,0xf6f7ff), secondary = pair(0x4b5a74,0xc0c6dc)
+    static let rule = pair(0xdfe4ee,0x3c415d), primary = pair(0x4d4eca,0x5759d3)
+    static let accent = pair(0x4849b6,0xbbbfff), soft = pair(0xebedfd,0x35385c)
+    static let good = pair(0x087460,0x79e3c2), mint = pair(0xe0f6ef,0x143e3b)
+    static let warning = pair(0x8a4b00,0xffd291), amber = pair(0xfff0d6,0x4b381f)
+}
+
+final class Badge: NSTextField {
+    var success = false
+    override func draw(_ dirtyRect: NSRect) {
+        (success ? SetupColor.mint : SetupColor.soft).setFill()
+        NSBezierPath(roundedRect:bounds,xRadius:5,yRadius:5).fill()
+        super.draw(dirtyRect)
+    }
+}
+
 final class Installer: NSObject, NSApplicationDelegate, NSWindowDelegate {
     let window = NSWindow(contentRect: NSRect(x: 0,y: 0,width: 710,height: 650),
                           styleMask: [.titled,.closable,.miniaturizable], backing: .buffered, defer: false)
-    let client = NSSegmentedControl(labels: ["Vencord","Equicord"], trackingMode: .selectOne, target: nil, action: nil)
+    let client = NSPopUpButton(frame:.zero, pullsDown:false)
     let task = NSPopUpButton(frame:.zero, pullsDown:false), source = NSPopUpButton(frame:.zero, pullsDown:false), discord = NSPopUpButton(frame:.zero, pullsDown:false)
-    let progress = NSProgressIndicator(), log = NSTextView()
+    let editor = NSView(), progress = NSView(), log = NSTextView()
+    var group: NSView?
+    var marks = [NSBox](), stages = [NSTextField](), badges = [Badge]()
+    var clientKey: NSTextField!, clientValue: NSTextField!, progressKey: NSTextField!, progressBuild: NSTextField!, progressTarget: NSTextField!
+    var revealButton: NSButton!, updates: NSButton!, scanResult: NSButton!
+    var mark: NSBox!
+    let symbol = NSImageView()
+    var result = false, repairing = false
     let pathLabel = NSTextField(labelWithString:"")
     let status = NSTextField(labelWithString:"")
     var controls = [NSControl]()
     var sources = [String](), targets = [String]()
     let viewMode = NSSegmentedControl(labels:["Standard", "Advanced"], trackingMode:.selectOne, target:nil, action:nil)
-    let detected = NSTextField(labelWithString:"Detected")
+    var detected: Badge!
     var keys = [NSTextField](), values = [NSTextField]()
     var showSource: NSButton!, showApp: NSButton!, copySource: NSButton!, choose: NSButton!
     var privacy: NSButton!
@@ -71,7 +104,7 @@ final class Installer: NSObject, NSApplicationDelegate, NSWindowDelegate {
     var logURL: URL?
     var lastSetupLog: URL?
     var timer: Timer?
-    var mod: String { client.selectedSegment == 0 ? "Vencord" : "Equicord" }
+    var mod: String { client.titleOfSelectedItem ?? "Vencord" }
     var mode: String { modes[task.indexOfSelectedItem] }
     var connects: Bool { !advanced || mode == "install" || mode == "link" }
     var root: String { sources.indices.contains(source.indexOfSelectedItem) ? sources[source.indexOfSelectedItem] : "" }
@@ -82,22 +115,52 @@ final class Installer: NSObject, NSApplicationDelegate, NSWindowDelegate {
     var mustQuit: Bool { connects || mode == "client" || mode == "restore" }
     var enableHint: String { "Open Discord and enable StreamWindows in Settings → " + mod + " → Plugins." }
 
+    // An operation replaces the editor with the phase summary in the same space.
     func put(_ view: NSView, _ x: Int, _ y: Int, _ w: Int, _ h: Int) {
-        view.frame = NSRect(x: CGFloat(x), y: CGFloat(650-y-h), width: CGFloat(w), height: CGFloat(h))
+        let top = CGFloat(650-y-h) - (group?.frame.minY ?? 0)
+        view.frame = NSRect(x: CGFloat(x), y: top, width: CGFloat(w), height: CGFloat(h))
         view.autoresizingMask.insert(.minYMargin)
-        window.contentView!.addSubview(view)
+        (group ?? window.contentView!).addSubview(view)
     }
-    @discardableResult func label(_ text: String, _ x: Int, _ y: Int, _ w: Int, _ size: CGFloat = 13, secondary: Bool = false) -> NSTextField {
-        let v = NSTextField(labelWithString: text)
-        v.font = .systemFont(ofSize: size, weight: secondary ? .regular : .semibold)
-        v.textColor = secondary ? .secondaryLabelColor : .labelColor
+    @discardableResult func box(_ x:Int, _ y:Int, _ width:Int, _ height:Int, _ color:NSColor, radius:CGFloat = 0, border:Bool = false) -> NSBox {
+        let b = NSBox()
+        b.boxType = .custom
+        b.fillColor = color
+        b.cornerRadius = radius
+        b.borderWidth = border ? 1 : 0
+        b.borderColor = border ? SetupColor.rule : .clear
+        put(b,x,y,width,height)
+        return b
+    }
+    func rows(_ count:Int, at y:Int) {
+        box(30,y,650,count*44+2,SetupColor.surface,radius:9,border:true)
+        for i in 1..<count { box(47,y+44*i+1,616,1,SetupColor.rule) }
+    }
+    @discardableResult func label(_ text: String, _ x: Int, _ y: Int, _ w: Int, _ size: CGFloat = 14, secondary: Bool = false) -> NSTextField {
+        let v = NSTextField(labelWithString:text)
+        v.font = .systemFont(ofSize:size,weight:secondary ? .regular : .semibold)
+        v.textColor = secondary ? SetupColor.secondary : SetupColor.ink
         v.lineBreakMode = .byTruncatingTail
         put(v,x,y,w,Int(size)+10)
         return v
     }
-    @discardableResult func button(_ title: String, _ action: Selector, _ x: Int, _ y: Int, _ width: Int, lock: Bool = true) -> NSButton {
-        let b = NSButton(title: title, target: self, action: action)
-        b.bezelStyle = .rounded
+    func badge(_ text:String, _ x:Int, _ y:Int) -> Badge {
+        let tag = Badge(labelWithString:text)
+        tag.font = .systemFont(ofSize:12,weight:.semibold)
+        tag.textColor = SetupColor.accent
+        tag.alignment = .center
+        put(tag,x,y,80,19)
+        return tag
+    }
+    @discardableResult func button(_ title: String, _ action: Selector, _ x: Int, _ y: Int, _ width: Int, lock: Bool = true, icon: String? = nil) -> NSButton {
+        let b = NSButton(title:title,target:self,action:action)
+        b.isBordered = false
+        b.font = .systemFont(ofSize:14, weight:.medium)
+        b.contentTintColor = SetupColor.accent
+        if let name = icon {
+            b.image = NSImage(systemSymbolName:name,accessibilityDescription:nil)
+            b.imagePosition = .imageLeading
+        }
         put(b,x,y,width,34)
         if lock { controls.append(b) }
         return b
@@ -115,85 +178,123 @@ final class Installer: NSObject, NSApplicationDelegate, NSWindowDelegate {
         editMenu.addItem(withTitle: "Copy", action: #selector(NSText.copy(_:)), keyEquivalent: "c")
         editMenu.addItem(withTitle: "Select All", action: #selector(NSText.selectAll(_:)), keyEquivalent: "a")
         NSApp.mainMenu = menu
+        window.backgroundColor = SetupColor.paper
         let icon = NSImageView()
         icon.image = NSApp.applicationIconImage
         icon.imageScaling = .scaleProportionallyUpOrDown
-        put(icon,28,18,46,46)
-        label("StreamWindows",85,13,360,21)
-        label("Installer  ·  v1.2.0",86,45,320,13,secondary:true)
+        put(icon,28,18,44,44)
+        label("StreamWindows",81,15,360,21).font = .systemFont(ofSize:21,weight:.bold)
+        label("Installer  ·  v1.2.0",81,43,320,13,secondary:true)
         viewMode.selectedSegment = 0
         viewMode.target = self; viewMode.action = #selector(switchMode)
-        put(viewMode,453,25,230,32)
+        viewMode.segmentStyle = .rounded
+        viewMode.controlSize = .large
+        put(viewMode,482,21,200,38)
         controls.append(viewMode)
-        let rule = NSBox(); rule.boxType = .separator; put(rule,30,82,650,1)
+        box(30,81,650,1,SetupColor.rule)
+        mark = box(30,102,30,30,SetupColor.mint,radius:15)
+        put(symbol,36,108,18,18)
+        mark.isHidden = true; symbol.isHidden = true
+        status.font = .systemFont(ofSize:24,weight:.bold)
+        status.textColor = SetupColor.ink
         status.lineBreakMode = .byTruncatingTail
-        put(status,28,95,654,34)
-        advice.font = .systemFont(ofSize: 14)
-        advice.textColor = .secondaryLabelColor
+        put(status,28,101,652,34)
+        advice.font = .systemFont(ofSize:15)
+        advice.textColor = SetupColor.secondary
         advice.maximumNumberOfLines = 2
-        put(advice,29,132,652,42)
+        put(advice,29,137,653,39)
 
-        let sheet = NSBox()
-        sheet.boxType = .custom
-        sheet.borderColor = .separatorColor
-        sheet.fillColor = .controlBackgroundColor
-        sheet.cornerRadius = 8
-        sheet.borderWidth = 1
-        put(sheet,30,177,650,176)
-        label("Client",45,190,108,13,secondary:true)
-        client.selectedSegment = 0; client.target = self; client.action = #selector(selectClient)
-        client.segmentStyle = .rounded
-        put(client,159,184,224,32)
-        detected.textColor = .controlAccentColor
-        detected.font = .systemFont(ofSize: 12, weight: .semibold)
-        put(detected,399,191,125,20)
-        rescan = button("Rescan",#selector(scan),548,182,117)
+        put(editor,0,176,710,178)
+        group = editor
+        rows(4,at:176)
+        clientKey = label("Client",45,190,116,14,secondary:true)
+        client.addItems(withTitles:["Vencord","Equicord"])
+        client.target = self; client.action = #selector(selectClient)
+        for picker in [client,task,source,discord] {
+            picker.font = .systemFont(ofSize:14,weight:.medium)
+            picker.controlSize = .large
+            controls.append(picker)
+        }
+        put(client,169,182,140,35)
+        detected = badge("Detected",313,189)
+        clientValue = label("",171,189,490,15)
+        badges.append(badge("",173,189))
+        rescan = button("Rescan",#selector(scan),581,182,90,icon:"arrow.clockwise")
         for i in 0..<3 {
-            let row = 221 + 44*i
-            let divider = NSBox(); divider.boxType = .separator
-            put(divider,45,row,620,1)
-            keys.append(label("",45,row+13,106,13,secondary:true))
-            let value = label("",162,row+12,i == 0 ? 493 : 378,14)
+            let y = 233+44*i
+            keys.append(label("",45,y+1,118,14,secondary:true))
+            let value = label("",171,y,490,15)
             value.isSelectable = true
             values.append(value)
+            badges.append(badge("",173,y))
         }
-        showApp = button("Show path",#selector(revealApp),548,270,117,lock:false)
-        showSource = button("Show path",#selector(revealSource),548,314,117,lock:false)
-        let before = window.contentView!.subviews.count
-        task.addItems(withTitles: tasks); task.target = self; task.action = #selector(reviewTask)
-        put(task,157,228,260,32)
-        put(source,157,272,385,32)
-        choose = button("Choose…",#selector(pickSource),548,270,117)
-        put(discord,157,316,385,32)
-        locateButton = button("Locate…",#selector(pickApp),548,314,117)
-        pathLabel.textColor = .secondaryLabelColor
+        showApp = button("Show path",#selector(revealApp),573,270,100,lock:false)
+        showSource = button("Show path",#selector(revealSource),573,314,100,lock:false)
+        let before = editor.subviews.count
+        task.addItems(withTitles:tasks); task.target = self; task.action = #selector(reviewTask)
+        put(task,169,226,208,35)
+        put(source,169,270,342,35)
+        choose = button("Choose…",#selector(pickSource),573,270,100)
+        put(discord,169,314,342,35)
+        locateButton = button("Locate…",#selector(pickApp),573,314,100)
+        pathLabel.textColor = SetupColor.secondary
         pathLabel.lineBreakMode = .byTruncatingMiddle
-        pathLabel.isSelectable = true
-        put(pathLabel,162,322,376,25)
-        copySource = button("Copy path",#selector(copyFolder),548,314,117,lock:false)
-        advancedViews = Array(window.contentView!.subviews.dropFirst(before))
+        pathLabel.font = .systemFont(ofSize:14)
+        put(pathLabel,171,323,390,24)
+        revealButton = button("Show full source path",#selector(revealSource),171,314,200,lock:false)
+        revealButton.alignment = .left
+        revealButton.contentTintColor = SetupColor.secondary
+        copySource = button("Copy path",#selector(copyFolder),573,314,100,lock:false)
+        advancedViews = Array(editor.subviews.dropFirst(before))
         source.target = self; source.action = #selector(reviewTask)
         discord.target = self; discord.action = #selector(reviewTask)
-        controls += [client,task,source,discord]
-        progress.isIndeterminate = true; progress.style = .bar; progress.isHidden = true
-        put(progress,30,356,650,14)
-        let footer = NSBox(); footer.boxType = .separator; put(footer,30,372,650,1)
-        details = button("Details  ▸",#selector(toggleDetails),26,385,105,lock:false)
-        button("Check for updates",#selector(releases(_:)),133,385,180,lock:false)
-        startButton = button("Continue…",#selector(start),455,385,228)
+        group = nil
+
+        put(progress,0,176,710,178)
+        group = progress
+        for i in 0..<3 {
+            marks.append(box(30+220*i,187,210,5,SetupColor.rule))
+            stages.append(label("",30+220*i,202,210))
+        }
+        rows(2,at:248)
+        label("Build",45,262,115,14,secondary:true)
+        progressBuild = label("",171,261,490,15)
+        progressKey = label("",45,306,115,14,secondary:true)
+        progressTarget = label("",171,305,490,15)
+        group = nil
+        progress.isHidden = true
+        box(30,370,650,1,SetupColor.rule)
+        details = button("Details",#selector(toggleDetails),25,388,81,lock:false,icon:"chevron.right")
+        updates = button("Check for updates",#selector(releases(_:)),107,388,156,lock:false)
+        details.contentTintColor = SetupColor.secondary
+        updates.contentTintColor = SetupColor.secondary
+        startButton = NSButton(title:"Continue…",target:self,action:#selector(start))
+        startButton.bezelStyle = .rounded
+        startButton.bezelColor = SetupColor.primary
+        startButton.controlSize = .large
+        startButton.font = .systemFont(ofSize:15,weight:.semibold)
         startButton.keyEquivalent = "\r"
+        put(startButton,487,382,198,46)
+        controls.append(startButton)
         let first = window.contentView!.subviews.count
-        label("Setup history",30,440,154)
-        privacy = button("Privacy Settings",#selector(settings),220,433,160,lock:false)
-        installTools = button("Install Tools",#selector(tools),387,433,130)
-        openLog = button("Show full log",#selector(reveal),527,433,152,lock:false)
+        label("Setup history",29,454,162)
+        box(30,439,650,1,SetupColor.rule)
+        scanResult = button("Rescan",#selector(scan),188,445,102,icon:"arrow.clockwise")
+        privacy = button("Privacy Settings",#selector(settings),290,445,137,lock:false)
+        installTools = button("Install Tools",#selector(tools),430,445,104)
+        openLog = button("Show full log",#selector(reveal),543,445,143,lock:false,icon:"arrow.up.right.square")
+        openLog.imagePosition = .imageTrailing
+        box(30,484,650,126,SetupColor.surface,radius:6,border:true)
         let scroll = NSScrollView()
-        scroll.borderType = .bezelBorder; scroll.hasVerticalScroller = true
-        log.isEditable = false; log.isSelectable = true; log.font = .monospacedSystemFont(ofSize: 11, weight: .regular)
-        log.textContainerInset = NSSize(width: 8,height: 8)
+        scroll.borderType = .noBorder; scroll.hasVerticalScroller = true
+        scroll.backgroundColor = SetupColor.surface
+        log.backgroundColor = SetupColor.surface
+        log.textColor = SetupColor.ink
+        log.isEditable = false; log.isSelectable = true; log.font = .monospacedSystemFont(ofSize:12, weight:.regular)
+        log.textContainerInset = NSSize(width:8,height:8)
         log.autoresizingMask = [.width]; log.isVerticallyResizable = true
         log.textContainer?.widthTracksTextView = true
-        put(scroll,30,475,650,137); scroll.documentView = log
+        put(scroll,36,490,638,114); scroll.documentView = log
         log.frame = NSRect(origin:.zero, size:scroll.contentSize)
         log.string = "Setup logs stay on this Mac."
         detailViews = Array(window.contentView!.subviews.dropFirst(first))
@@ -217,11 +318,12 @@ final class Installer: NSObject, NSApplicationDelegate, NSWindowDelegate {
             fill(source, paths:sources, fallback:"New managed copy of Vencord")
             for i in [1,3,4,5,6] {
                 task.selectItem(at:i); reviewTask()
+                if i == 3 { precondition(keys[2].stringValue == "What stays" && pathLabel.stringValue.contains("other plugins")) }
                 precondition(needsSource && startButton.title == "Choose source…" && source.titleOfSelectedItem == "No existing source selected")
             }
             task.selectItem(at:2); reviewTask()
-            precondition(!locateButton.isEnabled && !discord.isEnabled && advice.stringValue.contains("already connected"))
-            precondition(locateButton.isHidden && discord.isHidden && !pathLabel.isHidden)
+            precondition(!locateButton.isEnabled && !discord.isEnabled && advice.stringValue.contains("restart Discord"))
+            precondition(locateButton.isHidden && discord.isHidden && !revealButton.isHidden && !copySource.isHidden)
             sources = ["/Test/alpha/Vencord","/Test/beta/Vencord"]
             fill(source, paths:sources, fallback:"")
             source.selectItem(at:1)
@@ -253,14 +355,20 @@ final class Installer: NSObject, NSApplicationDelegate, NSWindowDelegate {
             log.string = "SWPLAN|update|Equicord|Equicord|1.1.4-stable|Back up and update.|detected"
             showPlan()
             precondition(identified && values[0].stringValue.contains("1.1.4") && !values[0].stringValue.contains("-stable"))
-            precondition(log.string.contains("1.1.4-stable"))
+            precondition(log.string.contains("1.1.4-stable") && !detected.isHidden)
+            precondition(editor.frame == progress.frame && startButton.frame.maxY < editor.frame.minY)
+            phase("connect")
+            precondition(stages[1].stringValue.contains("Build") && stages[2].stringValue == "Connecting…")
+            precondition(progressTarget.stringValue == channel && plan == "update" && !result)
+            changed()
             quitNotice()
             precondition(waiting && startButton.title == "Check again")
             waiting = false
             log.string = "SWPLAN|ready|Equicord|Equicord|1.2.0|Open Discord."
             showPlan(); showDetails(false)
             precondition(startButton.title == "Open Discord" && !expanded && advice.stringValue.contains("Equicord"))
-            precondition(values[2].stringValue.contains("Control + Command + M"))
+            precondition(values[1].stringValue.contains("Control + Command + M") && badges[1].stringValue == "Connected")
+            precondition(keys[2].stringValue == "Source" && !showSource.isHidden && client.isHidden)
             for name in ["runtime","checks","download","dependencies","build","verify","connect","switch","restore"] {
                 let before = status.stringValue
                 phase(name)
@@ -271,9 +379,10 @@ final class Installer: NSObject, NSApplicationDelegate, NSWindowDelegate {
             log.string = "A repair failed."
             sources = ["/Test/Equicord-beta"]; fill(source,paths:sources,fallback:"")
             finished(21)
-            precondition(root == "/Test/Equicord-beta" && plan == "link" && !steps().contains("→   Build"))
+            precondition(root == "/Test/Equicord-beta" && plan == "link" && !steps().contains("Build"))
             precondition(expanded && !detailViews[0].isHidden && startButton.title == "Repair connection")
-            precondition(values[0].stringValue.contains("Verified") && values[1].stringValue.contains("unconfirmed"))
+            precondition(steps()[1] == "Verify" && keys[2].stringValue == "Source" && repairing)
+            precondition(badges[0].stringValue == "Verified" && values[1].stringValue == "Verification failed")
             precondition(privacy.isHidden && installTools.isHidden && log.string.contains("failed"))
             permissionHelp = true; updateHelp()
             precondition(!privacy.isHidden)
@@ -311,29 +420,43 @@ final class Installer: NSObject, NSApplicationDelegate, NSWindowDelegate {
         }.resume()
     }
     func state(_ title: String, warning: Bool = false, success: Bool = false) {
-        status.font = .systemFont(ofSize: 21, weight: .semibold)
-        status.stringValue = (warning ? "⚠  " : success ? "✓  " : "") + title
-        status.textColor = warning ? .systemOrange : success ? .systemGreen : .labelColor
+        let marked = warning || success
+        mark.isHidden = !marked
+        symbol.isHidden = !marked
+        mark.fillColor = warning ? SetupColor.amber : SetupColor.mint
+        symbol.image = NSImage(systemSymbolName:warning ? "exclamationmark.triangle" : "checkmark",
+                               accessibilityDescription:warning ? "Attention" : "Success")
+        symbol.contentTintColor = warning ? SetupColor.warning : SetupColor.good
+        status.frame.origin.x = marked ? 69 : 28
+        status.frame.size.width = 680-status.frame.minX
+        status.stringValue = title
     }
     @objc func toggleDetails() { showDetails(!expanded) }
     func showDetails(_ visible: Bool) {
         expanded = visible
         for view in detailViews { view.isHidden = !visible }
         updateHelp()
-        details.title = visible ? "Details  ▾" : "Details  ▸"
+        details.image = NSImage(systemSymbolName:visible ? "chevron.up" : "chevron.right",accessibilityDescription:nil)
+        details.toolTip = visible ? "Hide setup history" : "Show setup history"
         // Keep controls anchored to the title bar when the history drawer opens.
         var frame = window.frame
-        let delta: CGFloat = (visible ? 636 : 438) - window.contentView!.bounds.height
+        let delta: CGFloat = (visible ? 638 : 439) - window.contentView!.bounds.height
         frame.size.height += delta
         frame.origin.y -= delta
         window.setFrame(window.constrainFrameRect(frame, to: window.screen), display: true)
     }
     func updateHelp() {
+        scanResult.isHidden = !expanded || !result || process != nil || waiting
+        updates.isHidden = process != nil || repairing
         installTools.isHidden = !expanded || !advanced || plan != "git"
         privacy.isHidden = !expanded || !permissionHelp
         openLog.isHidden = !expanded || lastSetupLog == nil
     }
     func clearSummary() {
+        result = false; repairing = false
+        clientKey.stringValue = "Client"
+        clientValue.isHidden = true
+        for badge in badges { badge.isHidden = true }
         for item in keys + values { item.stringValue = ""; item.toolTip = nil }
         showSource.isHidden = true
         showApp.isHidden = true
@@ -352,26 +475,63 @@ final class Installer: NSObject, NSApplicationDelegate, NSWindowDelegate {
             keys[2].stringValue = "Discord"
         }
     }
+    var channel: String {
+        let name = (app as NSString).lastPathComponent
+        return name == "Discord.app" ? "Discord Stable" : (name as NSString).deletingPathExtension
+    }
+    // Each status badge gets its own space, even for a long source name.
+    func row(_ index:Int, _ text:String, note:String = "", tag:String = "", success:Bool = false, path:Bool = false) {
+        let value = index == 0 ? clientValue! : values[index-1]
+        let badge = badges[index]
+        let main = NSMutableAttributedString(string:text, attributes:[.font:NSFont.systemFont(ofSize:15,weight:.medium),
+                                                                     .foregroundColor:SetupColor.ink])
+        if !note.isEmpty {
+            main.append(NSAttributedString(string:(text.isEmpty ? "" : "   ") + note,
+                attributes:[.font:NSFont.systemFont(ofSize:13),.foregroundColor:SetupColor.secondary]))
+        }
+        value.attributedStringValue = main
+        badge.isHidden = tag.isEmpty
+        badge.success = success
+        badge.stringValue = tag
+        badge.textColor = success ? SetupColor.good : SetupColor.accent
+        let width = ceil(badge.attributedStringValue.size().width) + 16
+        let limit:CGFloat = path ? 392 : 490
+        let length = min(limit - (tag.isEmpty ? 0 : width+8),ceil(main.size().width)+5)
+        value.frame.size.width = length
+        badge.frame.size.width = width
+        badge.frame.origin.x = value.frame.maxX + 8
+        badge.needsDisplay = true
+    }
     func showSummary(_ version: String, known: Bool, repair: Bool = false) {
         let ready = plan == "ready"
-        let channel = (app as NSString).lastPathComponent
-        let name = channel == "Discord.app" ? "Discord Stable" : (channel as NSString).deletingPathExtension
-        keys[0].stringValue = repair ? "Build" : "Plugin"
-        if repair { values[0].stringValue = mod + " with StreamWindows 1.2.0   ·   Verified" }
-        else if ready { values[0].stringValue = "StreamWindows " + version + "   ·   Connected" }
-        else if version == "None" { values[0].stringValue = "StreamWindows 1.2.0   ·   New installation" }
-        else if version == "Unknown" { values[0].stringValue = "Installed version unknown   ·   Installer includes 1.2.0" }
-        else if version == "1.2.0" { values[0].stringValue = "StreamWindows 1.2.0" }
-        else { values[0].stringValue = version + "   →   1.2.0     ·     Included in this installer" }
-        keys[1].stringValue = "Discord"
-        values[1].stringValue = name + (repair ? "   ·   Connection unconfirmed" : "")
-        keys[2].stringValue = ready ? "Manager" : "Source"
-        if ready { values[2].stringValue = "Control + Command + M   ·   Default after enabling" }
-        else if !known { values[2].stringValue = "Not selected" }
-        else if root.isEmpty { values[2].stringValue = "New " + mod + " folder   ·   Managed by StreamWindows" }
-        else { values[2].stringValue = (root as NSString).lastPathComponent + "   ·   Managed" }
-        showApp.isHidden = app.isEmpty
-        showSource.isHidden = !known || ready
+        result = ready || repair
+        repairing = repair
+        clientKey.stringValue = repair ? "Build" : "Client"
+        keys[0].stringValue = repair ? "Discord" : "Plugin"
+        keys[1].stringValue = repair ? "Connection" : ready ? "Manager" : "Discord"
+        keys[2].stringValue = "Source"
+        if repair {
+            row(0,mod + " with StreamWindows 1.2.0",tag:"Verified",success:true)
+            row(1,channel,path:true)
+            row(2,"Verification failed")
+        } else if ready {
+            row(0,mod,note:"on " + channel)
+            row(1,"StreamWindows " + version,tag:"Connected",success:true)
+            row(2,"Control + Command + M",note:"Default shortcut after enabling")
+        } else {
+            row(0,"")
+            if version == "Unknown" { row(1,"Installed version unknown",note:"Installer includes 1.2.0") }
+            else if version == "None" || version == "1.2.0" { row(1,"StreamWindows 1.2.0") }
+            else { row(1,version + "    →    1.2.0",note:"Included in this installer") }
+            row(2,channel,path:true)
+        }
+        if !known { row(3,"Not selected") }
+        else if root.isEmpty { row(3,"New " + mod + " folder",note:"Managed by StreamWindows",path:true) }
+        else { row(3,(root as NSString).lastPathComponent,tag:"Managed",path:true) }
+        showApp.frame.origin.y = showSource.frame.minY + (repair ? 88 : 44)
+        showApp.isHidden = ready || app.isEmpty
+        showSource.isHidden = !known
+        clientValue.toolTip = app
         showApp.toolTip = app
         showSource.toolTip = known ? folder : nil
     }
@@ -400,7 +560,7 @@ final class Installer: NSObject, NSApplicationDelegate, NSWindowDelegate {
     }
     func quitNotice() {
         waiting = true
-        state("Quit Discord to continue", warning:true)
+        state(!advanced && plan == "update" ? "Quit Discord to update" : "Quit Discord to continue", warning:true)
         advice.stringValue = "Press Command-Q in Discord to quit it. Then check again."
         changed()
     }
@@ -413,7 +573,7 @@ final class Installer: NSObject, NSApplicationDelegate, NSWindowDelegate {
         if needsSource {
             state("Choose an existing build", warning:true)
             switch mode {
-            case "remove": advice.stringValue = "Choose the " + mod + " folder that contains the plugin you want to remove."
+            case "remove": advice.stringValue = "To remove StreamWindows, select the " + mod + " folder that contains it."
             case "link": advice.stringValue = "Choose the verified " + mod + " build you want to connect to Discord."
             case "rollback": advice.stringValue = "Choose the " + mod + " folder with StreamWindows 1.2.0 and a saved 0.3.0 copy."
             default: advice.stringValue = "Choose the managed " + mod + " folder you want to " + (mode == "client" ? "update." : "restore.")
@@ -429,21 +589,29 @@ final class Installer: NSObject, NSApplicationDelegate, NSWindowDelegate {
         }
     }
     func changed() {
-        detected.isHidden = advanced || !identified
+        client.isHidden = result
+        clientValue.isHidden = !result
+        detected.isHidden = advanced || result || !identified
         discord.isEnabled = connects && process == nil
         locateButton.isEnabled = discord.isEnabled
         discord.isHidden = !advanced || !connects
         locateButton.isHidden = discord.isHidden || needsDiscord
         choose.isHidden = !advanced || needsSource
-        pathLabel.isHidden = !advanced || connects
-        copySource.isHidden = pathLabel.isHidden || needsSource
+        let missing = needsSource && sources.count == 1
+        source.isHidden = !advanced || missing
+        values[1].isHidden = advanced && !missing
+        if missing { row(2,"",note:"No existing source selected") }
+        pathLabel.isHidden = !advanced || connects || !needsSource
+        revealButton.isHidden = !advanced || connects || needsSource
+        copySource.isHidden = revealButton.isHidden
         if advanced {
             if let i = sources.firstIndex(of:"") {
                 source.item(at:i)?.title = !["install","build"].contains(mode) ? "No existing source selected" : "New managed copy of " + mod
             }
-            keys[2].stringValue = connects ? "Discord" : needsSource ? "Required" : "Full path"
-            pathLabel.stringValue = needsSource ? "A source folder containing package.json" : folder
-            pathLabel.toolTip = needsSource ? nil : folder
+            let remove = needsSource && mode == "remove"
+            keys[2].stringValue = connects ? "Discord" : remove ? "What stays" : needsSource ? "Required" : "Full path"
+            pathLabel.stringValue = remove ? mod + " and your other plugins" : "A source folder containing package.json"
+            revealButton.toolTip = needsSource ? nil : folder
         }
         let next = recovery == "source" ? "Choose source…" : recovery == "discord" ? "Locate Discord…" : "Rescan"
         let titles = ["install":"Install StreamWindows", "update":"Update to 1.2.0", "link":"Repair connection",
@@ -454,7 +622,7 @@ final class Installer: NSObject, NSApplicationDelegate, NSWindowDelegate {
         else if needsDiscord { startButton.title = "Locate Discord…" }
         else if advanced { startButton.title = tasks[task.indexOfSelectedItem] + "…" }
         else { startButton.title = titles[plan] ?? "Rescan" }
-        rescan.isHidden = waiting || (!advanced && startButton.title == "Rescan")
+        rescan.isHidden = result || waiting || (!advanced && startButton.title == "Rescan")
         updateHelp()
     }
     func recover() {
@@ -491,7 +659,7 @@ final class Installer: NSObject, NSApplicationDelegate, NSWindowDelegate {
             advice.stringValue = "Review Details, check Git and Apple Command Line Tools and rescan."
             plan = "blocked"; changed(); showDetails(true); return
         }
-        client.selectedSegment = parts[2] == "Vencord" ? 0 : 1
+        client.selectItem(withTitle:parts[2])
         refreshSources()
         if !parts[3].isEmpty, let i = sources.firstIndex(where:{ ($0 as NSString).lastPathComponent == parts[3] }) {
             source.selectItem(at:i)
@@ -506,7 +674,7 @@ final class Installer: NSObject, NSApplicationDelegate, NSWindowDelegate {
         let titles = ["ready":"StreamWindows is connected", "git":"Command Line Tools required", "blocked":"Action needed",
                       "update":"Update StreamWindows", "link":"Connection required", "rebuild":"Rebuild required"]
         state(titles[plan] ?? "Install StreamWindows", warning:blocked, success:plan == "ready")
-        advice.stringValue = plan == "ready" ? enableHint : parts[5]
+        advice.stringValue = plan == "ready" ? enableHint : plan == "update" ? "Setup will back up the current build and keep your settings." : parts[5]
         if !blocked && plan != "ready" && running { quitNotice() }
         let sourceName = known ? folder : "Not selected"
         log.string = "Setup check · \(mod) · \(plan)\nPlugin build  \(parts[4])\nDiscord  \(app)\nSource  " + sourceName
@@ -533,7 +701,10 @@ final class Installer: NSObject, NSApplicationDelegate, NSWindowDelegate {
                     parent = (parent as NSString).deletingLastPathComponent
                 }
                 let prefix = matches.count > 1 ? String(index+1) + " · " : ""
-                title = prefix + suffix
+                let parts = path.split(separator:"/")
+                if matches.count == 1 && parts.count > 3 {
+                    title = "/" + String(parts[0]) + "/…/" + String(parts[parts.count-2]) + "/" + leaf
+                } else { title = prefix + suffix }
             }
             popup.addItem(withTitle:title)
             popup.lastItem?.toolTip = path
@@ -659,12 +830,9 @@ final class Installer: NSObject, NSApplicationDelegate, NSWindowDelegate {
             permissionHelp = false
             updateHelp()
             progress.isHidden = probing
-            state(probing ? "Checking setup…" : "Checking tools…")
-            startButton.title = probing ? "Checking…" : "Working…"
-            if !probing {
-                progress.startAnimation(nil)
-                advice.stringValue = steps()
-            }
+            editor.isHidden = !probing
+            if probing { state("Checking setup…"); startButton.title = "Checking…" }
+            else { phase("checks") }
             log.string = ""
             timer = Timer.scheduledTimer(withTimeInterval:0.5,repeats:true) { _ in self.readLog() }
         } catch {
@@ -675,27 +843,45 @@ final class Installer: NSObject, NSApplicationDelegate, NSWindowDelegate {
             changed(); showDetails(true)
         }
     }
-    func steps() -> String {
+    func steps() -> [String] {
         let action = advanced ? mode : plan
-        switch action {
-        case "link": return "Checks   →   Verify build   →   Connect"
-        case "restore": return "Checks   →   Verify backup   →   Restore"
-        case "client": return "Checks   →   Download   →   Build   →   Verify   →   Switch"
-        case "prepare": return "Prepare tools and check the selected installation before continuing."
-        default: return "Checks   →   Build   →   Verify" + (connects ? "   →   Connect" : "")
-        }
+        if action == "link" { return ["Checks","Verify","Connect"] }
+        if action == "restore" { return ["Checks","Restore"] }
+        if action == "prepare" { return ["Checks","Setup","Connect"] }
+        return ["Checks","Build",connects ? "Connect" : action == "client" ? "Switch" : "Verify"]
     }
     func phase(_ name: String) {
-        let titles = ["runtime":"Downloading Node.js", "checks":"Checking the selected installation",
-            "download":"Downloading " + mod, "dependencies":"Installing dependencies",
-            "build":"Building " + mod, "verify":"Verifying the desktop build",
-            "connect":"Connecting " + mod + " to Discord", "switch":"Activating the verified client",
-            "restore":"Checking and restoring the saved client"]
-        guard let title = titles[name] else { return }
-        state(title + "…")
-        if name == "connect" {
-            advice.stringValue = "The build passed verification. Keep setup open until the connection is confirmed."
+        let phases = [
+            "runtime":("Downloading Node.js","Downloading…"), "checks":("Checking the selected installation","Checking…"),
+            "download":("Downloading " + mod,"Downloading…"), "dependencies":("Installing dependencies","Installing…"),
+            "build":("Building " + mod,"Building…"), "verify":("Verifying the desktop build","Verifying…"),
+            "connect":("Connecting " + mod + " to Discord","Connecting…"), "switch":("Activating the verified client","Switching…"),
+            "restore":("Checking and restoring the saved client","Restoring…")]
+        guard let (title,active) = phases[name] else { return }
+        let names = steps()
+        let final = ["switch","restore","connect"].contains(name) || (name == "verify" && !connects && mode != "client")
+        let index = ["runtime","checks"].contains(name) ? 0 : final ? names.count-1 : 1
+        let stride = CGFloat(660/names.count)
+        for i in stages.indices {
+            let stage = stages[i], bar = marks[i]
+            bar.isHidden = i >= names.count
+            stage.isHidden = bar.isHidden
+            if stage.isHidden { continue }
+            bar.frame.origin.x = 30 + CGFloat(i)*stride
+            bar.frame.size.width = stride-10
+            stage.frame.origin.x = bar.frame.minX
+            stage.frame.size.width = bar.frame.width
+            stage.stringValue = i == index ? active : (i < index ? "✓  " : "") + names[i]
+            stage.textColor = i < index ? SetupColor.good : i == index ? SetupColor.accent : SetupColor.secondary
+            bar.fillColor = i < index ? SetupColor.good : i == index ? SetupColor.primary : SetupColor.rule
         }
+        progressBuild.stringValue = mod + (connects || mode == "build" || mode == "client" ? " with StreamWindows 1.2.0" : " · " + tasks[task.indexOfSelectedItem])
+        progressKey.stringValue = connects ? "Discord" : "Source"
+        progressTarget.stringValue = connects ? channel : (folder as NSString).lastPathComponent
+        startButton.title = active
+        state(title)
+        advice.stringValue = name == "connect" ? "The build passed verification. Keep setup open until the connection is confirmed." :
+            "Keep setup open until this operation finishes. You can follow the work in Details."
     }
     func readLog() {
         guard let url = logURL, let handle = try? FileHandle(forReadingFrom: url) else { return }
@@ -712,8 +898,8 @@ final class Installer: NSObject, NSApplicationDelegate, NSWindowDelegate {
         if log.string != text { log.string = text; log.scrollToEndOfDocument(nil) }
     }
     func finished(_ code: Int32) {
-        timer?.invalidate(); timer = nil; process = nil; readLog(); progress.stopAnimation(nil)
-        progress.isHidden = true
+        timer?.invalidate(); timer = nil; process = nil; readLog()
+        progress.isHidden = true; editor.isHidden = false
         controls.forEach { $0.isEnabled = true }
         changed()
         if probing {
@@ -755,13 +941,17 @@ final class Installer: NSObject, NSApplicationDelegate, NSWindowDelegate {
         recovery = ""; waiting = false
         let rebuild = code == 20, retry = code == 21
         if rebuild || retry {
+            if retry, let file = lastSetupLog, fm.isReadableFile(atPath:file.path) {
+                log.string = "Checked the selected installation.\n\nVerified the " + mod + " desktop build.\n\n" +
+                    "Connection verification failed. " + (permissionHelp ? "Check Privacy Settings." : "See the full log for details.")
+            }
             task.selectItem(at:rebuild ? 0 : 1)
             plan = rebuild ? "rebuild" : "link"
             advice.stringValue = rebuild ? "Rebuild the desktop client before reconnecting." :
                 "StreamWindows 1.2.0 passed the build check. Retry the connection without rebuilding."
             if !advanced {
                 showSummary("1.2.0", known:true, repair:retry)
-                if rebuild { values[0].stringValue = "Build missing or incomplete" }
+                if rebuild { row(1,"Build missing or incomplete") }
             }
         } else if code == 0 {
             if !advanced {

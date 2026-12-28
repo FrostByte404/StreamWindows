@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 using System;
 using System.IO;
+using System.Runtime.InteropServices;
 using System.Drawing;
+using System.Drawing.Drawing2D;
 using System.Diagnostics;
 using System.Text;
 using System.Windows.Forms;
@@ -55,27 +57,182 @@ sealed class Installer : Form
     static readonly string[] Hints = {
         "Build from source. Connect Discord only if it isn't already using this build.",
         "Connect a verified existing build without reinstalling dependencies or rebuilding.",
-        "Rebuild without applying to Discord. An already connected build will update.",
+        "Only this source will be rebuilt. If Discord uses it, restart Discord to load the changes.",
         "Remove StreamWindows from this build. Other plugins and the client mod stay in place.",
         "Rebuild from a verified 0.3.0 backup. Requires an existing 1.2.0 installation.",
         "Check the latest client code and build separately. The current managed build is saved.",
         "Restore the full build saved before the last client update. Keep the replaced files."
     };
+    // The native button and combo box still own focus, keyboard input and accessibility.
+    // Only the closed surfaces are painted here. High Contrast uses the system controls.
+    static bool dark;
+    static bool Contrast { get { return SystemInformation.HighContrast; } }
+    static Color Tone(int light,int night,Color system) {
+        return Contrast ? system : Color.FromArgb(unchecked((int)0xff000000) | (dark?night:light));
+    }
+    static Color Paper { get { return Tone(0xffffff,0x191b2a,SystemColors.Window); } }
+    static Color Surface { get { return Tone(0xf5f7fb,0x23263a,SystemColors.Window); } }
+    static Color Card { get { return Tone(0xffffff,0x2c3046,SystemColors.Window); } }
+    static Color Ink { get { return Tone(0x1c2740,0xf6f7ff,SystemColors.WindowText); } }
+    static Color Muted { get { return Tone(0x4b5a74,0xc0c6dc,SystemColors.WindowText); } }
+    static Color Rule { get { return Tone(0xdfe4ee,0x3c415d,SystemColors.WindowText); } }
+    static Color Indigo { get { return Tone(0x4d4eca,0x5759d3,SystemColors.Highlight); } }
+    static Color Accent { get { return Tone(0x4849b6,0xbbbfff,SystemColors.HotTrack); } }
+    static Color Soft { get { return Tone(0xebedfd,0x35385c,SystemColors.Window); } }
+    static Color Good { get { return Tone(0x087460,0x79e3c2,SystemColors.WindowText); } }
+    static Color Mint { get { return Tone(0xe0f6ef,0x143e3b,SystemColors.Window); } }
+    static int Pixels(Graphics g,int n) { return (int)Math.Round(g.DpiX*n/96); }
+    static void Round(Graphics g,Rectangle r,int radius,Color fill,Color border) {
+        int d=Math.Min(Pixels(g,radius*2),Math.Min(r.Width,r.Height)-1);
+        if(d<=0) return;
+        using(var path=new GraphicsPath()) using(var brush=new SolidBrush(fill)) using(var pen=new Pen(border)) {
+            path.AddArc(r.Left,r.Top,d,d,180,90);
+            path.AddArc(r.Right-d-1,r.Top,d,d,270,90);
+            path.AddArc(r.Right-d-1,r.Bottom-d-1,d,d,0,90);
+            path.AddArc(r.Left,r.Bottom-d-1,d,d,90,90);
+            path.CloseFigure();
+            var old=g.SmoothingMode;
+            g.SmoothingMode=SmoothingMode.AntiAlias;
+            g.FillPath(brush,path);
+            if(border!=Color.Transparent) g.DrawPath(pen,path);
+            g.SmoothingMode=old;
+        }
+    }
+    const TextFormatFlags LineStyle=TextFormatFlags.SingleLine|TextFormatFlags.VerticalCenter|
+        TextFormatFlags.NoPadding|TextFormatFlags.NoPrefix|TextFormatFlags.EndEllipsis;
+    static int Measure(Graphics g,string text,Font font) {
+        return TextRenderer.MeasureText(g,text,font,new Size(16000,1000),TextFormatFlags.NoPadding|TextFormatFlags.SingleLine|TextFormatFlags.NoPrefix).Width;
+    }
+    static void IconLine(Graphics g,string name,int x,int y,Color color) {
+        var state=g.Save();
+        g.TranslateTransform(x,y);
+        g.ScaleTransform(g.DpiX/96f,g.DpiY/96f);
+        g.SmoothingMode=SmoothingMode.AntiAlias;
+        using(var p=new Pen(color,1.65f) {StartCap=LineCap.Round,EndCap=LineCap.Round,LineJoin=LineJoin.Round}) {
+            if(name=="refresh") {
+                g.DrawArc(p,-5,-5,10,10,35,285);
+                g.DrawLines(p,new []{new Point(5,-5),new Point(5,-1),new Point(1,-1)});
+            } else if(name=="open") {
+                g.DrawLines(p,new []{new Point(5,1),new Point(5,6),new Point(-5,6),new Point(-5,-5),new Point(0,-5)});
+                g.DrawLines(p,new []{new Point(2,-6),new Point(6,-6),new Point(6,-2)});
+                g.DrawLine(p,6,-6,-1,1);
+            } else if(name=="check") {
+                g.DrawLines(p,new []{new Point(-5,0),new Point(-2,3),new Point(5,-4)});
+            } else if(name=="warning") {
+                g.DrawPolygon(p,new []{new Point(0,-7),new Point(8,6),new Point(-8,6)});
+                g.DrawLine(p,0,-2,0,1); g.DrawLine(p,0,3,0,3.3f);
+            } else {
+                if(name=="right") g.RotateTransform(-90);
+                if(name=="up") g.RotateTransform(180);
+                g.DrawLines(p,new []{new Point(-3,-1),new Point(0,2),new Point(3,-1)});
+            }
+        }
+        g.Restore(state);
+    }
+    sealed class Command : Button {
+        public string Symbol="";
+        public bool Primary,LeftAlign,Pending;
+        protected override void OnPaint(PaintEventArgs e) {
+            if(Contrast) {base.OnPaint(e);return;}
+            var g=e.Graphics;
+            bool hover=Enabled && ClientRectangle.Contains(PointToClient(MousePosition));
+            g.Clear(BackColor);
+            if(Primary) Round(g,ClientRectangle,6,hover?Color.FromArgb(62,63,175):Indigo,Color.Transparent);
+            else if(Pending) Round(g,ClientRectangle,6,Surface,Rule);
+            else if(hover) Round(g,ClientRectangle,5,Soft,Color.Transparent);
+            int offset=Symbol==""?0:Pixels(g,20);
+            int x=LeftAlign?0:(Width-Measure(g,Text,Font)-offset)/2;
+            var ink=Enabled?ForeColor:Muted;
+            if(Symbol!="") IconLine(g,Symbol,Symbol=="open"?Width-x-offset/2:x+offset/2,Height/2,ink);
+            if(Symbol!="open") x+=offset;
+            TextRenderer.DrawText(g,Text,Font,new Rectangle(x,0,Width-x,Height),ink,LineStyle);
+            if(Focused && ShowFocusCues) ControlPaint.DrawFocusRectangle(g,Rectangle.Inflate(ClientRectangle,-4,-4),ink,Primary?Indigo:BackColor);
+        }
+    }
+    sealed class Picker : ComboBox {
+        public Picker() {
+            if(Contrast) return;
+            DrawMode=DrawMode.OwnerDrawFixed;
+            FlatStyle=FlatStyle.Flat;
+            SetStyle(ControlStyles.UserPaint|ControlStyles.OptimizedDoubleBuffer,true);
+        }
+        protected override void OnPaint(PaintEventArgs e) {
+            if(Contrast) { base.OnPaint(e);return; }
+            var g=e.Graphics;
+            g.Clear(Surface);
+            Round(g,ClientRectangle,5,Card,Focused || DroppedDown ? Accent : Rule);
+            int pad=Pixels(g,11);
+            TextRenderer.DrawText(g,GetItemText(SelectedItem),Font,new Rectangle(pad,0,Width-4*pad,Height),Ink,LineStyle);
+            IconLine(g,"down",Width-Pixels(g,17),Height/2,Ink);
+        }
+        protected override void OnDrawItem(DrawItemEventArgs e) {
+            if(e.Index<0) return;
+            e.DrawBackground();
+            var r=Rectangle.Inflate(e.Bounds,-Pixels(e.Graphics,8),0);
+            TextRenderer.DrawText(e.Graphics,GetItemText(Items[e.Index]),Font,r,e.ForeColor,LineStyle);
+            e.DrawFocusRectangle();
+        }
+        protected override void OnSelectedIndexChanged(EventArgs e) {base.OnSelectedIndexChanged(e);Invalidate();}
+        protected override void OnGotFocus(EventArgs e) {base.OnGotFocus(e);Invalidate();}
+        protected override void OnLostFocus(EventArgs e) {base.OnLostFocus(e);Invalidate();}
+        protected override void OnDropDownClosed(EventArgs e) {base.OnDropDownClosed(e);Invalidate();}
+    }
+    sealed class ValueLine : Label {
+        public string Note="",Badge="";
+        public Font NoteFont,BadgeFont;
+        bool good;
+        public void Set(string value,string note="",string badge="",bool success=false) {
+            Text=value; Note=note; Badge=badge; good=success;
+            AccessibleName=(value+" "+note+" "+badge).Trim();
+            Invalidate();
+        }
+        protected override void OnPaint(PaintEventArgs e) {
+            var g=e.Graphics;
+            int gap=Pixels(g,8), x=0;
+            string extra=Badge!=""?Badge:Note;
+            Font small=Badge!=""?BadgeFont:NoteFont;
+            int w=extra==""?0:Measure(g,extra,small)+(Badge!=""?gap*2:0);
+            if(Text!="") {
+                int available=Width-(w>0?w+gap:0);
+                TextRenderer.DrawText(g,Text,Font,new Rectangle(0,0,available,Height),Ink,LineStyle);
+                x=Math.Min(available,Measure(g,Text,Font))+gap;
+            }
+            if(w==0) return;
+            int h=Pixels(g,22);
+            var box=new Rectangle(x,(Height-h)/2,w,h);
+            if(Badge!="") {
+                Round(g,box,5,good?Mint:Soft,Color.Transparent);
+                box.Inflate(-gap,0);
+            }
+            TextRenderer.DrawText(g,extra,small,box,Badge==""?Muted:good?Good:Accent,LineStyle);
+        }
+    }
+
     readonly ComboBox mod, task, source, discord;
-    readonly Label status, advice, detected, pathLabel, working, modeLabel;
-    readonly Label[] keys=new Label[3], values=new Label[3];
+    readonly Label status, advice, clientKey, mark, pathLabel;
+    readonly ValueLine detected, clientValue;
+    readonly Label[] keys=new Label[3];
+    readonly ValueLine[] values=new ValueLine[3];
     readonly TextBox log;
-    readonly Button start, locate, choose, rescan, details, openLog, git, showApp, showSource, copySource;
     readonly Label history;
+    bool logIncomplete,permissionHelp;
+    readonly Command start, working, locate, choose, rescan, details, openLog, git, showApp, showSource, copySource, reveal, updates, scanResult;
     readonly ToolTip paths=new ToolTip();
-    readonly Font headline=new Font("Segoe UI",17,FontStyle.Bold);
-    readonly Font valueFont=new Font("Segoe UI",10,FontStyle.Bold);
+    readonly Font headline=new Font("Segoe UI",18.75f,FontStyle.Bold);
+    readonly Font brand=new Font("Segoe UI",15.75f,FontStyle.Bold);
+    readonly Font valueFont=new Font("Segoe UI Semibold",11.25f);
+    readonly Font actionFont=new Font("Segoe UI Semibold",10.5f);
+    readonly Font noteFont=new Font("Segoe UI",9.75f);
+    readonly Font chipFont=new Font("Segoe UI Semibold",9);
     readonly RadioButton standardMode, advancedMode;
-    readonly Panel sheet;
-    readonly ProgressBar progress;
+    readonly Panel sheet,progress,logFrame;
+    readonly Label[] stages=new Label[3];
+    readonly Label progressKey,progressTarget,progressBuild;
+    bool result,repairing,warningMark;
+    int currentStage,stageCount;
     readonly List<Control> inputs = new List<Control>();
     readonly Control[] advancedViews;
-    bool expanded, dark, probing, selecting, busy, waiting, identified;
+    bool expanded, probing, selecting, busy, waiting, identified;
     string recovery="", plan="blocked", logFile;
     bool Advanced { get { return advancedMode.Checked; } }
     string Mode { get { return Modes[task.SelectedIndex]; } }
@@ -107,103 +264,170 @@ sealed class Installer : Form
                 parent=Path.GetDirectoryName(parent);
             }
         }
-        if(leaf.Length>44) leaf=leaf.Substring(0,19)+"…"+leaf.Substring(leaf.Length-24);
-        return prefix+leaf+"    ·    "+Path.GetPathRoot(path)+"…";
+        if(leaf.Length>32) leaf=leaf.Substring(0,12)+"…"+leaf.Substring(leaf.Length-19);
+        var root=Path.GetPathRoot(path);
+        var parts=path.Substring(root.Length).Split(Path.DirectorySeparatorChar);
+        if(matches.Length>1) return prefix+leaf;
+        if(parts.Length<3 && path.Length<=34) return path;
+        // Never spend the whole field on an unusually long drive or parent name.
+        string compact=root+parts[0]+"\\…\\"+(parts.Length>3?parts[parts.Length-2]+"\\":"")+leaf;
+        return compact.Length<=39?compact:leaf;
     }
 
     T Add<T>(T c,int x,int y,int w,int h) where T:Control {
         c.SetBounds(x,y,w,h); Controls.Add(c); return c;
     }
-    Label TextLine(string title,int x,int y,int w,int h,bool strong=false) {
+    Label TextLine(string title,int x,int y,int w,int h,Font font=null) {
         return Add(new Label {Text=title,TextAlign=ContentAlignment.MiddleLeft,UseMnemonic=false,AutoEllipsis=true,
-            BackColor=Color.Transparent,ForeColor=strong? Color.FromArgb(28,43,66): Color.FromArgb(65,79,99),
-            Font=strong ? valueFont : Font},x,y,w,h);
+            BackColor=y>=176 && y<354?Surface:Paper,ForeColor=Muted,Font=font??Font},x,y,w,h);
+    }
+    ValueLine Value(int x,int y,int width) {
+        return Add(new ValueLine{Font=valueFont,NoteFont=noteFont,BadgeFont=chipFont,BackColor=Surface,UseMnemonic=false},x,y,width,40);
     }
     ComboBox SelectBox(string name,int y,int width,bool folder=false) {
-        var c=Add(new ComboBox {DropDownStyle=ComboBoxStyle.DropDownList,AccessibleName=name,
-            DropDownWidth=folder?620:width,FormattingEnabled=folder},162,y,width,30);
+        var c=Add(new Picker {DropDownStyle=ComboBoxStyle.DropDownList,AccessibleName=name,
+            Font=actionFont,ItemHeight=23,ForeColor=Ink,BackColor=Card,
+            DropDownWidth=folder?620:width,FormattingEnabled=folder},173,y,width,31);
         if(folder) {
             c.Format+=delegate(object sender,ListControlConvertEventArgs e) { e.Value=ShortPath((string)e.ListItem,c); };
             c.SelectedIndexChanged+=delegate { paths.SetToolTip(c,c.SelectedItem as string); };
         }
         inputs.Add(c); return c;
     }
-    RadioButton ModeButton(string title,int x) {
-        var button=Add(new RadioButton{Text=title,Appearance=Appearance.Button,FlatStyle=FlatStyle.Flat,
-            TextAlign=ContentAlignment.MiddleCenter,UseVisualStyleBackColor=false},x,26,100,34);
-        button.FlatAppearance.BorderSize=1;
-        inputs.Add(button);
-        return button;
+    RadioButton ModeButton(string title,int x,int w) {
+        var b=Add(new RadioButton{Text=title,Appearance=Appearance.Button,FlatStyle=Contrast?FlatStyle.System:FlatStyle.Flat,
+            TextAlign=ContentAlignment.MiddleCenter,UseVisualStyleBackColor=false,BackColor=Surface},x,25,w,30);
+        if(!Contrast) b.Paint+=delegate(object sender,PaintEventArgs e) {
+            var g=e.Graphics;
+            g.Clear(Surface);
+            if(b.Checked) Round(g,b.ClientRectangle,4,Card,Rule);
+            else if(b.Enabled && b.ClientRectangle.Contains(b.PointToClient(MousePosition))) Round(g,b.ClientRectangle,4,Soft,Color.Transparent);
+            TextRenderer.DrawText(g,title,b.Checked?actionFont:Font,b.ClientRectangle,b.Checked?Ink:Muted,LineStyle|TextFormatFlags.HorizontalCenter);
+            if(b.Focused && ShowFocusCues) ControlPaint.DrawFocusRectangle(g,Rectangle.Inflate(b.ClientRectangle,-3,-3),Ink,Card);
+        };
+        inputs.Add(b);
+        return b;
     }
-    Button Btn(string name,int x,int y,int w,EventHandler click,bool disable=true) {
-        var b=Add(new Button {Text=name,FlatStyle=FlatStyle.Flat,BackColor=Color.FromArgb(239,241,248),
-            ForeColor=Color.FromArgb(40,51,77),UseVisualStyleBackColor=false},x,y,w,34);
-        b.FlatAppearance.BorderSize=0;
+    Command Btn(string name,int x,int y,int w,EventHandler click,bool disable=true,string symbol="") {
+        var b=Add(new Command {Text=name,FlatStyle=Contrast?FlatStyle.System:FlatStyle.Flat,BackColor=y>=176 && y<354?Surface:Paper,
+            Font=actionFont,ForeColor=Accent,Symbol=symbol,UseVisualStyleBackColor=false},x,y,w,34);
         b.Click+=click;
         if(disable) inputs.Add(b);
         return b;
     }
+    [DllImport("shell32.dll",CharSet=CharSet.Unicode)]
+    static extern int SHDefExtractIcon(string file,int index,uint flags,out IntPtr large,IntPtr small,uint size);
+    [DllImport("user32.dll")]
+    static extern bool DestroyIcon(IntPtr icon);
+    [DllImport("dwmapi.dll")]
+    static extern int DwmSetWindowAttribute(IntPtr hwnd,int attribute,ref int value,int bytes);
+
+    // Use the 40px artwork already in the EXE instead of enlarging the shell's 32px icon.
+    static Bitmap Logo() {
+        IntPtr icon;
+        if(SHDefExtractIcon(Application.ExecutablePath,0,0,out icon,IntPtr.Zero,40)==0 && icon!=IntPtr.Zero) {
+            try { using(var image=System.Drawing.Icon.FromHandle(icon)) return image.ToBitmap(); }
+            finally { DestroyIcon(icon); }
+        }
+        using(var fallback=System.Drawing.Icon.ExtractAssociatedIcon(Application.ExecutablePath))
+            return fallback==null?null:fallback.ToBitmap();
+    }
+    protected override void OnHandleCreated(EventArgs e) {
+        base.OnHandleCreated(e);
+        if(dark && !Contrast) {
+            // Older Windows versions ignore the dark title bar request.
+            const int DWMWA_USE_IMMERSIVE_DARK_MODE=20;
+            int enabled=1;
+            DwmSetWindowAttribute(Handle,DWMWA_USE_IMMERSIVE_DARK_MODE,ref enabled,sizeof(int));
+        }
+    }
     Installer(bool smoke) {
+        try {
+            object light=Microsoft.Win32.Registry.GetValue(
+                @"HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize","AppsUseLightTheme",1);
+            dark=Object.Equals(light,0);
+        } catch(System.Security.SecurityException) { dark=false; }
         Text="StreamWindows Installer"; StartPosition=FormStartPosition.CenterScreen;
         FormBorderStyle=FormBorderStyle.FixedSingle; MaximizeBox=false;
-        Font=new Font("Segoe UI",10); BackColor=Color.White;
+        Font=new Font("Segoe UI",10.5f); BackColor=Paper; DoubleBuffered=true;
         AutoScaleDimensions=new SizeF(96,96); AutoScaleMode=AutoScaleMode.Dpi;
-        ClientSize=new Size(710,660);
-        using(var logo=System.Drawing.Icon.ExtractAssociatedIcon(Application.ExecutablePath)) {
-            if(logo!=null) Add(new PictureBox{Image=logo.ToBitmap(),SizeMode=PictureBoxSizeMode.Zoom},29,20,42,42);
-        }
-        TextLine("StreamWindows",84,13,360,33,true).Font=headline;
-        TextLine("Installer   ·   v1.2.0",86,46,330,23);
-        standardMode=ModeButton("Standard",480);
-        advancedMode=ModeButton("Advanced",580);
+        ClientSize=new Size(710,638);
+        var logo=Add(new PictureBox {Image=Logo(),SizeMode=PictureBoxSizeMode.Zoom},30,20,40,40);
+        logo.Disposed+=delegate { if(logo.Image!=null) logo.Image.Dispose(); };
+        TextLine("StreamWindows",78,15,360,28,brand).ForeColor=Ink;
+        TextLine("Installer  ·  v1.2.0",79,42,330,21,noteFont);
+        standardMode=ModeButton("Standard",488,91);
+        advancedMode=ModeButton("Advanced",580,96);
         standardMode.Checked=true;
-        modeLabel=TextLine("",480,26,200,34,true);
-        modeLabel.TextAlign=ContentAlignment.MiddleRight;
-        modeLabel.Visible=false;
-        status=TextLine("",28,92,654,37,true);
-        status.Font=headline;
-        advice=TextLine("",29,129,652,44);
+        mark=TextLine("",30,102,30,30);
+        mark.Visible=false;
+        mark.Paint+=DrawMark;
+        status=TextLine("",24,99,656,37,headline);
+        status.ForeColor=Ink;
+        advice=TextLine("",27,137,655,39);
+        advice.Font=new Font("Segoe UI",11.25f);
+        advice.TextAlign=ContentAlignment.TopLeft;
 
-        // The two modes share the same four rows, including the client selector.
-        TextLine("Client",45,179,110,40);
-        mod=SelectBox("Client",186,175);
+        sheet=Add(new Panel{BackColor=Paper},30,176,650,178);
+        sheet.Paint+=delegate(object sender,PaintEventArgs e){ DrawRows(e.Graphics,sheet.ClientRectangle,4); };
+        clientKey=TextLine("Client",45,179,114,40);
+        mod=SelectBox("Client",184,132);
         mod.Items.AddRange(new object[]{"Vencord","Equicord"}); mod.SelectedIndex=0;
-        detected=TextLine("Detected",375,179,164,40,true);
-        rescan=Btn("Rescan",558,182,105,delegate { Scan(); });
+        detected=Value(313,179,135); detected.Set("", "", "Detected");
+        clientValue=Value(173,179,485);
+        rescan=Btn("Rescan",584,182,86,delegate { Scan(); },true,"refresh");
         for(int i=0;i<3;i++) {
-            keys[i]=TextLine("",45,223+44*i,110,40);
-            values[i]=TextLine("",162,223+44*i,490,40,true);
+            keys[i]=TextLine("",45,223+44*i,119,40);
+            values[i]=Value(173,223+44*i,490);
         }
-        showApp=Btn("Show path",558,270,105,delegate { ShowPath("Discord",DiscordPath); },false);
-        showSource=Btn("Show path",558,314,105,delegate { ShowPath("Source",SourceFolder); },false);
+        showApp=Btn("Show path",577,270,100,delegate { ShowPath("Discord",DiscordPath); },false);
+        showSource=Btn("Show path",577,314,100,delegate { ShowPath("Source",SourceFolder); },false);
         int before=Controls.Count;
-        task=SelectBox("Action",230,265); task.Items.AddRange(Tasks); task.SelectedIndex=0;
-        source=SelectBox("Source",274,385,true);
-        choose=Btn("Choose…",558,270,105,delegate { PickSource(); });
-        discord=SelectBox("Discord",318,385,true);
-        locate=Btn("Locate…",558,314,105,delegate { PickDiscord(); });
-        copySource=Btn("Copy path",558,314,105,delegate { CopyPath(SourceFolder); },false);
-        pathLabel=TextLine("",162,311,386,40);
+        task=SelectBox("Action",228,198); task.Items.AddRange(Tasks); task.SelectedIndex=0;
+        source=SelectBox("Source",272,333,true);
+        choose=Btn("Choose…",575,270,100,delegate { PickSource(); });
+        discord=SelectBox("Discord",316,333,true);
+        locate=Btn("Locate…",575,314,100,delegate { PickDiscord(); });
+        copySource=Btn("Copy path",576,314,100,delegate { CopyPath(SourceFolder); },false);
+        reveal=Btn("Show full source path",173,314,184,delegate { ShowPath("Source",SourceFolder); },false);
+        reveal.LeftAlign=true; reveal.ForeColor=Muted; reveal.Font=Font;
+        pathLabel=TextLine("",171,311,388,40);
         advancedViews=Controls.Cast<Control>().Skip(before).ToArray();
-        sheet=Add(new Panel(),30,177,650,176);
-        sheet.SendToBack();
-        progress=Add(new ProgressBar{Style=ProgressBarStyle.Marquee,Visible=false},30,361,650,6);
-        details=Btn("Details  ▸",30,385,104,delegate { ShowDetails(!expanded); },false);
-        Btn("Check for updates",144,385,168,CheckUpdates,false);
-        start=Btn("Continue",459,385,221,Run);
-        start.BackColor=Color.FromArgb(73,79,195); start.ForeColor=Color.White;
-        working=TextLine("",459,385,221,34,true);
-        working.TextAlign=ContentAlignment.MiddleCenter;
+        // Keep the entire editor out of the tab order while the progress view is shown.
+        foreach(var child in Controls.Cast<Control>().Skip(Controls.IndexOf(sheet)+1).ToArray()) {
+            child.Location=new Point(child.Left-sheet.Left,child.Top-sheet.Top);
+            sheet.Controls.Add(child);
+        }
+        progress=Add(new Panel{BackColor=Paper,Visible=false},30,176,650,178);
+        progress.Paint+=DrawProgress;
+        for(int i=0;i<3;i++) stages[i]=StageText("",i*220,13,210,actionFont);
+        StageText("Build",15,75,115,Font);
+        progressBuild=StageText("",141,75,490,valueFont);
+        progressKey=StageText("",15,119,115,Font);
+        progressTarget=StageText("",141,119,490,valueFont);
+        progress.BringToFront();
+
+        details=Btn("Details",20,388,81,delegate { ShowDetails(!expanded); },false,"right");
+        updates=Btn("Check for updates",101,388,148,CheckUpdates,false);
+        details.ForeColor=updates.ForeColor=Muted;
+        start=Btn("Continue",492,385,188,Run);
+        start.Height=40; start.Font=valueFont; start.Primary=true; start.ForeColor=Color.White;
+        working=Add(new Command{Pending=true,Font=valueFont,Enabled=false,BackColor=Paper,ForeColor=Muted},492,385,188,40);
         working.Visible=false;
         AcceptButton=start;
 
-        history=TextLine("Setup history",30,435,295,34,true);
-        git=Btn("Get Git",422,435,110,delegate { Open("https://git-scm.com/install/windows"); },false);
-        openLog=Btn("Open full log",541,435,139,delegate { if(logFile!=null) Open(logFile); },false);
-        log=Add(new TextBox{Multiline=true,ReadOnly=true,ScrollBars=ScrollBars.Vertical,BackColor=Color.FromArgb(245,247,251),
-            ForeColor=Color.FromArgb(34,49,72),Font=new Font("Consolas",9),AccessibleName="Setup history",
-            Text="Logs stay on this PC."},30,479,650,132);
-
+        history=TextLine("Setup history",28,445,190,34,actionFont);
+        history.ForeColor=Ink;
+        scanResult=Btn("Rescan",244,445,110,delegate { Scan(); },true,"refresh");
+        git=Btn("Get Git",402,445,110,delegate { Open("https://git-scm.com/install/windows"); },false);
+        openLog=Btn("Open full log",548,445,138,delegate { if(logFile!=null) Open(logFile); },false,"open");
+        logFrame=Add(new Panel{BackColor=Paper},30,484,650,126);
+        logFrame.Paint+=delegate(object sender,PaintEventArgs e){ Round(e.Graphics,logFrame.ClientRectangle,6,Surface,Rule); };
+        log=Add(new TextBox{Multiline=true,ReadOnly=true,BorderStyle=BorderStyle.None,ScrollBars=ScrollBars.Vertical,BackColor=Surface,
+            ForeColor=Ink,Font=new Font("Consolas",9.75f),AccessibleName="Setup history",
+            Text="Logs stay on this PC."},44,498,622,98);
+        logFrame.SendToBack();
+        Paint+=DrawFrame;
         standardMode.CheckedChanged+=delegate {
             if(!standardMode.Checked) return;
             DisplayMode(); Sources(); if(!smoke) Check(false);
@@ -219,9 +443,12 @@ sealed class Installer : Form
         task.SelectedIndexChanged+=delegate { ReviewTask(); };
         source.SelectionChangeCommitted+=delegate { ReviewTask(); };
         discord.SelectionChangeCommitted+=delegate { ReviewTask(); };
-        Disposed+=delegate { paths.Dispose(); headline.Dispose(); valueFont.Dispose(); };
+        Disposed+=delegate {
+            paths.Dispose(); headline.Dispose(); valueFont.Dispose(); brand.Dispose();
+            actionFont.Dispose(); noteFont.Dispose(); chipFont.Dispose();
+        };
         FormClosing+=delegate(object sender,FormClosingEventArgs e) { if(busy) {e.Cancel=true; status.Text="Wait for the current operation to finish."; } };
-        Sources(); ApplyTheme(); DisplayMode(); Changed(); ShowDetails(false);
+        Sources(); DisplayMode(); Changed(); ShowDetails(false);
         if (!smoke) Shown+=delegate { Scan(); };
         else SmokeTest();
     }
@@ -233,15 +460,20 @@ sealed class Installer : Form
         source.Items.Clear(); source.Items.Add("New managed copy of Vencord"); source.SelectedIndex=0;
         foreach(int i in new []{1,3,4,5,6}) {
             task.SelectedIndex=i; ReviewTask();
+            if(i==3 && (keys[2].Text!="What stays" || !pathLabel.Text.Contains("other plugins")))
+                throw new InvalidOperationException("Removal summary missing.");
             if(!NeedsSource || start.Text!="Choose source…" || !((string)source.SelectedItem).Contains("existing")) throw new InvalidOperationException("Missing source action.");
         }
         task.SelectedIndex=2;
-        if(!((string)source.SelectedItem).Contains("New managed") || locate.Enabled || discord.Enabled || !advice.Text.Contains("already connected") || !start.Text.StartsWith("Build only"))
+        if(!((string)source.SelectedItem).Contains("New managed") || locate.Enabled || discord.Enabled || !advice.Text.Contains("restart Discord") || !start.Text.StartsWith("Build only"))
             throw new InvalidOperationException("Build only controls are inconsistent.");
         string parent=Path.Combine(RuntimeDir,new string('x',72));
         string first=Path.Combine(parent,"alpha","Vencord"), second=Path.Combine(parent,"beta","Vencord");
         source.Items.Add(first); source.Items.Add(second); source.SelectedItem=second;
         if(source.GetItemText(first)==source.GetItemText(second) || SourcePath!=second) throw new InvalidOperationException("Source ambiguity.");
+        source.Items.Add(Path.Combine(parent,"Vencord-nightly"));
+        if(!source.GetItemText(source.Items[3]).EndsWith("Vencord-nightly") || Steps().Contains("Connect"))
+            throw new InvalidOperationException("Build-only source or progress incorrect.");
         task.SelectedIndex=1;
         if(start.Text!="Locate Discord…") throw new InvalidOperationException("Missing location action.");
         discord.Items.Add(Path.Combine(RuntimeDir,"Discord")); discord.SelectedIndex=0; ReviewTask();
@@ -265,13 +497,21 @@ sealed class Installer : Form
         if(identified || start.Text!="Install StreamWindows") throw new InvalidOperationException("First install action.");
         log.Text="SWPLAN|update|Equicord|Equicord|1.1.4-stable|Back up and update.|detected";
         ShowPlan(); Changed();
+        if(values[0].Note!="Included in this installer" || detected.Badge!="Detected" ||
+            !sheet.Bounds.Equals(progress.Bounds) || start.Top<sheet.Bottom || mod.Left!=values[0].Left)
+            throw new InvalidOperationException("Installer layout misaligned.");
+        SetBusy(true); Phase("connect");
+        if(currentStage!=2 || stages[1].Text!="Build" || stages[2].Text!="Connecting…" ||
+            progressTarget.Text!=Channel() || plan!="update" || result)
+            throw new InvalidOperationException("Progress claimed a result before verification.");
+        SetBusy(false);
         if(!identified || !values[0].Text.Contains("1.1.4") || values[0].Text.Contains("-stable") ||
             !log.Text.Contains("1.1.4-stable")) throw new InvalidOperationException("Update summary.");
         QuitNotice();
         if(!waiting || start.Text!="Check again") throw new InvalidOperationException("Quit action.");
         log.Text="SWPLAN|ready|Equicord|Equicord|1.2.0|Open Discord.";
         ShowPlan(); Changed();
-        if(start.Text!="Open Discord" || !values[2].Text.Contains("Ctrl + Alt + M") || !advice.Text.Contains("Equicord") || expanded)
+        if(start.Text!="Open Discord" || values[0].Badge!="Connected" || values[1].Text!="Ctrl + Alt + M" || keys[2].Text!="Source" || !advice.Text.Contains("Equicord") || expanded)
             throw new InvalidOperationException("Connected summary.");
         int compact=ClientSize.Height;
         log.Text="SWPLAN|git|Vencord||Unknown|Install Git for Windows.";
@@ -288,8 +528,11 @@ sealed class Installer : Form
         source.Items.Add(second); source.SelectedItem=second;
         Finished(21);
         if(SourcePath!=second || plan!="link") throw new InvalidOperationException("Repair changed source.");
-        if(start.Text!="Repair connection" || !log.Text.Contains("failed") || !values[0].Text.Contains("Verified") ||
-            !values[1].Text.Contains("unconfirmed") || Steps().Contains("→   Build")) throw new InvalidOperationException("Lost repair context.");
+        if(start.Text!="Repair connection" || !log.Text.Contains("failed") || clientValue.Badge!="Verified" ||
+            keys[1].Text!="Connection" || values[1].Text!="Verification failed" || Steps().Contains("Build"))
+            throw new InvalidOperationException("Lost repair context.");
+        if(Steps()[1]!="Verify" || clientKey.Text!="Build" || keys[2].Text!="Source" || !repairing)
+            throw new InvalidOperationException("Repair summary missing.");
         if(!expanded || ClientSize.Height<=compact) throw new InvalidOperationException("History did not expand.");
         Finished(20);
         if(start.Text!="Rebuild and repair") throw new InvalidOperationException("Wrong rebuild action.");
@@ -340,63 +583,30 @@ sealed class Installer : Form
         if(MessageBox.Show(this,path+"\n\nCopy the full path?",name+" path",MessageBoxButtons.YesNo,
             MessageBoxIcon.Information)==DialogResult.Yes) CopyPath(path);
     }
-    void ApplyTheme() {
-        if(SystemInformation.HighContrast) {
-            sheet.BackColor=BackColor=SystemColors.Window;
-            standardMode.FlatStyle=advancedMode.FlatStyle=FlatStyle.System;
-            foreach(Control c in Controls) {
-                c.ForeColor=SystemColors.WindowText;
-                if(c is TextBox || c is Button || c is ComboBox) c.BackColor=SystemColors.Window;
-            }
-            return;
+    int ScaleX(int n) { return (int)Math.Round(n*ClientSize.Width/710.0); }
+    void DrawFrame(object sender,PaintEventArgs e) {
+        var g=e.Graphics;
+        if(!Contrast) {
+            var frame=Rectangle.Union(standardMode.Bounds,advancedMode.Bounds);
+            frame.Inflate(ScaleX(4),ScaleX(4));
+            Round(g,frame,7,Surface,Rule);
         }
-        try {
-            object light=Microsoft.Win32.Registry.GetValue(
-                @"HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize","AppsUseLightTheme",1);
-            dark=Object.Equals(light,0);
-        } catch(System.Security.SecurityException) { dark=false; }
-        var surface=dark ? Color.FromArgb(35,38,58) : Color.FromArgb(245,247,251);
-        var rule=dark ? Color.FromArgb(60,65,93) : Color.FromArgb(220,225,237);
-        var accent=dark ? Color.FromArgb(188,193,255) : Color.FromArgb(68,70,175);
-        if(dark) BackColor=Color.FromArgb(25,27,42);
-        sheet.BackColor=surface;
-        sheet.Paint+=delegate(object sender,PaintEventArgs e) {
-            using(var pen=new Pen(rule)) {
-                for(int i=1;i<=3;i++) e.Graphics.DrawLine(pen,12,i*sheet.Height/4,sheet.Width-12,i*sheet.Height/4);
-                e.Graphics.DrawRectangle(pen,0,0,sheet.Width-1,sheet.Height-1);
-            }
-        };
-        Paint+=delegate(object sender,PaintEventArgs e) {
-            using(var pen=new Pen(rule)) {
-                int y=progress.Bottom+4;
-                e.Graphics.DrawLine(pen,sheet.Left,y,sheet.Right,y);
-                y=status.Top-10;
-                e.Graphics.DrawLine(pen,sheet.Left,y,sheet.Right,y);
-            }
-        };
-        foreach(Control c in Controls) {
-            if(c is Label) {
-                if(c.Top>=sheet.Top && c.Top<sheet.Bottom) c.BackColor=surface;
-                if(dark) c.ForeColor=c.Font.Bold?Color.White:Color.FromArgb(192,198,220);
-            }
-            if(dark && (c is TextBox || c is Button || c is ComboBox)) {
-                c.BackColor=Color.FromArgb(44,48,70);
-                c.ForeColor=Color.White;
-                if(c is ComboBox) ((ComboBox)c).FlatStyle=FlatStyle.Flat;
-            }
+        using(var pen=new Pen(Rule)) {
+            foreach(int y in new []{80,370,439}) g.DrawLine(pen,sheet.Left,ScaleX(y),sheet.Right,ScaleX(y));
         }
-        foreach(var button in new []{rescan,showApp,showSource,locate,copySource,details}) {
-            button.ForeColor=accent;
-            button.BackColor=button==details ? BackColor : surface;
+    }
+    static void DrawRows(Graphics g,Rectangle box,int rows) {
+        Round(g,box,9,Surface,Rule);
+        using(var pen=new Pen(Rule)) for(int i=1;i<rows;i++) {
+            int y=box.Top+1+i*(box.Height-2)/rows;
+            g.DrawLine(pen,box.Left+Pixels(g,17),y,box.Right-Pixels(g,17),y);
         }
-        foreach(var mode in new []{standardMode,advancedMode}) {
-            mode.FlatAppearance.BorderColor=rule;
-            mode.BackColor=surface;
-            mode.ForeColor=dark ? Color.White : Color.FromArgb(28,43,66);
-            mode.FlatAppearance.CheckedBackColor=dark ? Color.FromArgb(67,70,122) : Color.FromArgb(224,226,255);
-        }
-        detected.ForeColor=accent;
-        start.BackColor=dark?Color.FromArgb(87,89,211):Color.FromArgb(73,79,195);
+    }
+    void DrawMark(object sender,PaintEventArgs e) {
+        var g=e.Graphics;
+        Round(g,mark.ClientRectangle,15,warningMark?Tone(0xfff0d6,0x4b381f,SystemColors.Window):Mint,Color.Transparent);
+        IconLine(g,warningMark?"warning":"check",mark.Width/2,mark.Height/2,
+            warningMark?Tone(0x8a4b00,0xffd291,SystemColors.WindowText):Good);
     }
     void DisplayMode() {
         foreach(var c in advancedViews) c.Visible=Advanced;
@@ -408,58 +618,79 @@ sealed class Installer : Form
         identified=waiting=false;
     }
     void ClearSummary() {
-        foreach(var label in keys.Concat(values)) label.Text="";
-        showSource.Visible=showApp.Visible=detected.Visible=false;
+        result=repairing=false;
+        clientKey.Text="Client";
+        foreach(var label in keys) label.Text="";
+        foreach(var row in values) row.Set("");
+        showSource.Visible=showApp.Visible=detected.Visible=clientValue.Visible=false;
+    }
+    string Channel() {
+        switch(Path.GetFileName(DiscordPath)) {
+            case "Discord": return "Discord Stable";
+            case "DiscordPTB": return "Discord PTB";
+            case "DiscordCanary": return "Discord Canary";
+            case "DiscordDevelopment": return "Discord Development";
+            default: return Path.GetFileName(DiscordPath);
+        }
     }
     void Summary(string version,bool known,bool repair=false) {
-        string channel=Path.GetFileName(DiscordPath);
-        if(channel=="Discord") channel="Discord Stable";
-        if(channel=="DiscordPTB") channel="Discord PTB";
-        if(channel=="DiscordCanary") channel="Discord Canary";
-        if(channel=="DiscordDevelopment") channel="Discord Development";
         bool ready=plan=="ready";
-        keys[0].Text=repair?"Build":"Plugin";
-        values[0].Text=repair ? mod.Text+" with StreamWindows 1.2.0   ·   Verified" :
-            ready ? "StreamWindows "+version+"   ·   Connected" :
-            version=="None" ? "StreamWindows 1.2.0   ·   New installation" :
-            version=="Unknown" ? "Installed version unknown   ·   Installer includes 1.2.0" :
-            version=="1.2.0" ? "StreamWindows 1.2.0" : version+"   →   1.2.0     ·     Included in this installer";
-        keys[1].Text="Discord"; values[1].Text=channel+(repair?"   ·   Connection unconfirmed":"");
-        keys[2].Text=ready?"Manager":"Source";
-        values[2].Text=ready ? "Ctrl + Alt + M   ·   Default shortcut after enabling" :
-            !known ? "Not selected" : SourcePath=="" ? "New "+mod.Text+" folder   ·   Managed by StreamWindows" :
-            Path.GetFileName(SourcePath)+"   ·   Managed";
-        values[1].Width=values[2].Width=showApp.Left-values[1].Left-6;
-        showApp.Visible=DiscordPath!="";
-        showSource.Visible=known && !ready;
+        result=ready || repair;
+        repairing=repair;
+        clientKey.Text=repair?"Build":"Client";
+        keys[0].Text=repair?"Discord":"Plugin";
+        keys[1].Text=repair?"Connection":ready?"Manager":"Discord";
+        keys[2].Text="Source";
+        clientValue.Set("");
+        if(repair) {
+            clientValue.Set(mod.Text+" with StreamWindows 1.2.0","","Verified",true);
+            values[0].Set(Channel());
+            values[1].Set("Verification failed");
+        } else if(ready) {
+            clientValue.Set(mod.Text,"on "+Channel());
+            values[0].Set("StreamWindows "+version,"","Connected",true);
+            values[1].Set("Ctrl + Alt + M","Default shortcut after enabling");
+        } else {
+            if(version=="Unknown") values[0].Set("Installed version unknown","Installer includes 1.2.0");
+            else if(version=="None" || version=="1.2.0") values[0].Set("StreamWindows 1.2.0");
+            else values[0].Set(version+"    →    1.2.0","Included in this installer");
+            values[1].Set(Channel());
+        }
+        if(!known) values[2].Set("Not selected");
+        else if(SourcePath=="") values[2].Set("New "+mod.Text+" folder","Managed by StreamWindows");
+        else values[2].Set(Path.GetFileName(SourcePath),"","Managed");
+        for(int i=0;i<3;i++) values[i].Width=ScaleX(i==2 || (repair?i==0:i==1)?390:490);
+        showApp.Top=values[repair?0:1].Top+(values[0].Height-showApp.Height)/2;
+        showApp.Visible=!ready && DiscordPath!="";
+        showSource.Visible=known;
+        paths.SetToolTip(clientValue,DiscordPath);
         paths.SetToolTip(showApp,DiscordPath); paths.SetToolTip(showSource,known ? SourceFolder : "");
-    }
-    void ModeColors() {
-        if(SystemInformation.HighContrast) return;
-        foreach(var button in new []{standardMode,advancedMode})
-            button.FlatAppearance.BorderColor=button.Checked ? (dark ? Color.FromArgb(170,177,255) : Color.FromArgb(80,81,200)) : sheet.BackColor;
     }
     void ShowDetails(bool visible) {
         expanded=visible;
-        history.Visible=log.Visible=visible;
+        history.Visible=log.Visible=logFrame.Visible=visible;
         openLog.Visible=visible && logFile!=null;
         openLog.Enabled=logFile!=null;
         git.Visible=visible && Advanced && plan=="git";
-        details.Text=visible?"Details  ▾":"Details  ▸";
-        // Use the scaled controls as anchors. Never hide the primary action below the log.
-        int margin=start.Height*2/3;
+        scanResult.Visible=visible && result && !busy && !waiting;
+        details.Symbol=visible?"up":"right";
+        details.AccessibleDescription=visible?"Hide setup history":"Show setup history";
+        details.Invalidate();
         int available=Screen.FromControl(this).WorkingArea.Height-(Height-ClientSize.Height);
-        log.Height=Math.Max(2*start.Height,Math.Min(4*start.Height,available-log.Top-margin));
-        ClientSize=new Size(ClientSize.Width,(visible?log.Bottom:start.Bottom)+margin);
+        logFrame.Height=Math.Max(2*start.Height,Math.Min(ScaleX(126),available-logFrame.Top-ScaleX(28)));
+        log.Height=logFrame.Height-2*(log.Top-logFrame.Top);
+        ClientSize=new Size(ClientSize.Width,visible?logFrame.Bottom+ScaleX(28):start.Bottom+ScaleX(14));
         if(Visible && Bounds.Bottom>Screen.FromControl(this).WorkingArea.Bottom)
             Top=Math.Max(Screen.FromControl(this).WorkingArea.Top,Screen.FromControl(this).WorkingArea.Bottom-Height);
     }
     void State(string title,bool warning=false,bool success=false) {
-        status.Font=headline;
-        status.Text=(warning?"⚠  ":success?"✓  ":"")+title;
-        status.ForeColor=SystemInformation.HighContrast?SystemColors.WindowText:
-            warning?(dark?Color.FromArgb(255,199,107):Color.FromArgb(141,74,0)):
-            success?(dark?Color.FromArgb(129,238,214):Color.FromArgb(14,110,78)):history.ForeColor;
+        warningMark=warning;
+        mark.Visible=warning || success;
+        mark.Invalidate();
+        status.Left=ScaleX(warning || success ? 65 : 24);
+        status.Width=sheet.Right-status.Left;
+        status.Text=title;
+        status.AccessibleName=(warning?"Attention. ":success?"Success. ":"")+title;
     }
     void ReviewTask() {
         if(!Advanced || busy) return;
@@ -468,7 +699,7 @@ sealed class Installer : Form
         Changed();
         if(NeedsSource) {
             State("Choose an existing build",true);
-            advice.Text=Mode=="remove" ? "Choose the "+mod.Text+" folder that contains the plugin you want to remove." :
+            advice.Text=Mode=="remove" ? "To remove StreamWindows, select the "+mod.Text+" folder that contains it." :
                 Mode=="link" ? "Choose the verified "+mod.Text+" build you want to connect to Discord." :
                 Mode=="rollback" ? "Choose the "+mod.Text+" folder with StreamWindows 1.2.0 and a saved 0.3.0 copy." :
                 "Choose the managed "+mod.Text+" folder you want to "+(Mode=="client"?"update.":"restore.");
@@ -483,13 +714,16 @@ sealed class Installer : Form
     }
     void QuitNotice() {
         waiting=true;
-        State("Quit Discord to continue",true);
+        State(!Advanced && plan=="update" ? "Quit Discord to update" : "Quit Discord to continue",true);
         advice.Text="Right-click Discord in the Windows tray and choose Quit Discord. Then check again.";
         Changed();
     }
     void Changed() {
-        ModeColors();
-        detected.Visible=!Advanced && identified;
+        mod.Visible=!result;
+        clientValue.Visible=result;
+        detected.Visible=!Advanced && !result && identified;
+        updates.Visible=!busy && !repairing;
+        scanResult.Visible=expanded && result && !busy && !waiting;
         if(waiting) start.Text="Check again";
         else if(Advanced) start.Text=NeedsSource?"Choose source…":NeedsDiscord?"Locate Discord…":task.Text+"…";
         else switch(plan) {
@@ -502,22 +736,28 @@ sealed class Installer : Form
             case "git": start.Text="Get Git"; break;
             default: start.Text=recovery=="source"?"Choose source…":recovery=="discord"?"Locate Discord…":"Rescan"; break;
         }
-        rescan.Visible=!waiting && (Advanced || start.Text!="Rescan");
+        rescan.Visible=!busy && !result && !waiting && (Advanced || start.Text!="Rescan");
         git.Visible=expanded && Advanced && plan=="git";
         discord.Enabled=locate.Enabled=Connect && !busy;
         discord.Visible=Advanced && Connect;
         locate.Visible=Advanced && Connect && !NeedsDiscord;
         choose.Visible=Advanced && !NeedsSource;
         copySource.Visible=Advanced && !Connect && !NeedsSource;
-        pathLabel.Visible=Advanced && !Connect;
+        bool missing=NeedsSource && source.Items.Count==1;
+        source.Visible=Advanced && !missing;
+        values[1].Visible=!Advanced || missing;
+        if(missing) values[1].Set("","No existing source selected");
+        pathLabel.Visible=Advanced && !Connect && NeedsSource;
+        reveal.Visible=Advanced && !Connect && !NeedsSource;
         if(Advanced) {
-            if(SourcePath=="" && source.SelectedIndex>=0) {
-                string empty=NeedsSource ? "No existing source selected" : "New managed copy of "+mod.Text;
-                if((string)source.SelectedItem!=empty) source.Items[source.SelectedIndex]=empty;
+            if(source.Items.Count>0 && !Path.IsPathRooted((string)source.Items[0])) {
+                string empty=Mode!="install" && Mode!="build" ? "No existing source selected" : "New managed copy of "+mod.Text;
+                if((string)source.Items[0]!=empty) source.Items[0]=empty;
             }
-            keys[2].Text=Connect?"Discord":NeedsSource?"Required":"Full path";
-            pathLabel.Text=NeedsSource?"A source folder containing package.json":SourceFolder;
-            paths.SetToolTip(pathLabel,NeedsSource?"":SourceFolder);
+            bool remove=NeedsSource && Mode=="remove";
+            keys[2].Text=Connect?"Discord":remove?"What stays":NeedsSource?"Required":"Full path";
+            pathLabel.Text=remove?mod.Text+" and your other plugins":"A source folder containing package.json";
+            paths.SetToolTip(reveal,NeedsSource?"":SourceFolder);
         }
         openLog.Visible=expanded && logFile!=null;
         openLog.Enabled=logFile!=null;
@@ -587,7 +827,7 @@ sealed class Installer : Form
             plan=="blocked"?"Action needed":plan=="update"?"Update StreamWindows":
             plan=="link"?"Connection required":plan=="rebuild"?"Rebuild required":"Install StreamWindows",
             blocked,plan=="ready");
-        advice.Text=plan=="ready"?EnableHint():fields[5];
+        advice.Text=plan=="ready"?EnableHint():plan=="update"?"Setup will back up the current build and keep your settings.":fields[5];
         if(!blocked && plan!="ready" && Running()) QuitNotice();
         log.Text="Setup check · "+mod.Text+" · "+plan+"\r\nPlugin build  "+fields[4]+
             "\r\nDiscord  "+DiscordPath+"\r\nSource  "+(known?SourceFolder:"Not selected");
@@ -659,52 +899,89 @@ sealed class Installer : Form
         if(busy && !probing) foreach(string line in batch) {
             if(line.StartsWith("SWPHASE|")) Phase(line.Substring(8));
         }
+        if(batch.Contains("SWHELP|permission")) permissionHelp=true;
         batch=batch.Where(line=>!line.StartsWith("SWPHASE|") && !line.StartsWith("SWHELP|")).ToArray();
         if(batch.Length==0) return;
         string text=String.Join(Environment.NewLine,batch)+Environment.NewLine;
         if(log.TextLength>56000) log.Text=log.Text.Substring(log.TextLength-32000);
         log.AppendText(text);
-        if(!probing) try { File.AppendAllText(logFile,text); } catch(IOException) {} catch(UnauthorizedAccessException) {}
+        if(!probing) try { File.AppendAllText(logFile,text); }
+        catch(IOException) { logIncomplete=true; }
+        catch(UnauthorizedAccessException) { logIncomplete=true; }
+    }
+    Label StageText(string text,int x,int y,int width,Font font) {
+        var label=new Label { Text=text,Font=font,UseMnemonic=false,AutoEllipsis=true,
+            ForeColor=font==Font?Muted:Ink,BackColor=y>55?Surface:Paper,TextAlign=ContentAlignment.MiddleLeft };
+        label.SetBounds(x,y+3,width,37);
+        progress.Controls.Add(label);
+        return label;
+    }
+    void DrawProgress(object sender,PaintEventArgs e) {
+        var g=e.Graphics;
+        DrawRows(g,new Rectangle(0,ScaleX(72),progress.Width,ScaleX(90)),2);
+        for(int i=0;i<stageCount;i++) {
+            int x=i*((progress.Width+ScaleX(10))/stageCount);
+            using(var brush=new SolidBrush(i<currentStage?Good:i==currentStage?Indigo:Rule))
+                g.FillRectangle(brush,x,ScaleX(11),(progress.Width+ScaleX(10))/stageCount-ScaleX(10),ScaleX(5));
+            if(i<currentStage) IconLine(g,"check",x+ScaleX(8),stages[i].Top+stages[i].Height/2,Good);
+        }
+    }
+    string[] Steps() {
+        string action=Advanced?Mode:plan;
+        if(action=="link") return new []{"Checks","Verify","Connect"};
+        if(action=="restore") return new []{"Checks","Restore"};
+        if(action=="prepare") return new []{"Checks","Setup","Connect"};
+        return new []{"Checks","Build",Connect?"Connect":action=="client"?"Switch":"Verify"};
     }
     void SetBusy(bool active) {
         busy=active;
         foreach(var c in inputs) c.Enabled=!active;
-        standardMode.Visible=advancedMode.Visible=!active;
-        modeLabel.Text=Advanced?"Advanced setup":"Standard setup";
-        modeLabel.Visible=active;
         start.Visible=!active;
         working.Text=probing?"Checking…":"Working…";
         working.Visible=active;
-        rescan.Visible=!active && !waiting && (Advanced || start.Text!="Rescan");
-        if(dark) {
-            foreach(var box in new []{mod,task,source,discord})
-                box.BackColor=active ? Color.FromArgb(220,224,242) : Color.FromArgb(44,48,70);
-        }
+        updates.Visible=!active && !repairing;
+        rescan.Visible=!active && !result && !waiting && (Advanced || start.Text!="Rescan");
+        scanResult.Visible=expanded && result && !active && !waiting;
+        sheet.Visible=!active || probing;
+        progress.Visible=active && !probing;
+        if(active && !probing) Phase("checks");
     }
     void Phase(string phase) {
-        string title;
+        string title,active;
         switch(phase) {
-            case "runtime": title="Downloading Node.js"; break;
-            case "checks": title="Checking the selected installation"; break;
-            case "download": title="Downloading "+mod.Text; break;
-            case "dependencies": title="Installing dependencies"; break;
-            case "build": title="Building "+mod.Text; break;
-            case "verify": title="Verifying the desktop build"; break;
-            case "connect": title="Connecting "+mod.Text+" to Discord"; break;
-            case "switch": title="Activating the verified client"; break;
-            case "restore": title="Checking and restoring the saved client"; break;
+            case "runtime": title="Downloading Node.js"; active="Downloading…"; break;
+            case "checks": title="Checking the selected installation"; active="Checking…"; break;
+            case "download": title="Downloading "+mod.Text; active="Downloading…"; break;
+            case "dependencies": title="Installing dependencies"; active="Installing…"; break;
+            case "build": title="Building "+mod.Text; active="Building…"; break;
+            case "verify": title="Verifying the desktop build"; active="Verifying…"; break;
+            case "connect": title="Connecting "+mod.Text+" to Discord"; active="Connecting…"; break;
+            case "switch": title="Activating the verified client"; active="Switching…"; break;
+            case "restore": title="Checking and restoring the saved client"; active="Restoring…"; break;
             default: return;
         }
-        State(title+"…");
-        if(phase=="connect") advice.Text="The build passed verification. Keep setup open until the connection is confirmed.";
-    }
-    string Steps() {
-        string action=Advanced?Mode:plan;
-        if(action=="link") return "Checks   →   Verify build   →   Connect";
-        if(action=="restore") return "Checks   →   Verify backup   →   Restore";
-        if(action=="client") return "Checks   →   Download   →   Build   →   Verify   →   Switch";
-        if(action=="prepare") return "Prepare tools and check the selected installation before continuing.";
-        return "Checks   →   Build   →   Verify"+(Connect?"   →   Connect":"");
+        var names=Steps();
+        stageCount=names.Length;
+        currentStage=phase=="checks" || phase=="runtime" ? 0 :
+            phase=="connect" || phase=="switch" || phase=="restore" || (phase=="verify" && !Connect && Mode!="client") ? stageCount-1 : 1;
+        for(int i=0;i<stages.Length;i++) {
+            var label=stages[i];
+            label.Visible=i<stageCount;
+            if(i>=stageCount) continue;
+            int stride=(progress.Width+ScaleX(10))/stageCount;
+            int inset=i<currentStage?ScaleX(21):0;
+            label.Left=i*stride+inset; label.Width=stride-ScaleX(10)-inset;
+            label.Text=i==currentStage?active:names[i];
+            label.ForeColor=i<currentStage?Good:i==currentStage?Accent:Muted;
+        }
+        progress.Invalidate();
+        progressBuild.Text=mod.Text+(Connect || Mode=="build" || Mode=="client"?" with StreamWindows 1.2.0":" · "+task.Text);
+        progressKey.Text=Connect?"Discord":"Source";
+        progressTarget.Text=Connect?Channel():Path.GetFileName(SourceFolder);
+        working.Text=active;
+        State(title);
+        advice.Text=phase=="connect" ? "The build passed verification. Keep setup open until the connection is confirmed." :
+            "Keep setup open until this operation finishes. You can follow the work in Details.";
     }
     async void Run(object sender, EventArgs e) {
         if(busy) return;
@@ -739,10 +1016,10 @@ sealed class Installer : Form
     }
     async System.Threading.Tasks.Task Execute(bool check,bool detect,bool reviewOnly=false,string[] review=null) {
         probing=check;
+        logIncomplete=permissionHelp=false;
         SetBusy(true);
-        progress.Visible=!check; log.Clear();
-        State(check?"Checking setup…":"Checking tools…");
-        if(!check) advice.Text=Steps();
+        log.Clear();
+        if(check) State("Checking setup…");
         int code=-1;
         try {
             if(!check) {
@@ -796,12 +1073,17 @@ sealed class Installer : Form
         }
         recovery=""; waiting=false;
         if(code==20 || code==21) {
+            // Keep the full worker output if the log could not be saved.
+            if(code==21 && !logIncomplete && File.Exists(logFile)) {
+                log.Text="Checked the selected installation.\r\n\r\nVerified the "+mod.Text+" desktop build.\r\n\r\n"+
+                    "Connection verification failed. "+(permissionHelp?"Check folder permissions.":"See the full log for details.");
+            }
             task.SelectedIndex=code==20?0:1; plan=code==20?"rebuild":"link";
             advice.Text=code==20?"Rebuild the desktop client before reconnecting.":
                 "StreamWindows 1.2.0 passed the build check. Retry the connection without rebuilding.";
             if(!Advanced) {
                 Summary("1.2.0",true,code==21);
-                if(code==20) values[0].Text="Build missing or incomplete";
+                if(code==20) values[0].Set("Build missing or incomplete");
             }
         } else if(code==0) {
             if(!Advanced) { plan="ready"; Summary("1.2.0",true); }
