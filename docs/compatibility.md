@@ -1,4 +1,4 @@
-# Updates and recovery in v1.2.2
+# Updates and recovery in v1.2.3
 
 ## Choose the right action
 
@@ -20,7 +20,7 @@ Each update uses a hidden `.sw-<client>-…` folder under the StreamWindows clie
 
 ## What the checks cover
 
-The [client compatibility workflow](https://github.com/FrostByte404/StreamWindows/actions/workflows/compatibility.yml) builds against each baseline and the current upstream main commit, deduplicating identical commits. It uses each project's pinned pnpm, a frozen lockfile, the desktop build and plugin tests. It verifies the renderer and patcher and records the revision in the job summary. It runs every Monday at 10:17 UTC and on pushes to `main`, `feature/standalone-installers` and `feature/v1.2.2`. Passing a run does not automatically change the installer baseline.
+The [client compatibility workflow](https://github.com/FrostByte404/StreamWindows/actions/workflows/compatibility.yml) builds against each baseline and the current upstream main commit, deduplicating identical commits. It uses each project's pinned pnpm, a frozen lockfile, the desktop build and plugin tests. It verifies the renderer and patcher and records the revision in the job summary. It runs every Monday at 10:17 UTC and on pushes to `main`, `feature/standalone-installers` and `feature/v1.2.3`. Passing a run does not automatically change the installer baseline.
 
 For Equicord builds using pnpm 12, setup verifies the exact pnpm version in `package.json` and manages that version itself. An older pnpm entry in `pnpm-lock.yaml` can stay in place. Dependency mismatches still stop the frozen install. The workflow checks that the build leaves the manifest, lockfile and workspace settings unchanged on both clients.
 
@@ -29,13 +29,13 @@ For Equicord builds using pnpm 12, setup verifies the exact pnpm version in `pac
 | Vencord | [a27255465f](https://github.com/Vendicated/Vencord/commit/a27255465f7c22389c6347a666dce4d70153e520) |
 | Equicord | [3237f6c6ee](https://github.com/Equicord/Equicord/commit/3237f6c6ee13ee1bd836b38a003d9d58a26276f3) |
 
-The [v1.2.2 compatibility run](https://github.com/FrostByte404/StreamWindows/actions/runs/52223559423) built both clients at their baselines and at the latest main revisions of [Vencord](https://github.com/Vendicated/Vencord/commit/39263b01c71bc93d0c31dab5df4d28dfc99f29aa) and [Equicord](https://github.com/Equicord/Equicord/commit/3da8577e4f10acaf1a170c0e4b2bcac9771b7f47). Each revision passed 198 tests, including TypeScript, with no skips.
+The [v1.2.3 compatibility run](https://github.com/FrostByte404/StreamWindows/actions/runs/52319026241) built both clients at their baselines and at the latest main revisions of [Vencord](https://github.com/Vendicated/Vencord/commit/39263b01c71bc93d0c31dab5df4d28dfc99f29aa) and [Equicord](https://github.com/Equicord/Equicord/commit/3da8577e4f10acaf1a170c0e4b2bcac9771b7f47). Each revision passed 222 tests, including TypeScript, with no skips.
 
-The [installer run](https://github.com/FrostByte404/StreamWindows/actions/runs/52223559415) passed 309 tests on Windows and 308 each on Apple silicon and Intel Mac, with no skips. The suite covered v1.2.1 upgrades and restores on both clients. Its 51 simulated call tests included cross-monitor placement, delayed frames and manual adjustments. The workflow launched all three installers and verified the packaged downloads. Both workflows tested [the same source commit](https://github.com/FrostByte404/StreamWindows/commit/7d372702a34f7cc6ab20f71b6625bdc7208c8a76).
+The [installer run](https://github.com/FrostByte404/StreamWindows/actions/runs/52319026610) passed 337 tests on Windows and 335 each on Apple silicon and Intel Mac, with no skips. Both clients passed upgrade and restore tests with v1.2.2. The 74 simulated call tests covered moves from either secondary monitor, delayed window frames, manual adjustments and pinning a camera and share independently. The workflow launched all three installers and verified the packaged downloads. Both workflows tested [the same source commit](https://github.com/FrostByte404/StreamWindows/commit/3bd979bde10cb8b0a597eed91a44dcbde612de84).
 
 The Windows installer keeps the main actions visible while you scroll through setup and history. At 1280 × 672 and 200% scaling, Advanced, Rescan and Open full log fit without horizontal scrolling. The tests also check that you can reach every action on narrower displays, including 1024 × 672 and 800 × 600.
 
-The v1.2.2 installer checks that the desktop build includes both the Stream Manager and its matching Electron helper. Fully quit and reopen Discord after upgrading so it loads both parts. The helper lists connected displays and moves or toggles fullscreen for call popouts.
+The v1.2.3 installer checks that the desktop build includes both the Stream Manager and its matching Electron helper. Fully quit and reopen Discord after upgrading so it loads both parts. The helper lists connected displays and moves, pins and toggles fullscreen for call popouts.
 
 The plugin checks for required stream, account and window functions at startup and pauses stream actions when it detects an incompatibility. Diagnostics list affected functions without raw Discord errors. Independent audio still depends on Discord exposing a usable connection for a stream. Test a real voice call after updating, including opening and returning a stream, moving windows, and changing stream volume.
 
