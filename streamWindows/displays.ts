@@ -222,6 +222,7 @@ export function placeTile(w: Window, cell: Area, screen: Area, request?: LayoutR
     // resizeTo and moveTo can commit independently. Wait for a stable
     // measurement, then compensate once. Never chase a subsequent drag.
     let last = bounds(w);
+    const frameGrace = 5000, correctionPoll = 500;
     type Viewport = Pick<Area, "width" | "height">;
     // A late frame grows the outside without growing the content. Its
     // inset can also shrink the viewport by a few pixels.
@@ -263,7 +264,7 @@ export function placeTile(w: Window, cell: Area, screen: Area, request?: LayoutR
             const settle = 1300;
             last = actual;
             positions.set(w, { last, settleUntil: Date.now() + settle });
-            return void later(() => check(corrected ? 6 : 0, client), settle);
+            return void later(() => check(corrected ? frameGrace / correctionPoll : 0, client), settle);
         }
         if (sameArea(cell, actual)) {
             // Only Apply has a success message to revalidate. A throttled
@@ -271,7 +272,7 @@ export function placeTile(w: Window, cell: Area, screen: Area, request?: LayoutR
             // the first change, leaving automatic tiling free of extra reads.
             const state = positions.get(w);
             if (request && viewport && !corrected && state) {
-                const expires = Date.now() + 5000;
+                const expires = Date.now() + frameGrace;
                 state.verify = () => {
                     const active = Date.now() <= expires && current() && movable(w);
                     const next = active && bounds(w);
@@ -284,9 +285,13 @@ export function placeTile(w: Window, cell: Area, screen: Area, request?: LayoutR
             }
             return finish(true);
         }
-        // The smaller content request is never a successful outer size.
-        if (corrected && remaining && sameArea(target, actual))
-            return void later(() => check(remaining - 1, viewport), 150);
+        // A correction can be throttled just like the original resize.
+        // Give its provisional content size the same grace period, without
+        // resizing again or treating the smaller bounds as a successful fit.
+        if (corrected && viewport && sameArea(target, actual)) {
+            if (!remaining) return finish(false);
+            return void later(() => check(remaining - 1, viewport), correctionPoll);
+        }
 
         const frame = frameGrew(actual, viewport);
         const unchangedSize = actual.width === before.width && actual.height === before.height;

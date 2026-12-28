@@ -638,6 +638,42 @@ for (const [delay, inset] of [[300, 0], [300, 1], [300, 16], [1100, 0], [1101, 0
     });
 }
 
+// A throttled popout can take just as long to add the frame to the
+// correction as it did to the original resize.
+for (const inset of [0, 1, null]) {
+    const mode = inset == null ? "correction never framed" : "inset " + inset;
+    test("simulated call · Apply verifies two slow frame updates, " + mode, async t => {
+        const c = await sideBySide(t);
+        const wins = [c.pop(screen), c.pop(camera)];
+        for (const win of wins) {
+            win.resizes.length = 0;
+            const resize = win.w.resizeTo;
+            win.w.resizeTo = (width, height) => {
+                resize(width, height);
+                if (inset == null && win.resizes.length > 1) return;
+                win.w.setTimeout(() => {
+                    win.w.outerWidth = width + 32;
+                    win.w.outerHeight = height + 8;
+                    win.w.innerWidth = width - (inset ?? 0);
+                    win.w.innerHeight = height - (inset ?? 0);
+                }, 2500);
+            };
+        }
+        applyTwo(c);
+        await c.advance(4500);
+        assert.doesNotMatch(layoutStatus(c), /Applied Two|Could not place/);
+        await c.advance(6000);
+        assert.deepEqual(wins.map(win => win.resizes.length), [2, 2]);
+        if (inset == null) {
+            assert.notDeepEqual(rectangles(c), halves);
+            assert.match(layoutStatus(c), /Could not place 2 of 2/);
+        } else {
+            assert.deepEqual(rectangles(c), halves);
+            assert.match(layoutStatus(c), /Applied Two/);
+        }
+    });
+}
+
 test("simulated call · a small manual resize with a persistent inset cancels correction", async t => {
     const c = await sideBySide(t);
     const win = c.pop(camera);
