@@ -11,7 +11,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Threading.Tasks;
 
-[assembly: System.Reflection.AssemblyVersion("1.2.4.0")]
+[assembly: System.Reflection.AssemblyVersion("1.2.5.0")]
 [assembly: System.Reflection.AssemblyProduct("StreamWindows Installer")]
 [assembly: System.Reflection.AssemblyDescription("StreamWindows for Vencord and Equicord")]
 
@@ -59,7 +59,7 @@ sealed class Installer : Form
         "Connect a verified existing build without reinstalling dependencies or rebuilding.",
         "Rebuild only this source. If Discord uses it, restart Discord afterward.",
         "Remove StreamWindows from this build. Other plugins and the client mod stay in place.",
-        "Rebuild from a verified 0.3.0 backup. Requires an existing 1.2.4 installation.",
+        "Rebuild from a verified 0.3.0 backup. Requires an existing 1.2.5 installation.",
         "Check the latest client code and build separately. The current managed build is saved.",
         "Restore the full build saved before the last client update. Keep the replaced files."
     };
@@ -464,7 +464,7 @@ sealed class Installer : Form
         logo=Add(new PictureBox {Image=Logo(40),SizeMode=PictureBoxSizeMode.Zoom},30,20,40,40);
         logo.Disposed+=delegate { if(logo.Image!=null) logo.Image.Dispose(); };
         TextLine("StreamWindows",78,15,270,28,brand).ForeColor=Ink;
-        TextLine("Installer  ·  v1.2.4",79,42,270,21,noteFont);
+        TextLine("Installer  ·  v1.2.5",79,42,270,21,noteFont);
         standardMode=ModeButton("Standard",488,91);
         advancedMode=ModeButton("Advanced",580,96);
         standardMode.Checked=true;
@@ -615,7 +615,7 @@ sealed class Installer : Form
             throw new InvalidOperationException("DPI round trip moved the primary action.");
     }
     void SmokeTest() {
-        if(!ReleaseMessage("v1.10.0").Contains("available") || !ReleaseMessage("v1.2.4").Contains("No newer"))
+        if(!ReleaseMessage("v1.10.0").Contains("available") || !ReleaseMessage("v1.2.5").Contains("No newer"))
             throw new InvalidOperationException("Version comparison failed.");
         advancedMode.Checked=true;
         if(!Advanced || !advancedViews.Contains(task) || !advancedViews.Contains(locate)) throw new InvalidOperationException("Advanced controls missing.");
@@ -671,7 +671,7 @@ sealed class Installer : Form
             !log.Text.Contains("1.1.4-stable")) throw new InvalidOperationException("Update summary.");
         QuitNotice();
         if(!waiting || start.Text!="Check again") throw new InvalidOperationException("Quit action.");
-        log.Text="SWPLAN|ready|Equicord|Equicord|1.2.4|Open Discord.";
+        log.Text="SWPLAN|ready|Equicord|Equicord|1.2.5|Open Discord.";
         ShowPlan(); Changed();
         if(start.Text!="Open Discord" || values[0].Badge!="Connected" || values[1].Text!="Ctrl + Alt + M" || keys[2].Text!="Source" || !advice.Text.Contains("Equicord") || expanded)
             throw new InvalidOperationException("Connected summary.");
@@ -719,8 +719,8 @@ sealed class Installer : Form
         if(tag==null || !System.Text.RegularExpressions.Regex.IsMatch(tag,@"^v[0-9]{1,6}\.[0-9]{1,6}\.[0-9]{1,6}\z"))
             throw new FormatException();
         var latest=new Version(tag.Substring(1));
-        return latest>new Version("1.2.4") ? "StreamWindows "+tag+" is available." :
-            "No newer stable release found. This installer includes v1.2.4.";
+        return latest>new Version("1.2.5") ? "StreamWindows "+tag+" is available." :
+            "No newer stable release found. This installer includes v1.2.5.";
     }
     async void CheckUpdates(object sender,EventArgs e) {
         var button=(Button)sender;
@@ -729,7 +729,7 @@ sealed class Installer : Form
         try {
             using(var http=new System.Net.Http.HttpClient()) {
                 http.Timeout=TimeSpan.FromSeconds(8);
-                http.DefaultRequestHeaders.UserAgent.ParseAdd("StreamWindows/1.2.4");
+                http.DefaultRequestHeaders.UserAgent.ParseAdd("StreamWindows/1.2.5");
                 var json=await http.GetStringAsync("https://api.github.com/repos/FrostByte404/StreamWindows/releases/latest");
                 var release=new System.Web.Script.Serialization.JavaScriptSerializer().Deserialize<Dictionary<string,object>>(json);
                 result=ReleaseMessage(release["tag_name"] as string);
@@ -825,7 +825,7 @@ sealed class Installer : Form
         keys[2].Text="Source";
         clientValue.Set("");
         if(repair) {
-            clientValue.Set(mod.Text+" with StreamWindows 1.2.4","","Verified",true);
+            clientValue.Set(mod.Text+" with StreamWindows 1.2.5","","Verified",true);
             values[0].Set(Channel());
             values[1].Set("Verification failed");
         } else if(ready) {
@@ -833,9 +833,9 @@ sealed class Installer : Form
             values[0].Set("StreamWindows "+version,"","Connected",true);
             values[1].Set("Ctrl + Alt + M","Default shortcut after enabling");
         } else {
-            if(version=="Unknown") values[0].Set("Installed version unknown","Installer includes 1.2.4");
-            else if(version=="None" || version=="1.2.4") values[0].Set("StreamWindows 1.2.4");
-            else values[0].Set(version+"    →    1.2.4","Included in this installer");
+            if(version=="Unknown") values[0].Set("Installed version unknown","Installer includes 1.2.5");
+            else if(version=="None" || version=="1.2.5") values[0].Set("StreamWindows 1.2.5");
+            else values[0].Set(version+"    →    1.2.5","Included in this installer");
             values[1].Set(Channel());
         }
         if(!known) values[2].Set("Not selected");
@@ -947,7 +947,7 @@ sealed class Installer : Form
             State("Choose an existing build",true);
             advice.Text=Mode=="remove" ? "To remove StreamWindows, select the "+mod.Text+" folder that contains it." :
                 Mode=="link" ? "Choose the verified "+mod.Text+" build you want to connect to Discord." :
-                Mode=="rollback" ? "Choose the "+mod.Text+" folder with StreamWindows 1.2.4 and a saved 0.3.0 copy." :
+                Mode=="rollback" ? "Choose the "+mod.Text+" folder with StreamWindows 1.2.5 and a saved 0.3.0 copy." :
                 "Choose the managed "+mod.Text+" folder you want to "+(Mode=="client"?"update.":"restore.");
         } else if(NeedsDiscord) {
             State("Choose a Discord installation",true);
@@ -975,7 +975,7 @@ sealed class Installer : Form
         else if(Advanced) start.Text=NeedsSource?"Choose source…":NeedsDiscord?"Locate Discord…":task.Text+"…";
         else switch(plan) {
             case "install": start.Text="Install StreamWindows"; break;
-            case "update": start.Text="Update to 1.2.4"; break;
+            case "update": start.Text="Update to 1.2.5"; break;
             case "link": start.Text="Repair connection"; break;
             case "rebuild": start.Text="Rebuild and repair"; break;
             case "prepare": start.Text="Prepare and install"; break;
@@ -1226,7 +1226,7 @@ sealed class Installer : Form
             label.ForeColor=i<currentStage?Good:i==currentStage?Accent:Muted;
         }
         progress.Invalidate();
-        progressBuild.Text=mod.Text+(Connect || Mode=="build" || Mode=="client"?" with StreamWindows 1.2.4":" · "+task.Text);
+        progressBuild.Text=mod.Text+(Connect || Mode=="build" || Mode=="client"?" with StreamWindows 1.2.5":" · "+task.Text);
         progressKey.Text=Connect?"Discord":"Source";
         progressTarget.Text=Connect?Channel():Path.GetFileName(SourceFolder);
         working.Text=active;
@@ -1331,13 +1331,13 @@ sealed class Installer : Form
             }
             task.SelectedIndex=code==20?0:1; plan=code==20?"rebuild":"link";
             advice.Text=code==20?"Rebuild the desktop client before reconnecting.":
-                "StreamWindows 1.2.4 passed the build check. Retry the connection without rebuilding.";
+                "StreamWindows 1.2.5 passed the build check. Retry the connection without rebuilding.";
             if(!Advanced) {
-                Summary("1.2.4",true,code==21);
+                Summary("1.2.5",true,code==21);
                 if(code==20) values[0].Set("Build missing or incomplete");
             }
         } else if(code==0) {
-            if(!Advanced) { plan="ready"; Summary("1.2.4",true); }
+            if(!Advanced) { plan="ready"; Summary("1.2.5",true); }
             advice.Text=Connect ? EnableHint() :
                 Mode=="build" ? "Build verified. Restart Discord if it uses this source." :
                 Mode=="remove" ? "StreamWindows was removed from this build. Your other plugins remain in place." :
