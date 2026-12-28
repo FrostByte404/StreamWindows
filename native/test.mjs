@@ -820,6 +820,29 @@ test("the Windows EXE and preview opt into the same per-monitor DPI handling", (
     assert.match(source("Installer.manifest"), /<dpiAwareness\b[^>]*>PerMonitorV2\b/);
 });
 
+if (process.platform === "win32") {
+    test("the Windows installer can test every DPI on a small build desktop", t => {
+        const root = mkdtempSync(join(tmpdir(), "StreamWindows small desktop "));
+        t.after(() => rmSync(root, { recursive: true, force: true }));
+        const repo = fileURLToPath(new URL("..", import.meta.url));
+        for (const file of ["native/windows/package.cmd", "native/windows/Installer.manifest", "native/icons/StreamWindows.ico",
+            "Setup.cmd", "installer.mjs", "native/worker.mjs", "plugin-files.txt", ...pluginFiles.map(name => "streamWindows/" + name)]) {
+            mkdirSync(dirname(join(root, file)), { recursive: true });
+            copyFileSync(join(repo, file), join(root, file));
+        }
+        // Reproduce a desktop that clamps the top-level HWND below the synthetic
+        // 200% layout. Do not change the screen resolution of the test machine.
+        const file = "native/windows/Installer.cs";
+        const source = readFileSync(join(repo, file), "utf8");
+        const limited = source.replace("else SmokeTest();", "else { MaximumSize=new Size(800,600); SmokeTest(); }");
+        assert.notEqual(limited, source, "Update the small desktop fixture");
+        writeFileSync(join(root, file), limited);
+        execFileSync(process.env.ComSpec, ["/d", "/c", "native\\windows\\package.cmd"], {
+            cwd: root, windowsHide: true, timeout: 60000
+        });
+    });
+}
+
 test("Windows text renders at the monitor DPI without stretching the client bitmap", async () => {
     const { checkRaster } = await import("./windows/preview.mjs");
     for (const [dpi, width, titleHeight] of [[96, 710, 25], [120, 888, 31], [144, 1065, 38], [168, 1243, 44], [192, 1420, 50]]) {

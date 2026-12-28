@@ -548,13 +548,18 @@ sealed class Installer : Form
     }
     void CheckSummaryLayout(int expectedTop,int action,int historyRow) {
         if(sheet.Top!=ScaleX(expectedTop)) throw new InvalidOperationException("Summary is misplaced.");
-        using(var bitmap=new Bitmap(ClientSize.Width,ClientSize.Height))
+        // Windows caps the hidden form at the build desktop's maximum window
+        // size. Exercise the full synthetic DPI layout on an offscreen bitmap.
+        var bounds=new Rectangle(Point.Empty,ContentSize);
+        if(!bounds.Contains(start.Bounds) || !bounds.Contains(sheet.Bounds))
+            throw new InvalidOperationException("Installer controls exceed the layout at "+dpi+" DPI.");
+        using(var bitmap=new Bitmap(bounds.Width,bounds.Height))
         using(var g=Graphics.FromImage(bitmap))
-        using(var paint=new PaintEventArgs(g,ClientRectangle)) {
+        using(var paint=new PaintEventArgs(g,bounds)) {
             DrawFrame(this,paint);
             foreach(int row in new[]{action,historyRow}) {
                 if(row==0) continue;
-                int y=ScaleX(row), x=ClientSize.Width/2;
+                int y=ScaleX(row), x=bounds.Width/2;
                 if(bitmap.GetPixel(x,y).ToArgb()!=Rule.ToArgb() || bitmap.GetPixel(x,y-1).A!=0 || bitmap.GetPixel(x,y+1).A!=0)
                     throw new InvalidOperationException("Misplaced or double divider at row "+row);
             }
@@ -568,14 +573,15 @@ sealed class Installer : Form
             if(status.Font.Unit!=GraphicsUnit.Pixel || status.Font.Size!=ScaleX(25) ||
                 advice.Font.Unit!=GraphicsUnit.Pixel || advice.Font.Size!=ScaleX(15) || log.Font.Size!=ScaleX(13))
                 throw new InvalidOperationException("Unscaled installer text at "+next+" DPI.");
-            if(start.Right!=sheet.Right || start.Bottom>ClientSize.Height || mod.Left!=values[0].Left ||
+            if(start.Right!=sheet.Right || start.Bottom>ScaleX(439) || mod.Left!=values[0].Left ||
                 status.Right!=sheet.Right || status.Left!=ScaleX(65) || logo.Image.Width!=logo.Width)
                 throw new InvalidOperationException("Misaligned installer controls at "+next+" DPI.");
             CheckSummaryLayout(177,371,440);
             if(!expanded || log.Text!=savedLog || SourcePath!=savedSource || DiscordPath!=savedDiscord || start.Text!="Repair connection")
                 throw new InvalidOperationException("DPI change lost the current repair.");
         }
-        if(start.Bounds!=action) throw new InvalidOperationException("DPI round trip moved the primary action.");
+        if(start.Bounds!=action || !ClientRectangle.Contains(start.Bounds))
+            throw new InvalidOperationException("DPI round trip moved the primary action.");
     }
     void SmokeTest() {
         if(!ReleaseMessage("v1.10.0").Contains("available") || !ReleaseMessage("v1.2.0").Contains("No newer"))
@@ -826,11 +832,12 @@ sealed class Installer : Form
         details.Invalidate();
         SizeToContent();
     }
+    Size ContentSize { get { return new Size(ScaleX(710),expanded?logFrame.Bottom+ScaleX(28):ScaleX(439)); } }
     void SizeToContent() {
         int available=Screen.FromControl(this).WorkingArea.Height-(Height-ClientSize.Height);
         logFrame.Height=Math.Max(2*start.Height,Math.Min(ScaleX(126),available-logFrame.Top-ScaleX(28)));
         log.Height=logFrame.Height-2*(log.Top-logFrame.Top);
-        var client=new Size(ScaleX(710),expanded?logFrame.Bottom+ScaleX(28):ScaleX(439));
+        var client=ContentSize;
         // Framework ClientSize uses system-DPI title bar metrics. Once the
         // handle exists, keep the actual frame thickness on this monitor.
         if(IsHandleCreated) Size=client+(Size-ClientSize);
