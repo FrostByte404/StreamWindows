@@ -1,7 +1,7 @@
 name: Client compatibility
 on:
   push:
-    branches: [main, feature/standalone-installers, feature/v1.2.1]
+    branches: [main, feature/standalone-installers, feature/v1.2.2]
   schedule:
     - cron: "17 10 * * 1"
   workflow_dispatch:
