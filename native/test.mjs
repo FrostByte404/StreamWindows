@@ -23,7 +23,7 @@ const upgrades = {
     "1.1.2-test2": process.env.STREAMWINDOWS_TEST112B, "1.1.2-stable": process.env.STREAMWINDOWS_RELEASE112,
     "1.1.3": process.env.STREAMWINDOWS_RELEASE113, "1.1.4-stable": process.env.STREAMWINDOWS_RELEASE114,
     "1.1.5": process.env.STREAMWINDOWS_RELEASE115, "1.2.0-stable": process.env.STREAMWINDOWS_RELEASE120,
-    "1.2.1-stable": process.env.STREAMWINDOWS_RELEASE121
+    "1.2.1-stable": process.env.STREAMWINDOWS_RELEASE121, "1.2.2-stable": process.env.STREAMWINDOWS_RELEASE122
 };
 const fixtureFor = version => upgrades[version];
 const bundle = "data-sw-idle vc-stream-windows-grip vc-stream-windows-manager StreamWindows 1.2.2 SW_RENDERER_122_RELEASE";
@@ -155,7 +155,7 @@ function managedFixture(t,name,windows) {
     const copy=(version="")=>{
         mkdirSync(plugin,{recursive:true});
         const modules = pluginFiles.filter(file => !["index.ts","ui.tsx","style.css","layout.ts","native.ts"].includes(file));
-        const modular = ["1.1.2-test2", "1.1.2-stable", "1.1.3", "1.1.4-stable", "1.1.5", "1.2.0-stable", "1.2.1-stable"].includes(version);
+        const modular = ["1.1.2-test2", "1.1.2-stable", "1.1.3", "1.1.4-stable", "1.1.5", "1.2.0-stable", "1.2.1-stable", "1.2.2-stable"].includes(version);
         const native = !version || version === "1.1.1" || modular;
         if (version) for (const file of modules) rmSync(join(plugin,file),{force:true});
         if (!native) rmSync(join(plugin,"native.ts"),{force:true});
@@ -824,6 +824,46 @@ test("the Windows EXE and preview opt into the same per-monitor DPI handling", (
 });
 
 if (process.platform === "win32") {
+    test("repeated DPI suggested bounds keep Windows installer fonts usable in both themes", async t => {
+        const { compilePreview, installerFixture } = await import("./windows/preview.mjs");
+        const root = mkdtempSync(join(tmpdir(), "StreamWindows DPI "));
+        t.after(() => rmSync(root, { recursive: true, force: true }));
+        const source = join(root, "Form.cs"), probe = join(root, "Dpi.cs"), exe = join(root, "Dpi.exe");
+        writeFileSync(source, installerFixture());
+        writeFileSync(probe, `
+            using System;
+            using System.Drawing;
+            using System.Windows.Forms;
+            sealed partial class Installer {
+                static int previewLight;
+                [STAThread] static int Main() {
+                    Application.EnableVisualStyles();
+                    Application.SetCompatibleTextRenderingDefault(false);
+                    if(Local!=Application.StartupPath) return 2;
+                    foreach(int theme in new[]{1,0}) {
+                        previewLight=theme;
+                        using(var f=new Installer(false))
+                        using(var g=f.CreateGraphics()) {
+                            foreach(int dpi in new[]{96,97,120,144,168,192,96}) {
+                                f.ApplyDpi(dpi);
+                                f.ApplyDpi(dpi);
+                                int width=Measure(g,f.start.Text,f.start.Font);
+                                var bounds=f.Bounds;
+                                bounds.Offset(3,2);
+                                f.ApplyDpi(dpi,bounds);
+                                if(f.Location!=bounds.Location || f.start.Font.GetHeight(g)<=0 ||
+                                    f.status.Font.GetHeight(g)<=0 || width<=0 || Measure(g,f.start.Text,f.start.Font)!=width)
+                                    throw new Exception("Invalid form after repeated DPI "+dpi);
+                            }
+                        }
+                    }
+                    return 0;
+                }
+            }`);
+        compilePreview(exe, source, probe);
+        execFileSync(exe, [], { cwd: root, windowsHide: true, timeout: 30000 });
+    });
+
     test("the Windows installer can test every DPI on a small build desktop", t => {
         const root = mkdtempSync(join(tmpdir(), "StreamWindows small desktop "));
         t.after(() => rmSync(root, { recursive: true, force: true }));
@@ -1021,32 +1061,38 @@ for (const name of ["Vencord", "Equicord"]) {
         }
     });
 
-    test(name + " upgrades and restores a published v1.2.1 layout build", {skip: !fixtureFor("1.2.1-stable")}, t => {
-        const f = updateFixture(t, name);
-        f.copy("1.2.1-stable");
-        const helper = join(dirname(f.renderer), "patcher.js");
-        writeFileSync(f.renderer, bundle121);
-        writeFileSync(helper, "SW_NATIVE_121_RELEASE");
-        f.point(f.loader);
-        const source = join(f.plugin, "displays.ts");
-        const original = readFileSync(source);
-        assert.equal(f.check().version, "1.2.1-stable");
-        assert.equal(f.check().action, "update");
-        f.update();
-        assert.equal(f.check().action, "ready");
-        assert.notDeepEqual(readFileSync(source), original);
-        assert.equal(readFileSync(f.renderer, "utf8"), bundle);
-        assert.equal(readFileSync(helper, "utf8"), "new SW_NATIVE_122_RELEASE");
-        const file = join(f.parent, readdirSync(f.parent).find(dir => dir.startsWith(".sw-")), "snapshot.json");
-        const saved = JSON.parse(readFileSync(file, "utf8"));
-        assert.equal(saved.plugin, "1.2.1-stable");
-        writeFileSync(file, JSON.stringify({ ...saved, plugin: "1.2.1" }));
-        restoreClient(f.root, name, f.parent);
-        assert.deepEqual(readFileSync(source), original);
-        assert.equal(readFileSync(f.renderer, "utf8"), bundle121);
-        assert.equal(readFileSync(helper, "utf8"), "SW_NATIVE_121_RELEASE");
-        assert.equal(f.check().action, "update");
-    });
+    for (const [version, previous, marker] of [
+        ["1.2.1", bundle121, "SW_NATIVE_121_RELEASE"],
+        ["1.2.2", bundle, "SW_NATIVE_122_RELEASE"]
+    ]) {
+        test(name + " upgrades and restores a published v" + version + " layout build", {skip: !fixtureFor(version + "-stable")}, t => {
+            const f = updateFixture(t, name);
+            f.copy(version + "-stable");
+            const helper = join(dirname(f.renderer), "patcher.js");
+            writeFileSync(f.renderer, previous);
+            writeFileSync(helper, marker);
+            f.point(f.loader);
+            const source = join(f.plugin, "displays.ts");
+            const original = readFileSync(source);
+            assert.equal(f.check().version, version + "-stable");
+            assert.equal(f.check().action, "update");
+            f.update();
+            assert.equal(f.check().action, "ready");
+            assert.notDeepEqual(readFileSync(source), original);
+            assert.equal(readFileSync(f.renderer, "utf8"), bundle);
+            assert.equal(readFileSync(helper, "utf8"), "new SW_NATIVE_122_RELEASE");
+            const file = join(f.parent, readdirSync(f.parent).find(dir => dir.startsWith(".sw-")), "snapshot.json");
+            const saved = JSON.parse(readFileSync(file, "utf8"));
+            assert.equal(saved.plugin, version + "-stable");
+            writeFileSync(file, JSON.stringify({ ...saved, plugin: version }));
+            restoreClient(f.root, name, f.parent);
+            assert.deepEqual(readFileSync(source), original);
+            assert.equal(readFileSync(f.renderer, "utf8"), previous);
+            assert.equal(readFileSync(helper, "utf8"), marker);
+            assert.equal(f.check().action, "update");
+        });
+    }
+
     test(name + " upgrades the published v1.2.0 editor and restores its original snapshot", {skip: !fixtureFor("1.2.0-stable")}, t => {
         const f = updateFixture(t, name);
         f.copy("1.2.0-stable");

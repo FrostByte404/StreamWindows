@@ -613,6 +613,22 @@ test("store pin state wins over a local fallback and model updates stop after di
     assert.equal(f.actions.length,count);
 });
 
+test("the client's pin action receives the exact popout key and the requested state", async () => {
+    const f = fixture();
+    await settled();
+    const m = inside(f, "model"), tile = m.watched()[0];
+    f.menu("11")["Pop Out This Stream"]();
+    f.flush();
+    const changes = [];
+    f.ctx.PopoutActions = { setAlwaysOnTop: (...args) => changes.push(args) };
+    m.setPin(tile, true);
+    m.setPin(tile, false);
+    f.flush();
+    assert.deepEqual(changes, [[handle("11"), true], [handle("11"), false]]);
+    assert.equal(m.isPinned(tile), false);
+    f.plugin.stop();
+});
+
 // The compatibility job stages the plugin in a clean client. esbuild strips
 // types, so also run that client's compiler with its own ambient declarations.
 if (process.env.STREAMWINDOWS_CHECK_TYPES === "1") test("the client type-checks every staged StreamWindows module", () => {
@@ -1808,11 +1824,12 @@ test("native helper authenticates the opener, rejects ambiguous or replaced chil
     const sender = Object.assign(new EventEmitter(), { session, mainFrame, isDestroyed: () => false });
     const event = { sender, senderFrame: mainFrame };
     const listeners = new Map();
-    let rect = { x: 0, y: 0, width: 800, height: 450 }, active = false;
+    let rect = { x: 0, y: 0, width: 800, height: 450 }, active = false, pinned = false;
     const child = {
         webContents: { session, opener: mainFrame, mainFrame: { ...mainFrame, name: handle("11") }, isDestroyed: () => false },
         id: 34, isDestroyed: () => false, isMaximized: () => false, isMinimized: () => false,
         setBounds(a) { rect = a; }, getBounds: () => rect,
+        isAlwaysOnTop: () => pinned, setAlwaysOnTop(value) { pinned = value; },
         once(name, fn) { listeners.set(name, fn); },
         removeListener(name, fn) { assert.equal(listeners.get(name), fn); listeners.delete(name); },
         focus() {}, isFullScreen: () => active,
@@ -1823,7 +1840,14 @@ test("native helper authenticates the opener, rejects ambiguous or replaced chil
     const ctx = { BrowserWindow: { getAllWindows: () => windows }, setTimeout, clearTimeout,
         screen: { getAllDisplays: () => displays, getDisplayMatching: () => displays[2], getDisplayNearestPoint: () => displays[2] } };
     vm.runInNewContext(stripTypeScriptTypes(read("native.ts")).replace(/^import .*;$/gm, "").replace(/^export /gm, ""), ctx);
-    assert.deepEqual({...ctx.snapshot(event, [handle("11")]).windows[0]}, {key:handle("11"),id:34,full:false});
+    assert.deepEqual({...ctx.snapshot(event, [handle("11")]).windows[0]}, {key:handle("11"),id:34,full:false,pinned:false});
+    assert.throws(() => ctx.pin({ ...event, senderFrame: {} }, handle("11"), 34, true));
+    assert.throws(() => ctx.pin(event, handle("11"), 35, true));
+    assert.throws(() => ctx.pin(event, handle("11"), 34, "true"));
+    assert.equal(pinned, false);
+    assert.equal(ctx.pin(event, handle("11"), 34, true), true);
+    assert.equal(ctx.snapshot(event, [handle("11")]).windows[0].pinned, true);
+    assert.equal(ctx.pin(event, handle("11"), 34, false), false);
     assert.throws(() => ctx.snapshot({ ...event, senderFrame: {} }, []));
     assert.equal(await ctx.move(event, handle("11"), 34, 2), true);
     assert.equal(rect.x, -1360);
@@ -1849,6 +1873,8 @@ test("native helper authenticates the opener, rejects ambiguous or replaced chil
     await assert.rejects(ctx.fullscreen(event, handle("11"), 34, true), /refused transition/);
     assert.equal(listeners.size,0);
     windows.push({ ...child, id: 36 });
+    assert.throws(() => ctx.pin(event, handle("11"), 34, true));
+    assert.equal(pinned, false);
     await assert.rejects(ctx.move(event, handle("11"), 34, 0));
     assert.equal(ctx.snapshot(event, [handle("11")]).windows.length, 0);
     ctx.detach(event);

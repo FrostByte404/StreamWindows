@@ -113,7 +113,7 @@ export async function call(t, { shares = ["11"], cameras = [], audio = "gain", h
     });
     const popouts = store({
         getWindow: key => windows.get(key)?.w,
-        getIsAlwaysOnTop: key => windows.get(key)?.pinned
+        getIsAlwaysOnTop: key => state.pinReadback ?? windows.get(key)?.pinned
     });
     const channel = store({ getVoiceChannelId: () => state.channel });
     const user = store({ getCurrentUser: () => ({ id: "self" }) });
@@ -170,7 +170,7 @@ export async function call(t, { shares = ["11"], cameras = [], audio = "gain", h
                 break;
             }
             case "POPOUT_WINDOW_SET_ALWAYS_ON_TOP":
-                windows.get(key).pinned = action.alwaysOnTop;
+                if (!state.ignorePin) windows.get(key).pinned = action.alwaysOnTop;
                 return;
             default: errors.push("Unexpected Discord action " + type); return;
         }

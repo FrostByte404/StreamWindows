@@ -359,17 +359,19 @@ sealed class Installer : Form
     readonly List<Action> scaleControls=new List<Action>();
     readonly List<Action<int>> fitControls=new List<Action<int>>();
     int widthReduction;
-    Dictionary<Font,Font> displayFonts=new Dictionary<Font,Font>();
+    readonly Dictionary<Font,Font> displayFonts=new Dictionary<Font,Font>();
+    readonly List<Font> retiredFonts=new List<Font>();
     int ScaleX(int n) { return (int)Math.Round(n*dpi/96.0,MidpointRounding.AwayFromZero); }
     Font DisplayFont(Font design) {
         Font font;
-        if(!displayFonts.TryGetValue(design,out font)) {
-            // TextRenderer uses the system DPI for point-sized fonts. Supply the
-            // desired em height in device pixels, including on secondary displays.
-            int pixels=(int)Math.Round(design.SizeInPoints*dpi/72.0,MidpointRounding.AwayFromZero);
-            displayFonts.Add(design,font=new Font(design.FontFamily,pixels,design.Style,GraphicsUnit.Pixel));
+        // WinForms retains the old Font when assigned an equal one. Reuse
+        // it for repeated suggested bounds and for equal rounded pixel sizes.
+        int pixels=(int)Math.Round(design.SizeInPoints*dpi/72.0,MidpointRounding.AwayFromZero);
+        if(displayFonts.TryGetValue(design,out font)) {
+            if(font.Size==pixels) return font;
+            retiredFonts.Add(font);
         }
-        return font;
+        return displayFonts[design]=new Font(design.FontFamily,pixels,design.Style,GraphicsUnit.Pixel);
     }
     // Rebuild from the original 96-DPI coordinates on every move. Scaling the
     // last rounded bounds instead would shift controls on repeated round trips.
@@ -404,8 +406,6 @@ sealed class Installer : Form
         if(applyingDpi || next<=0 || (next==dpi && dpiApplied && !suggested.HasValue)) return;
         applyingDpi=true;
         SuspendLayout();
-        var previous=displayFonts;
-        displayFonts=new Dictionary<Font,Font>();
         try {
             dpi=next;
             if(suggested.HasValue) Bounds=suggested.Value;
@@ -421,7 +421,8 @@ sealed class Installer : Form
             dpiApplied=true;
         } finally {
             ResumeLayout();
-            foreach(var font in previous.Values) font.Dispose();
+            foreach(var font in retiredFonts) font.Dispose();
+            retiredFonts.Clear();
             applyingDpi=false;
         }
         Invalidate(true);

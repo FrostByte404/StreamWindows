@@ -98,6 +98,18 @@ const shipped121 = new Map([
     ["diagnostics.ts", "a73ed3eba6c0c23702149c0837355869efdf1cac6704e3280041da24a5781e07"],
     ["controller.ts", "25ae3dc12586972631cf4556e82f8a61c5bad7795f856b3ae262346c1dff1f0e"]
 ]);
+// Published v1.2.2 (2596aeb), before delayed frame and pin verification.
+const shipped122 = new Map([
+    ...shipped121,
+    ["controller.ts", "cb73a6430c92a1ec390c39625285a88fe65ec9da4b096a444114f4c3822cee69"],
+    ["diagnostics.ts", "0a19671999df045a105e30cfb12810120ea78ff3f197445c581e25ceb1ac4667"],
+    ["displays.ts", "2b3b14190c0221a78769d6b5a6e6b2969f28e856ab6a1a2dfd4b0417e3a50b96"],
+    ["index.ts", "f8a5fa5e595a8c739a947b99a19cf3e43a85e07b648f009d67522c9dddd8ae12"],
+    ["native.ts", "4a900f1fc489d8345a04542b1b88a9ba1c5692882cb3154120f3b749897527a0"],
+    ["ui.tsx", "6c1559c20346d8168a8ff18ebd491b76fccfa1b7aa9c9336688e3faef6611ef2"],
+    ["windowState.ts", "a551d666cbec63d586019bff657f7939c639d68ca6c23e812a2cd09200827463"],
+    ["windows.ts", "dc9cac5be15de2ed79256afbf70d09d3d2457557fca875f452bf812ed6494846"]
+]);
 const preview112b = new Map([
     ["index.ts", "b5fa602ee0569b3621f904fa2148f9171aca405037f7e5a4ff8ee1745dc0dcf5"],
     ["layout.ts", "a112e736fa86299400c501f1e5fc0bba5dc5a3d49e1d0fba0f04a1e3942e34f9"],
@@ -234,6 +246,7 @@ export function installedVersion(current) {
     if (matches(shipped07)) return "0.7.0";
     if (matches(shipped05)) return "0.5.0";
     if (matches(inventory(dirname(source)))) return "1.2.2";
+    if (matches(shipped122)) return "1.2.2-stable";
     if (matches(shipped121)) return "1.2.1-stable";
     if (matches(shipped120)) return "1.2.0-stable";
     if (matches(shipped115)) return "1.1.5";

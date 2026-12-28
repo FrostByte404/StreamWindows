@@ -468,6 +468,75 @@ function applyTwo(c) {
 }
 const layoutStatus = c => manager(c).querySelector("footer").textContent;
 
+function checkPin(c, id, pinned) {
+    const win = c.pop(id);
+    assert.equal(win.pinned, pinned, "Electron window");
+    for (const root of [c.card(id), bar(win)])
+        assert.ok(root.querySelector(pinned ? '[aria-label="Unpin"]' : '[aria-label="Pin"]'));
+}
+
+for (const stale of [false, true]) test("simulated call · both pins survive Save current and export, stale store=" + stale, async t => {
+    const c = await call(t, { cameras: [camera] });
+    c.settings({ floating: true });
+    await popAll(c);
+    if (stale) {
+        c.state.pinReadback = false;
+        c.state.ignorePin = true;
+    }
+    c.click("Pin", bar(c.pop(camera)));
+    await c.advance(1200);
+    checkPin(c, screen, false);
+    checkPin(c, camera, true);
+    c.click("Pin", c.card(screen));
+    await c.advance(2000);
+    for (const id of [screen, camera]) checkPin(c, id, true);
+    c.click("Layouts");
+    c.input(manager(c).querySelector('[aria-label="Layout name"]'), "Both pinned");
+    c.click("Save current");
+    c.click("Export");
+    const saved = JSON.parse(manager(c).querySelector('[aria-label="Layout JSON"]').value);
+    assert.deepEqual(saved.windows.map(slot => slot.pin), [true, true]);
+    c.click("Streams");
+    c.click("Unpin", c.card(camera));
+    await c.advance(1800);
+    checkPin(c, screen, true);
+    checkPin(c, camera, false);
+    // A change made outside the plugin wins after the next desktop snapshot.
+    c.pop(screen).pinned = false;
+    await c.advance(2500);
+    checkPin(c, screen, false);
+});
+
+for (const helper of [true, false]) test("simulated call · refused pin reports the actual state, helper=" + helper, async t => {
+    const c = await call(t, { helper });
+    c.settings({ floating: true });
+    await popAll(c);
+    c.state.ignorePin = true;
+    c.pop(screen).setAlwaysOnTop = () => {};
+    c.click("Pin", c.card(screen));
+    await c.advance(2000);
+    checkPin(c, screen, false);
+    assert.match(layoutStatus(c), /could not.*pin/i);
+});
+
+test("simulated call · a late pin reply cannot override a newer unpin", async t => {
+    const c = await call(t);
+    c.settings({ floating: true });
+    await popAll(c);
+    const pin = c.desk.helper.pin;
+    let resume;
+    c.desk.helper.pin = () => new Promise(resolve => { resume = resolve; });
+    c.click("Pin", c.card(screen));
+    await c.advance(300);
+    c.desk.helper.pin = pin;
+    c.click("Unpin", bar(c.pop(screen)));
+    await c.advance(300);
+    resume(true);
+    await c.advance(20);
+    checkPin(c, screen, false);
+    assert.doesNotMatch(layoutStatus(c), /could not.*pin/i);
+});
+
 test("simulated call · saved layout places both ordinary windows without a helper move", async t => {
     const c = await sideBySide(t);
     c.pop(camera).setBounds({ x: 2700, y: 60, width: 850, height: 500 });
@@ -509,17 +578,130 @@ test("simulated call · saved layout reports a partial failure if the display ca
     assert.match(layoutStatus(c), /could not|failed|unavailable/i);
 });
 
-test("simulated call · saved layout can leave a monitor that clamps renderer coordinates", async t => {
+for (const [origin, delay] of [[2560, 0], [2560, 80], [-2560, 199]]) test("simulated call · saved layout leaves a monitor at " + origin + " after a " + delay + " ms clamp", async t => {
     const c = await sideBySide(t);
     const win = c.pop(camera);
-    win.setBounds({ x: 2700, y: 60, width: 850, height: 500 });
+    win.setBounds({ x: origin + 140, y: 60, width: 850, height: 500 });
     const moveTo = win.w.moveTo;
-    win.w.moveTo = (x, y) => moveTo(Math.max(win.w.screen.availLeft, x), y);
+    win.w.moveTo = (x, y) => {
+        if (win.w.screen.availLeft === 0) return moveTo(x, y);
+        const clamp = () => moveTo(origin > 0 ? origin : origin + 2560 - win.w.outerWidth, y);
+        if (delay) win.w.setTimeout(clamp, delay);
+        else clamp();
+    };
     applyTwo(c);
     await c.advance(3000);
     assert.deepEqual(rectangles(c), halves);
-    assert.equal(c.desk.moves.length, 1);
+    assert.deepEqual(c.desk.moves, [{ destination: 70, verified: true }]);
+    assert.equal(manager(c).querySelector("button.vc-sw-primary").disabled, false);
     assert.match(layoutStatus(c), /Applied Two/);
+});
+
+test("simulated call · moving within the original monitor cancels a pending cross-display retry", async t => {
+    const c = await sideBySide(t, { right: true });
+    applyTwo(c);
+    await c.advance(80);
+    const win = c.pop(camera);
+    win.w.moveTo(2820, 50);
+    await c.advance(5000);
+    assert.equal(win.w.screenX, 2820);
+    assert.equal(c.desk.moves.length, 0);
+    assert.doesNotMatch(layoutStatus(c), /Applied Two/);
+});
+
+// Outer frames can arrive after a content-size acknowledgement. Neither the
+// client inset nor the order of the two acknowledgements is fixed on Windows.
+for (const [delay, inset] of [[300, 0], [300, 1], [300, 16], [1100, 0], [1101, 0], [1300, 16]]) {
+    test("simulated call · Apply verifies a frame after " + delay + " ms with inset " + inset, async t => {
+        const c = await sideBySide(t);
+        const wins = [c.pop(screen), c.pop(camera)];
+        for (const win of wins) {
+            win.resizes.length = 0;
+            const resize = win.w.resizeTo;
+            win.w.resizeTo = (width, height) => {
+                resize(width, height);
+                win.w.setTimeout(() => {
+                    win.w.outerWidth = width + 32;
+                    win.w.outerHeight = height + 8;
+                    win.w.innerWidth = width - inset;
+                    win.w.innerHeight = height - inset;
+                }, delay);
+            };
+        }
+        applyTwo(c);
+        await c.advance(delay - 1);
+        assert.doesNotMatch(layoutStatus(c), /Applied Two/);
+        await c.advance(6000);
+        assert.deepEqual(rectangles(c), halves);
+        assert.match(layoutStatus(c), /Applied Two/);
+        assert.deepEqual(wins.map(win => win.resizes.length), [2, 2]);
+    });
+}
+
+test("simulated call · a small manual resize with a persistent inset cancels correction", async t => {
+    const c = await sideBySide(t);
+    const win = c.pop(camera);
+    applyTwo(c);
+    win.w.innerWidth -= 16;
+    await c.advance(400);
+    win.w.innerWidth += 10;
+    win.w.outerWidth += 10;
+    await c.advance(3000);
+    assert.equal(win.w.outerWidth, 1290);
+    assert.doesNotMatch(layoutStatus(c), /Applied Two/);
+});
+
+// A helper move or a second Apply can reuse the provisional size, so no
+// second resizeTo needs to be sent until the frame actually arrives.
+for (const mode of ["native move", "reapply", "late edge clamp"]) {
+    test("simulated call · a delayed camera frame still settles after " + mode, async t => {
+        const c = await sideBySide(t, { right: mode === "native move" });
+        const win = c.pop(camera), resize = win.w.resizeTo;
+        win.resizes.length = 0;
+        win.w.resizeTo = (width, height) => {
+            resize(width, height);
+            win.w.setTimeout(() => {
+                win.w.outerWidth = width + 32;
+                win.w.outerHeight = height + 8;
+                win.w.innerWidth = width - 1;
+                win.w.innerHeight = height - 1;
+                if (mode === "late edge clamp") win.w.screenX = 2560 - win.w.outerWidth;
+            }, mode === "late edge clamp" ? 1800 : 1200);
+        };
+        applyTwo(c);
+        if (mode === "reapply") {
+            await c.advance(250);
+            applyTwo(c);
+        }
+        await c.advance(6000);
+        assert.deepEqual(rectangles(c), halves);
+        assert.equal(win.resizes.length, 2);
+        assert.match(layoutStatus(c), /Applied Two/);
+    });
+}
+
+for (const dragged of [false, true]) test("simulated call · late frame after verification, user moved=" + dragged, async t => {
+    const c = await sideBySide(t);
+    const win = c.pop(camera);
+    applyTwo(c);
+    await c.advance(1800);
+    assert.match(layoutStatus(c), /Applied Two/);
+    if (dragged) {
+        win.w.moveTo(1270, 0);
+        await c.advance(1000);
+    }
+    let attempts = 0;
+    win.w.resizeTo = () => { attempts++; }; // This host refuses a second resize.
+    win.w.outerWidth += 32;
+    win.w.outerHeight += 8;
+    await c.advance(5000);
+    if (dragged) {
+        assert.equal(attempts, 0);
+        assert.equal(win.w.screenX, 1270);
+    } else {
+        assert.equal(attempts, 1);
+        assert.match(layoutStatus(c), /Could not place 1 of 2/);
+    }
 });
 
 test("simulated call · saved layout waits for a delayed frame and respects a manual resize", async t => {

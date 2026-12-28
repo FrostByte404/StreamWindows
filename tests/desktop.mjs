@@ -149,6 +149,8 @@ export function desktop(clock, errors) {
             webContents: { session: parent.session, opener: parent.mainFrame, isDestroyed: () => w.closed,
                 mainFrame: { name: key, origin: parent.mainFrame.origin } },
             isDestroyed: () => w.closed, isMinimized: () => win.minimized, isMaximized: () => false,
+            isAlwaysOnTop: () => win.pinned,
+            setAlwaysOnTop(value) { win.pinned = value; },
             restore() { win.minimized = false; },
             focus: w.focus,
             isFullScreen: () => win.full,

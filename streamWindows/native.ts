@@ -56,7 +56,7 @@ export function snapshot(event: IpcMainInvokeEvent, keys: string[]) {
     const parent = parentOf(event);
     observe(parent);
     if (keys.length) for (const [key, win] of match(parent, keys)) {
-        if (win) windows.push({ key, id: win.id, full: win.isFullScreen() });
+        if (win) windows.push({ key, id: win.id, full: win.isFullScreen(), pinned: win.isAlwaysOnTop() });
     }
     return {
         build: "SW_NATIVE_122_RELEASE",
@@ -71,6 +71,13 @@ function target(event: IpcMainInvokeEvent, key: string, id: number) {
     const win = match(parentOf(event), [key]).get(key);
     if (!win || win.id !== id) throw Error("Stream window changed.");
     return win;
+}
+
+export function pin(event: IpcMainInvokeEvent, key: string, id: number, value: boolean) {
+    const win = target(event, key, id);
+    if (typeof value !== "boolean") throw Error("Invalid pin state.");
+    if (win.isAlwaysOnTop() !== value) win.setAlwaysOnTop(value);
+    return win.isAlwaysOnTop();
 }
 
 export async function move(event: IpcMainInvokeEvent, key: string, id: number, display: number) {

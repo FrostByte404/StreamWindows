@@ -42,6 +42,8 @@ function fixture() {
     return source;
 }
 
+export { fixture as installerFixture };
+
 export function checkFrame(size, visible, edges) {
     assert.deepEqual(size, visible, "The PNG must match Windows' visible bounds");
     assert.ok(edges.length === 3 && edges.every(color => (color >>> 0) === color), "Missing ARGB frame samples");
