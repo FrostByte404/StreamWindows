@@ -1,6 +1,6 @@
 @echo off
 setlocal EnableExtensions DisableDelayedExpansion
-title StreamWindows 1.2.6 - Unified installer
+title StreamWindows 1.2.7 - Unified installer
 set "NoDefaultCurrentDirectoryInExePath=1"
 if not defined LOCALAPPDATA exit /b 1
 pushd "%~dp0" || exit /b 1
@@ -17,7 +17,7 @@ if /i "%~1"=="--desktop" (
     goto cache
 )
 echo.
-echo  StreamWindows 1.2.6    /    Windows desktop
+echo  StreamWindows 1.2.7    /    Windows desktop
 echo  -------------------------------------------
 echo  1. Vencord
 echo  2. Equicord
