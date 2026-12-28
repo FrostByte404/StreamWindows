@@ -12,7 +12,7 @@ let help = [
     "Connect a previously built copy without downloading dependencies or rebuilding.",
     "Only this source will be rebuilt. If Discord uses it, restart Discord to load the changes.",
     "Remove only StreamWindows from this build. Keep the client and other plugins.",
-    "Rebuild using a verified 0.3.0 backup for this client. Requires an installed 1.2.0 copy.",
+    "Rebuild using a verified 0.3.0 backup for this client. Requires an installed 1.2.1 copy.",
     "Check the latest client code and build separately. The current managed build is saved.",
     "Restore the full build saved before the last client update. Keep the replaced files."
 ]
@@ -184,7 +184,7 @@ final class Installer: NSObject, NSApplicationDelegate, NSWindowDelegate {
         icon.imageScaling = .scaleProportionallyUpOrDown
         put(icon,28,18,44,44)
         label("StreamWindows",81,15,360,21).font = .systemFont(ofSize:21,weight:.bold)
-        label("Installer  ·  v1.2.0",81,43,320,13,secondary:true)
+        label("Installer  ·  v1.2.1",81,43,320,13,secondary:true)
         viewMode.selectedSegment = 0
         viewMode.target = self; viewMode.action = #selector(switchMode)
         viewMode.segmentStyle = .rounded
@@ -309,7 +309,7 @@ final class Installer: NSObject, NSApplicationDelegate, NSWindowDelegate {
                 fatalError("Missing or invalid installer icon")
             }
             precondition(releaseMessage("v1.10.0")?.contains("available") == true)
-            precondition(releaseMessage("v1.2.0")?.contains("No newer") == true && releaseMessage("invalid") == nil)
+            precondition(releaseMessage("v1.2.1")?.contains("No newer") == true && releaseMessage("invalid") == nil)
             precondition(task.numberOfItems == 7 && !sources.isEmpty && source.numberOfItems > 0)
             precondition(!advanced && task.isHidden && !values[0].isHidden)
             viewMode.selectedSegment = 1; switchMode()
@@ -364,7 +364,7 @@ final class Installer: NSObject, NSApplicationDelegate, NSWindowDelegate {
             quitNotice()
             precondition(waiting && startButton.title == "Check again")
             waiting = false
-            log.string = "SWPLAN|ready|Equicord|Equicord|1.2.0|Open Discord."
+            log.string = "SWPLAN|ready|Equicord|Equicord|1.2.1|Open Discord."
             showPlan(); showDetails(false)
             precondition(startButton.title == "Open Discord" && !expanded && advice.stringValue.contains("Equicord"))
             precondition(values[1].stringValue.contains("Control + Command + M") && badges[1].stringValue == "Connected")
@@ -394,14 +394,14 @@ final class Installer: NSObject, NSApplicationDelegate, NSWindowDelegate {
     }
     func releaseMessage(_ tag: String) -> String? {
         guard tag.range(of: #"^v[0-9]{1,6}\.[0-9]{1,6}\.[0-9]{1,6}\z"#, options:.regularExpression) != nil else { return nil }
-        return tag.compare("v1.2.0", options:.numeric) == .orderedDescending
-            ? "StreamWindows \(tag) is available." : "No newer stable release found. This installer includes v1.2.0."
+        return tag.compare("v1.2.1", options:.numeric) == .orderedDescending
+            ? "StreamWindows \(tag) is available." : "No newer stable release found. This installer includes v1.2.1."
     }
     @objc func releases(_ sender: NSButton) {
         sender.isEnabled = false
         sender.title = "Checking GitHub…"
         var request = URLRequest(url: URL(string:"https://api.github.com/repos/FrostByte404/StreamWindows/releases/latest")!, timeoutInterval:8)
-        request.setValue("StreamWindows/1.2.0", forHTTPHeaderField:"User-Agent")
+        request.setValue("StreamWindows/1.2.1", forHTTPHeaderField:"User-Agent")
         request.cachePolicy = .reloadIgnoringLocalCacheData
         URLSession.shared.dataTask(with:request) { data, response, _ in
             let json = data.flatMap { try? JSONSerialization.jsonObject(with:$0) as? [String:Any] }
@@ -511,7 +511,7 @@ final class Installer: NSObject, NSApplicationDelegate, NSWindowDelegate {
         keys[1].stringValue = repair ? "Connection" : ready ? "Manager" : "Discord"
         keys[2].stringValue = "Source"
         if repair {
-            row(0,mod + " with StreamWindows 1.2.0",tag:"Verified",success:true)
+            row(0,mod + " with StreamWindows 1.2.1",tag:"Verified",success:true)
             row(1,channel,path:true)
             row(2,"Verification failed")
         } else if ready {
@@ -520,9 +520,9 @@ final class Installer: NSObject, NSApplicationDelegate, NSWindowDelegate {
             row(2,"Control + Command + M",note:"Default shortcut after enabling")
         } else {
             row(0,"")
-            if version == "Unknown" { row(1,"Installed version unknown",note:"Installer includes 1.2.0") }
-            else if version == "None" || version == "1.2.0" { row(1,"StreamWindows 1.2.0") }
-            else { row(1,version + "    →    1.2.0",note:"Included in this installer") }
+            if version == "Unknown" { row(1,"Installed version unknown",note:"Installer includes 1.2.1") }
+            else if version == "None" || version == "1.2.1" { row(1,"StreamWindows 1.2.1") }
+            else { row(1,version + "    →    1.2.1",note:"Included in this installer") }
             row(2,channel,path:true)
         }
         if !known { row(3,"Not selected") }
@@ -575,7 +575,7 @@ final class Installer: NSObject, NSApplicationDelegate, NSWindowDelegate {
             switch mode {
             case "remove": advice.stringValue = "To remove StreamWindows, select the " + mod + " folder that contains it."
             case "link": advice.stringValue = "Choose the verified " + mod + " build you want to connect to Discord."
-            case "rollback": advice.stringValue = "Choose the " + mod + " folder with StreamWindows 1.2.0 and a saved 0.3.0 copy."
+            case "rollback": advice.stringValue = "Choose the " + mod + " folder with StreamWindows 1.2.1 and a saved 0.3.0 copy."
             default: advice.stringValue = "Choose the managed " + mod + " folder you want to " + (mode == "client" ? "update." : "restore.")
             }
         } else if needsDiscord {
@@ -614,7 +614,7 @@ final class Installer: NSObject, NSApplicationDelegate, NSWindowDelegate {
             revealButton.toolTip = needsSource ? nil : folder
         }
         let next = recovery == "source" ? "Choose source…" : recovery == "discord" ? "Locate Discord…" : "Rescan"
-        let titles = ["install":"Install StreamWindows", "update":"Update to 1.2.0", "link":"Repair connection",
+        let titles = ["install":"Install StreamWindows", "update":"Update to 1.2.1", "link":"Repair connection",
                       "rebuild":"Rebuild and repair", "ready":"Open Discord", "blocked":next,
                       "git":"Install Tools", "prepare":"Prepare and install"]
         if waiting { startButton.title = "Check again" }
@@ -875,7 +875,7 @@ final class Installer: NSObject, NSApplicationDelegate, NSWindowDelegate {
             stage.textColor = i < index ? SetupColor.good : i == index ? SetupColor.accent : SetupColor.secondary
             bar.fillColor = i < index ? SetupColor.good : i == index ? SetupColor.primary : SetupColor.rule
         }
-        progressBuild.stringValue = mod + (connects || mode == "build" || mode == "client" ? " with StreamWindows 1.2.0" : " · " + tasks[task.indexOfSelectedItem])
+        progressBuild.stringValue = mod + (connects || mode == "build" || mode == "client" ? " with StreamWindows 1.2.1" : " · " + tasks[task.indexOfSelectedItem])
         progressKey.stringValue = connects ? "Discord" : "Source"
         progressTarget.stringValue = connects ? channel : (folder as NSString).lastPathComponent
         startButton.title = active
@@ -948,15 +948,15 @@ final class Installer: NSObject, NSApplicationDelegate, NSWindowDelegate {
             task.selectItem(at:rebuild ? 0 : 1)
             plan = rebuild ? "rebuild" : "link"
             advice.stringValue = rebuild ? "Rebuild the desktop client before reconnecting." :
-                "StreamWindows 1.2.0 passed the build check. Retry the connection without rebuilding."
+                "StreamWindows 1.2.1 passed the build check. Retry the connection without rebuilding."
             if !advanced {
-                showSummary("1.2.0", known:true, repair:retry)
+                showSummary("1.2.1", known:true, repair:retry)
                 if rebuild { row(1,"Build missing or incomplete") }
             }
         } else if code == 0 {
             if !advanced {
                 plan = "ready"
-                showSummary("1.2.0", known:true)
+                showSummary("1.2.1", known:true)
             }
             if connects { advice.stringValue = enableHint }
             else if mode == "build" { advice.stringValue = "Build verified. Restart Discord if it uses this source." }
