@@ -2,20 +2,20 @@
 
 # Setup and troubleshooting
 
-Each [download](../README.md#download) includes the installer and plugin. You don’t need to download the GitHub source archives to use it. If you want to compile the installer yourself, follow the [source guide](development.md).
+The [Windows installer](../README.md#download) includes the plugin. You don’t need to download the GitHub source archives to use it. If you want to compile the installer yourself, follow the [source guide](development.md).
 
 ## Before you start
 
 - Install Discord desktop and open it once so it can finish updating.
 - Use one client modification per Discord installation. If you’re switching between Vencord and Equicord, remove the old one with its own installer first. Settings don’t transfer between clients.
-- If Git is missing, click **Install Tools** on macOS or **Get Git** on Windows. Finish installing Git, then reopen the installer.
+- If Git is missing, click **Get Git**. Finish installing Git, then reopen the installer.
 - Use a source folder you trust. Setup checks the project structure and Git remote, downloads tools and dependencies as needed, and runs the client’s build scripts with your user permissions. Connecting the build can modify Discord’s application files.
 
 If your operating system blocks the download, check the file against its SHA-256 digest under [release assets](https://github.com/FrostByte404/StreamWindows/releases/latest) and review the source before proceeding. Keep system protections enabled.
 
 ## Vencord user plugins
 
-If you use a regular Vencord installation, choose the [Windows or Mac installer](../README.md#download). For an existing [Vencord source build](https://docs.vencord.dev/installing/custom-plugins/), choose one of the methods below. Skip this step if StreamWindows is already installed.
+If you use a regular Vencord installation, choose the [Windows installer](../README.md#download). For an existing [Vencord source build](https://docs.vencord.dev/installing/custom-plugins/), choose one of the methods below. Skip this step if StreamWindows is already installed.
 
 ### With UserpluginInstaller
 
@@ -45,7 +45,7 @@ pnpm build
 
 ## Equicord UserPluginInstaller
 
-This option is for an existing [Equicord development build](https://docs.equicord.org/installing/custom-plugin/#installing-plugins-via-userplugininstaller) on Discord desktop with Git and pnpm available. If you use a regular Equicord build, choose a [standalone installer](../README.md#download). If StreamWindows is already installed, avoid adding a duplicate copy.
+This option is for an existing [Equicord development build](https://docs.equicord.org/installing/custom-plugin/#installing-plugins-via-userplugininstaller) on Discord desktop with Git and pnpm available. If you use a regular Equicord build, choose the [Windows installer](../README.md#download). If StreamWindows is already installed, avoid adding a duplicate copy.
 
 1. In **Settings → Plugins**, enable **UserPluginInstaller**.
 2. Open **Settings → UserPlugins** and paste the following repository URL into **Install Plugin**.
@@ -62,29 +62,17 @@ Use **UserPlugins** to review and apply future updates. The plugin repository ch
 
 ## Verify your download
 
-Use the checksum file from the same release as your installer. For a published v1.2.4 download, find the line for your exact file in [SHA256SUMS.txt](https://github.com/FrostByte404/StreamWindows/releases/download/v1.2.4/SHA256SUMS.txt) before opening the installer. For other versions, choose the matching [release](https://github.com/FrostByte404/StreamWindows/releases) and change the version in the command. These examples assume the installer is in **Downloads** with its original name.
-
-**Windows** · Open PowerShell and run
+Download `SHA256SUMS.txt` from the [same release](https://github.com/FrostByte404/StreamWindows/releases) as the EXE. Before opening the installer, run the following command in PowerShell. The example assumes v1.2.4 is in **Downloads**. Substitute the filename of your version if different.
 
 ```powershell
 Get-FileHash -Algorithm SHA256 -LiteralPath "$HOME\Downloads\StreamWindows-1.2.4-Windows.exe" | Select-Object -ExpandProperty Hash
 ```
 
-**macOS** · Open Terminal and run the command for your Mac before unzipping the download.
-
-```sh
-# Apple silicon
-shasum -a 256 ~/Downloads/StreamWindows-1.2.4-macOS-arm64.zip
-
-# Intel
-shasum -a 256 ~/Downloads/StreamWindows-1.2.4-macOS-x86_64.zip
-```
-
-Compare all 64 characters of the result with the value next to the same filename. Uppercase and lowercase letters are equivalent. If the values differ, leave the installer closed and download it again from the [release page](https://github.com/FrostByte404/StreamWindows/releases/tag/v1.2.4).
+Compare all 64 characters of the result with the value next to the same filename. Uppercase and lowercase letters are equivalent. If the values differ, leave the installer closed and download it again from the same release.
 
 ## Updating StreamWindows
 
-Choose **Check for updates** in either installer to look up the latest stable release on GitHub. You can also [open Releases](https://github.com/FrostByte404/StreamWindows/releases/latest) directly. Download the installer for your platform and [verify its checksum](#verify-your-download).
+Choose **Check for updates** in the installer to look up the latest stable release on GitHub. You can also [open Releases](https://github.com/FrostByte404/StreamWindows/releases/latest) directly. Download the Windows installer and [verify its checksum](#verify-your-download).
 
 **Standard** can upgrade unchanged builds of v0.5.0, v0.7.0, v0.8.0, v0.9.0, v1.0.0, v1.1.0, v1.1.1, v1.1.2, v1.1.3, v1.1.4, v1.1.5, v1.2.0, v1.2.1, v1.2.2 and v1.2.3 in place. The v1.2.4 installer also recognizes unchanged v1.1.1 Windows previews through Test Build 6, both v1.1.2 test builds and the first v1.1.2 release candidate. If setup detects edited source files, keep those edits and choose a separate source folder under **Advanced**.
 
@@ -95,12 +83,12 @@ New managed copies start with a fixed client revision. [Update and recovery guid
 The installer opens in **Standard**. It checks Git, Node.js, npm, and the detected Discord application. When the tools are available it also inspects managed client folders, verifies the source and build, and checks whether Discord loads the right client. Opening the installer won’t download dependencies, run a client build or modify Discord.
 
 1. Check the client and Discord channel. **Detected** means setup identified the client in the Discord loader. Windows also recognizes an unpacked Equicord loader. For a first install, choose Vencord or Equicord. If Discord is missing, launch it once and click **Rescan**.
-2. If prompted, use **Install Tools** on Mac or **Get Git** on Windows. If Node.js is missing, **Prepare and install** downloads a verified runtime after confirmation, then checks the selected source.
+2. If prompted, use **Get Git**. If Node.js is missing, **Prepare and install** downloads a verified runtime after confirmation, then checks the selected source.
 3. Compare the installed plugin with the version included in the installer. Use **Show path** to check or copy a folder. If several builds match, **Choose source…** opens **Advanced** for the detected client. **Locate Discord…** opens the installation picker.
-4. Quit Discord completely before applying changes. Choose **Quit Discord** in the Windows tray or press Command-Q in Discord on Mac. **Check again** rechecks the same selection. Review the paths and confirm separately to start setup. Changes to the selected build can require another scan.
-5. Wait for setup to verify the plugin and its desktop helper. Choose **Open Discord** and enable StreamWindows under **Settings → Vencord or Equicord → Plugins**. Open Stream Manager with **Ctrl+Alt+M** on Windows or **Control+Command+M** on Mac.
+4. Quit Discord completely before applying changes. Choose **Quit Discord** in the Windows tray. **Check again** rechecks the same selection. Review the paths and confirm separately to start setup. Changes to the selected build can require another scan.
+5. Wait for setup to verify the plugin and its desktop helper. Choose **Open Discord** and enable StreamWindows under **Settings → Vencord or Equicord → Plugins**. Open Stream Manager with **Ctrl+Alt+M**.
 
-**Details** shows the detected build and opens automatically after a failed operation. Choose **Open full log** on Windows or **Show full log** on Mac. Review private paths before sharing logs.
+**Details** shows the detected build and opens automatically after a failed operation. Choose **Open full log**. Review private paths before sharing logs.
 
 After a Discord update, **Repair connection** reuses a verified v1.2.4 build. If verification failed, choose **Rebuild and repair**. In **Advanced**, select an existing source first for repair, removal, client updates or either restore action.
 
@@ -111,22 +99,11 @@ After a Discord update, **Repair connection** reuses a verified v1.2.4 build. If
 | Field | What to select |
 | --- | --- |
 | **Source** | The Vencord or Equicord project. Keep **New managed copy** when offered for a first install. To reuse a build, select the existing source folder containing `package.json` and `src`. |
-| **Discord** on macOS | The actual **Discord.app** for your channel. The copy in Applications can be a launcher. For standard Discord, look under `~/Library/Application Support/discord/app-<version>/Discord.app`. |
-| **Discord** on Windows | The parent folder containing the `app-<version>` folders, usually `%LOCALAPPDATA%\Discord`. |
+| **Discord** | The parent folder containing the `app-<version>` folders, usually `%LOCALAPPDATA%\Discord`. |
 
-**Invalid Discord install or empty list?** Start Discord, click **Rescan** while it’s running, then select the detected copy and quit Discord completely. Use **Locate** for a manual selection. On a Mac, press **Command + Shift + G** in the file picker and enter `~/Library/Application Support/discord/`. Open the current version folder and choose **Discord.app**. Version numbers change after updates.
+**Invalid Discord install or empty list?** Start Discord, click **Rescan** while it’s running, then select the detected copy and quit Discord completely. Use **Locate Discord…** to select the parent folder manually.
 
 Follow the [installation steps](../README.md#install-or-update). Keep the selected client folder in place afterward. Discord loads your build from there.
-
-## macOS says “Operation not permitted”
-
-If the log shows a failed rename of `app.asar` or `_app.asar`, quit Discord with **Command + Q** before retrying.
-
-1. Click **Privacy Settings** in the installer. In **System Settings → Privacy & Security**, review **App Management** for the app named in the macOS prompt. For a blocked folder read, check **Files & Folders** instead. Allow only the access needed for the operation.
-2. Quit and reopen that same installer. Check the client, source and Discord app again.
-3. If the build succeeded and only the connection failed, choose **Repair connection** with the existing source. If the build never finished, use **Install or update**.
-
-If setup reports incomplete or missing Discord files, repair Discord before retrying. Leave the `app.asar` files in place and run the installer as your normal user without `sudo`.
 
 ## Update, repair or remove
 
@@ -153,11 +130,6 @@ If another modification is detected, use its own installer to remove it before r
 
 ## Logs and backups
 
-| System | StreamWindows folder |
-| --- | --- |
-| macOS | `~/Library/Application Support/StreamWindows` |
-| Windows | `%LOCALAPPDATA%\StreamWindows` |
-
-Look in `clients` for managed source copies, `tools` for build tools, `logs` for graphical installer logs and `backups` for previous plugin and build files when available. A failed build attempts to restore the previous plugin and bundle.
+Open `%LOCALAPPDATA%\StreamWindows` in File Explorer. Look in `clients` for managed source copies, `tools` for build tools, `logs` for graphical installer logs and `backups` for previous plugin and build files when available. A failed build attempts to restore the previous plugin and bundle.
 
 When [reporting an issue](https://github.com/FrostByte404/StreamWindows/issues), include your operating system, client, installer version, task and first error. Remove usernames, private paths and other personal details from log excerpts.

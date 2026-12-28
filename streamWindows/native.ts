@@ -108,7 +108,7 @@ export async function fullscreen(event: IpcMainInvokeEvent, key: string, id: num
     if (typeof full !== "boolean" || before === full) return { full: before, changed: false };
     if (win.isMinimized()) win.restore();
     if (full) win.focus();
-    // macOS finishes the transition asynchronously. Remove listeners on
+    // Electron may finish the transition asynchronously. Remove listeners on
     // every exit, including destruction and refused transitions.
     await new Promise<void>((resolve, reject) => {
         const finish = () => {

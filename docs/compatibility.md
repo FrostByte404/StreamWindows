@@ -20,7 +20,7 @@ Each update uses a hidden `.sw-<client>-…` folder under the StreamWindows clie
 
 ## What the checks cover
 
-The [client compatibility workflow](https://github.com/FrostByte404/StreamWindows/actions/workflows/compatibility.yml) builds against each baseline and the current upstream main commit, deduplicating identical commits. It uses each project's pinned pnpm, a frozen lockfile, the desktop build and plugin tests. It verifies the renderer and patcher and records the revision in the job summary. It runs every Monday at 10:17 UTC and on pushes to `main`, `feature/standalone-installers` and `feature/v1.2.3`. Passing a run does not automatically change the installer baseline.
+The [client compatibility workflow](https://github.com/FrostByte404/StreamWindows/actions/workflows/compatibility.yml) builds against each baseline and the current upstream main commit, deduplicating identical commits. It uses each project's pinned pnpm, a frozen lockfile, the desktop build and plugin tests. It verifies the renderer and patcher and records the revision in the job summary. It runs every Monday at 10:17 UTC and on pushes to `main`, `feature/standalone-installers` and `feature/v1.2.4`. Passing a run does not automatically change the installer baseline.
 
 For Equicord builds using pnpm 12, setup verifies the exact pnpm version in `package.json` and manages that version itself. An older pnpm entry in `pnpm-lock.yaml` can stay in place. Dependency mismatches still stop the frozen install. The workflow checks that the build leaves the manifest, lockfile and workspace settings unchanged on both clients.
 
@@ -28,6 +28,10 @@ For Equicord builds using pnpm 12, setup verifies the exact pnpm version in `pac
 | --- | --- |
 | Vencord | [a27255465f](https://github.com/Vendicated/Vencord/commit/a27255465f7c22389c6347a666dce4d70153e520) |
 | Equicord | [3237f6c6ee](https://github.com/Equicord/Equicord/commit/3237f6c6ee13ee1bd836b38a003d9d58a26276f3) |
+
+Starting with v1.2.4, the supported platform is Windows. The installer workflow checks the Windows EXE in isolation and verifies the downloaded file against the startup check’s SHA-256. Both client builds remain required.
+
+### Published v1.2.3 results
 
 The [v1.2.3 compatibility run](https://github.com/FrostByte404/StreamWindows/actions/runs/52319026241) built both clients at their baselines and at the latest main revisions of [Vencord](https://github.com/Vendicated/Vencord/commit/39263b01c71bc93d0c31dab5df4d28dfc99f29aa) and [Equicord](https://github.com/Equicord/Equicord/commit/3da8577e4f10acaf1a170c0e4b2bcac9771b7f47). Each revision passed 222 tests, including TypeScript, with no skips.
 
@@ -41,4 +45,4 @@ The plugin checks for required stream, account and window functions at startup a
 
 ## Discord Phoenix
 
-The installers target Electron Discord. Phoenix needs separate support from the client projects and a compatible plugin API. See [Vencord's support discussion](https://github.com/Vendicated/Vencord/issues/4890) and [Equicord's Phoenix update](https://equicord.org/news/phoenix-status-update). If setup cannot find the expected Discord resources, do not force a repair.
+The Windows installer targets Electron Discord. Phoenix needs separate support from the client projects and a compatible plugin API. See [Vencord's support discussion](https://github.com/Vendicated/Vencord/issues/4890) and [Equicord's Phoenix update](https://equicord.org/news/phoenix-status-update). If setup cannot find the expected Discord resources, do not force a repair.

@@ -7,13 +7,10 @@ import { pathToFileURL } from "node:url";
 import { spawnSync } from "node:child_process";
 import { acquireLock, checkoutClient, clientRevision, latestClient, rendererPath, base, managed, clients, clone, inspect, buildDesktop, verifyRenderer, installedVersion } from "../installer.mjs";
 
-const win = process.platform === "win32";
 const denied = e => ["EPERM", "EACCES"].includes(e.code);
-const permissionHint = win
-    ? "Exit Discord from the system tray. Check folder permissions and retry."
-    : "Check System Settings → Privacy & Security → App Management for the installer. For a blocked folder, review Files & Folders. Quit and reopen after any change.";
+const permissionHint = "Exit Discord from the system tray. Check folder permissions and retry.";
 const expected = p => p.name === "Equicord" ? join(p.dist, "desktop") : join(p.dist, "patcher.js");
-const same = (a, b, windows = win) => windows ? a.toLowerCase() === b.toLowerCase() : a === b;
+const same = (a, b) => a.toLowerCase() === b.toLowerCase();
 function regular(file, st = lstatSync(file)) {
     if (!st.isFile() || st.nlink !== 1) throw Error("Expected an unlinked file at " + file);
     return st;
@@ -54,13 +51,13 @@ function readLoader(asar, directory) {
 function problem(recovery, message) {
     return Object.assign(Error(message), { recovery });
 }
-export function targetAt(path, client, windows = win, runningVersion = false) {
+export function targetAt(path, client, { runningVersion = false } = {}) {
     if (!path || !isAbsolute(path)) throw problem("discord", "Locate the Discord application first or choose Build only.");
     const location = realpathSync(path);
     let resources;
-    if (windows && runningVersion && /^app-\d+(\.\d+)+$/.test(basename(location))) {
+    if (runningVersion && /^app-\d+(\.\d+)+$/.test(basename(location))) {
         resources = join(location, "resources");
-    } else if (windows) {
+    } else {
         const versions = readdirSync(location, { withFileTypes: true })
             .filter(d => d.isDirectory() && /^app-\d+(\.\d+)+$/.test(d.name) && existsSync(join(location, d.name, "resources")))
             .map(d => d.name).sort();
@@ -70,14 +67,10 @@ export function targetAt(path, client, windows = win, runningVersion = false) {
             throw Error("Vencord would select an older Discord folder. Run the Discord updater and rescan, or choose Build only.");
         if (!versions.length) throw problem("discord", "Choose the Discord folder containing app-<version> subfolders.");
         resources = join(location, numeric.at(-1), "resources");
-    } else {
-        if (!/^Discord( PTB| Canary| Development)?\.app$/i.test(basename(location)))
-            throw problem("discord", "Choose a Discord.app bundle.");
-        resources = join(location, "Contents", "Resources");
     }
     const asar = join(resources, "app.asar");
     const original = join(resources, "_app.asar");
-    if (!same(realpathSync(resources), resources, windows)) throw Error("Linked Discord resources are unsupported.");
+    if (!same(realpathSync(resources), resources)) throw Error("Linked Discord resources are unsupported.");
     const entry = lstatSync(asar, { throwIfNoEntry: false });
     if (!entry)
         throw Error("Missing app.asar. StreamWindows needs Electron Discord. Phoenix is unsupported. Open Discord once and rescan for the versioned app. If a previous patch failed, repair Discord first.");
@@ -100,33 +93,33 @@ export function targetAt(path, client, windows = win, runningVersion = false) {
     return { location, resources, loader, kind };
 }
 
-// The launchers use these exit codes, independent of the log text.
+// The launcher uses these exit codes, independent of the log text.
 class SetupFailure extends Error {
     constructor(exitCode, message, cause) {
         super(message, { cause });
         this.exitCode = exitCode;
     }
 }
-export function apply(project, target, run = spawnSync, windows = win, progress = () => {}) {
+export function apply(project, target, run = spawnSync, progress = () => {}) {
     progress("verify");
     try { verifyRenderer(project.name, project.dist); }
     catch (e) {
         throw new SetupFailure(20, "Rebuild required. " + e.message + ". Choose Install or update to rebuild and reconnect.", e);
     }
     progress("connect");
-    try { connectVerified(project, target, run, windows); }
+    try { connectVerified(project, target, run); }
     catch (e) {
         throw new SetupFailure(21, "Connection failed. " + e.message + (denied(e) ? " " + permissionHint : "") +
             " Check the log, then use Repair connection with this source to retry without rebuilding.", e);
     }
 }
 
-function connectVerified(project, target, run, windows) {
+function connectVerified(project, target, run) {
     const { root, name } = project;
-    const current = targetAt(target.location, name, windows);
+    const current = targetAt(target.location, name);
     if (current.resources !== target.resources || current.loader !== target.loader)
         throw Error("Discord changed during the build. Rescan and choose Repair connection.");
-    if (current.loader && same(current.loader, expected(project), windows)) {
+    if (current.loader && same(current.loader, expected(project))) {
         console.log("The selected build is already connected. No changes to Discord.");
         return;
     }
@@ -138,8 +131,8 @@ function connectVerified(project, target, run, windows) {
     });
     if (result.error) throw result.error;
     // Both upstream wrappers can catch a failed patch and still exit zero.
-    const after = targetAt(current.location, name, windows);
-    if (result.status !== 0 || after.resources !== current.resources || !after.loader || !same(after.loader, expected(project), windows))
+    const after = targetAt(current.location, name);
+    if (result.status !== 0 || after.resources !== current.resources || !after.loader || !same(after.loader, expected(project)))
         throw Error("The selected build could not be verified in Discord. " + permissionHint);
 }
 
@@ -160,24 +153,24 @@ function readyBuild(project) {
         return true;
     } catch { return false; }
 }
-export function plan(config, parent = dirname(managed("Vencord")), windows = win) {
+export function plan(config, parent = dirname(managed("Vencord"))) {
     let name = config.SW_CLIENT;
     if (!Object.hasOwn(clients, name)) throw Error("Choose Vencord or Equicord.");
     const path = config.SW_DISCORD;
     if (!path || !isAbsolute(path) || !existsSync(path))
-        throw problem("discord", "Choose the folder or app for your Discord installation.");
+        throw problem("discord", "Choose the folder containing your Discord installation.");
     const copies = candidates(parent);
     if (config.SW_DETECT === "1") {
-        const detected = targetAt(path, undefined, windows);
+        const detected = targetAt(path, undefined);
         name = detected.kind || (copies.length === 1 ? copies[0].name : name);
     }
-    const target = targetAt(path, name, windows);
+    const target = targetAt(path, name);
     // Automatic detection can disagree with the client initially selected
     // in the launcher. A source picker must stay with the detected loader.
     const sourceProblem = message => Object.assign(problem("source", message), { client: name });
     const matching = copies.filter(c => c.name === name);
     const current = matching.find(c => target.loader && same(target.loader,
-        expected({ name, dist:join(c.root, "dist") }), windows));
+        expected({ name, dist:join(c.root, "dist") })));
     if (target.loader && !current)
         throw sourceProblem(name + " uses a different folder. Choose the trusted source for that build.");
     if (!current && matching.length > 1)
@@ -185,7 +178,7 @@ export function plan(config, parent = dirname(managed("Vencord")), windows = win
     const root = (current || matching[0])?.root || join(parent, name);
     if (/[\u0000-\u001f|]/.test(basename(root))) throw sourceProblem("Choose a valid source folder.");
     const found = existsSync(root);
-    if (found && (!matching.length || !same(realpathSync(root), root, windows)))
+    if (found && (!matching.length || !same(realpathSync(root), root)))
         throw sourceProblem("The managed folder is incomplete or linked. Choose a trusted source.");
     if (!current) accessSync(target.resources, constants.W_OK);
     let project = null;
@@ -407,7 +400,7 @@ export function recoveryHint(error) {
     return "Review the first error in the log, correct it and rescan.";
 }
 
-export function checkRunning(config, windows = win) {
+export function checkRunning(config) {
     const unknown = () => Error("Quit Discord before continuing. Its running build could not be identified safely.");
     const source = config.SW_SOURCE || managed(config.SW_CLIENT);
     const loader = expected({ name: config.SW_CLIENT, dist: join(source, "dist") });
@@ -415,7 +408,7 @@ export function checkRunning(config, windows = win) {
         let candidates = [path];
         // If the process image was inaccessible the launcher supplies the
         // parent. Check every installed version, including a pending update.
-        if (windows && !/^app-\d+(\.\d+)+$/.test(basename(path))) {
+        if (!/^app-\d+(\.\d+)+$/.test(basename(path))) {
             try {
                 candidates = readdirSync(path).filter(name => /^app-\d+(\.\d+)+$/.test(name)).map(name => join(path, name));
             } catch { throw unknown(); }
@@ -423,10 +416,10 @@ export function checkRunning(config, windows = win) {
         }
         for (const candidate of candidates) {
             let current;
-            try { current = targetAt(candidate, undefined, windows, true); }
+            try { current = targetAt(candidate, undefined, { runningVersion: true }); }
             catch { throw unknown(); }
             if (current.loader && (!current.kind || !isAbsolute(current.loader))) throw unknown();
-            if (current.loader && same(current.loader, loader, windows))
+            if (current.loader && same(current.loader, loader))
                 throw Error("Quit Discord before changing the build it is using.");
         }
     }
@@ -436,7 +429,7 @@ export function main(config = process.env) {
     const { SW_CLIENT: name, SW_SOURCE: requested, SW_DISCORD: path } = config;
     if (!Object.hasOwn(clients, name) || !["auto","install","link","build","remove","rollback","client","restore"].includes(action))
         throw Error("Choose a client and a task in StreamWindows Installer.");
-    if (!["darwin", "win32"].includes(process.platform)) throw Error("Use Windows or macOS.");
+    if (process.platform !== "win32") throw Error("StreamWindows setup requires Windows.");
     // Phase markers describe work in progress. Only the worker exit code confirms a result.
     const progress = phase => console.log("SWPHASE|" + phase);
     progress("checks");
@@ -463,8 +456,7 @@ export function main(config = process.env) {
         throw Error("Existing source required. Choose the source folder or install first.");
     if (!fresh && lstatSync(folder).isSymbolicLink()) throw Error("Select the actual source directory.");
     if (target && (!target.loader || !same(target.loader, expected({name,dist:join(folder,"dist")})))) {
-        // This is an advisory check only. The OS may still defer its privacy
-        // decision until the client installer attempts an actual change.
+        // Permissions can still change after this preliminary check.
         accessSync(target.resources, constants.W_OK);
     }
     if (fresh) progress("download");
@@ -477,7 +469,7 @@ export function main(config = process.env) {
     }
     if (connect) {
         console.log("Verifying the Discord connection…");
-        apply(project, target, undefined, win, progress);
+        apply(project, target, undefined, progress);
     }
     const done = {
         install: "Connected. Reopen Discord and enable StreamWindows in Plugins.",

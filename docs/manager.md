@@ -10,15 +10,15 @@ Before joining a call, open **Streams** and choose **Design a layout** or **Find
 
 Click outside chat and other text fields first. To change a shortcut, open **Shortcuts**, click its binding and press the new combination. **Escape** cancels the change. Updates preserve custom bindings.
 
-| Action | Windows | macOS |
-| --- | --- | --- |
-| Stream Manager | Ctrl + Alt + M | Control + Command + M |
-| Pop out all watched shares and live cameras | Ctrl + Alt + P | Control + Command + P |
-| Tile windows on each display | Ctrl + Alt + G | Control + Command + G |
-| Bring windows to Discord’s display | Ctrl + Alt + H | Control + Command + H |
-| Return all videos to the call | Ctrl + Alt + R | Control + Command + R |
-| Toggle fullscreen in a focused popout with Borderless enabled | F11 | Control + Command + Return |
-| Exit fullscreen or dismiss the manager | Escape | Escape |
+| Action | Windows |
+| --- | --- |
+| Stream Manager | Ctrl + Alt + M |
+| Pop out all watched shares and live cameras | Ctrl + Alt + P |
+| Tile windows on each display | Ctrl + Alt + G |
+| Bring windows to Discord’s display | Ctrl + Alt + H |
+| Return all videos to the call | Ctrl + Alt + R |
+| Toggle fullscreen in a focused popout with Borderless enabled | F11 |
+| Exit fullscreen or dismiss the manager | Escape |
 
 ## Organize your windows
 
@@ -31,7 +31,7 @@ When all videos are still in the call, **Pop out all** arranges two or more new 
 - Choose **More → Bring forward** to focus a window. **Pin** keeps it above other windows. **Return** puts that video back in the call.
 - **Fullscreen** switches the selected desktop window in or out of fullscreen. Escape also exits. If the desktop helper is unavailable, Discord may require a click on **Enter fullscreen** in the popout. **Restore window** or Escape cancels that prompt.
 - The display menu shows the window’s current display. Choose a different display to center the window there. **Find displays** refreshes the list, including screens with no windows. Menu numbers reflect list order. Check the resolution and coordinates when Windows numbers differ. If the helper is unavailable and display access is denied, only screens currently occupied by Discord or a stream can be listed.
-- **Tile windows** arranges two or more windowed streams on each display. Exit fullscreen first. On macOS, keep the windows on the same Space. Your operating system may limit sizes and positioning.
+- **Tile windows** arranges two or more windowed streams on each display. Exit fullscreen first. Windows may limit window sizes and positions.
 - **Bring here** moves windowed shares to Discord’s monitor. Use it after disconnecting a display.
 
 ## Save a layout or a streamer default
@@ -89,12 +89,12 @@ With the desktop helper or a successful **Find displays** scan, StreamWindows ch
 
 **Restore after interruption** under **Automation** can reopen a window if viewing resumes in the same call within two minutes. If a stream ended, click **Watch** again.
 
-After an upgrade, quit Discord completely and relaunch it so the desktop helper loads. If fullscreen still won’t start, focus the popout first. In windowed mode the title bar stays available for dragging. On Windows, Alt-click Maximize for normal maximization. On macOS, the standard window buttons keep their usual behavior.
+After an upgrade, quit Discord completely and relaunch it so the desktop helper loads. If fullscreen still won’t start, focus the popout first. In windowed mode the title bar stays available for dragging. Alt-click Maximize for normal maximization.
 
 Preferences and layouts stay in the client’s local settings and data store. Saved layouts include streamer IDs, window sizes, positions and pin states. Saved volume preferences include streamer IDs and levels. Discord handles video decoding and playback.
 
 ## Updates and diagnostics
 
-Choose **Advanced → Check for updates** to compare your plugin with the latest stable release on GitHub. If the check fails, use **Releases** to check manually. Download the installer for your system and review its recommendation. StreamWindows never installs a new version in the background.
+Choose **Advanced → Check for updates** to compare your plugin with the latest stable release on GitHub. If the check fails, use **Releases** to check manually. Download the Windows installer and review its recommendation. StreamWindows never installs a new version in the background.
 
 For troubleshooting, enable **Local diagnostics**, reproduce the problem, then choose **Preview report**. Review the contents before clicking **Save JSON** or copying the text. The report includes the platform, version, feature flags, counts and up to 30 recent diagnostic events. It omits streamer IDs, names, layout coordinates, audio levels, raw setup logs and file paths. Nothing is sent automatically. Turning off diagnostics clears the recorded events from memory.

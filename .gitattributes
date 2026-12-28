@@ -3,11 +3,8 @@
 *.mjs text eol=lf
 *.cmd text eol=crlf
 *.md text eol=lf
-*.command text eol=lf
 *.tsx text eol=lf
 *.css text eol=lf
-*.swift text eol=lf
 *.cs text eol=lf
-*.sh text eol=lf
 *.yml text eol=lf
 /plugin-files.txt text eol=lf

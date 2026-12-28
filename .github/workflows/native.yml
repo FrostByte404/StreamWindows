@@ -6,206 +6,11 @@ on:
 permissions:
   contents: read
 jobs:
-  mac:
-    name: macOS ${{ matrix.arch }}
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - { runner: macos-26, arch: arm64 }
-          - { runner: macos-26-intel, arch: x86_64 }
-    runs-on: ${{ matrix.runner }}
-    timeout-minutes: 12
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          persist-credentials: false
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 24
-      - uses: actions/checkout@v4
-        with:
-          ref: 2a1020849545288a0d902350cad0752c8a0140c3
-          path: .legacy
-          persist-credentials: false
-          sparse-checkout: streamWindows
-      - uses: actions/checkout@v4
-        with:
-          ref: ef936c15c95debb784d204570eb6c0805b5fe75c
-          path: .previous
-          persist-credentials: false
-          sparse-checkout: streamWindows
-      - uses: actions/checkout@v4
-        with:
-          ref: 27d8d27bfc8d7848edea8518982002b7beeb8ff1
-          path: .recent
-          persist-credentials: false
-          sparse-checkout: streamWindows
-      - uses: actions/checkout@v4
-        with:
-          ref: 4be2ea76feb1756194790ad02c5df8edde32b3f0
-          path: .stable
-          persist-credentials: false
-          sparse-checkout: streamWindows
-      - uses: actions/checkout@v4
-        with:
-          ref: 34048ff40f30eb0fe051f039ff1fa3bbe1c1f071
-          path: .current
-          persist-credentials: false
-          sparse-checkout: streamWindows
-      - uses: actions/checkout@v4
-        with:
-          ref: ef493a71523fe76cb9952f18fac4230db348430d
-          path: .release123
-          persist-credentials: false
-          sparse-checkout: streamWindows
-      - uses: actions/checkout@v4
-        with:
-          ref: 2596aebeca3ebba53f628655f3b7fe532e7d42c8
-          path: .release122
-          persist-credentials: false
-          sparse-checkout: streamWindows
-      - uses: actions/checkout@v4
-        with:
-          ref: 615732c5894d6dedba997c2275133f49de813a1f
-          path: .release121
-          persist-credentials: false
-          sparse-checkout: streamWindows
-      - uses: actions/checkout@v4
-        with:
-          ref: 3a6c88a2cd70327ee770f09bc4504ea8cfe78d28
-          path: .release120
-          persist-credentials: false
-          sparse-checkout: streamWindows
-      - uses: actions/checkout@v4
-        with:
-          ref: 4ee74815016c792125d2a04dbbb70276b5169b2c
-          path: .release115
-          persist-credentials: false
-          sparse-checkout: streamWindows
-      - uses: actions/checkout@v4
-        with:
-          ref: 99a1d1ec93c76107371d6f825a485783cf65e39b
-          path: .release114
-          persist-credentials: false
-          sparse-checkout: streamWindows
-      - uses: actions/checkout@v4
-        with:
-          ref: cdab809b05fb6e612dcdcc291e24a8a0320bf798
-          path: .release113
-          persist-credentials: false
-          sparse-checkout: streamWindows
-      - uses: actions/checkout@v4
-        with:
-          ref: a2119b8b138be176a9eb60d8409c220af3a3923c
-          path: .release112
-          persist-credentials: false
-          sparse-checkout: streamWindows
-      - uses: actions/checkout@v4
-        with:
-          ref: e39f9bce01e9a18a94406df0f4499f53e9ec4c1d
-          path: .test112b
-          persist-credentials: false
-          sparse-checkout: streamWindows
-      - uses: actions/checkout@v4
-        with:
-          ref: 1efce7a66d0e072366764bc0190f66adfc847943
-          path: .release111
-          persist-credentials: false
-          sparse-checkout: streamWindows
-      - uses: actions/checkout@v4
-        with:
-          ref: eb6b2df13e30bdeaffaa8771fdedc6ebc79dae7b
-          path: .preview
-          persist-credentials: false
-          sparse-checkout: streamWindows
-      - run: npm install --no-save --package-lock=false esbuild@0.28.2 jsdom@26.1.0 react@18.3.1 react-dom@18.3.1
-      - run: node --expose-gc --test test.mjs native/test.mjs
-        env:
-          STREAMWINDOWS_DOM_ROOT: .
-          STREAMWINDOWS_RELEASE123: .release123/streamWindows
-          STREAMWINDOWS_RELEASE122: .release122/streamWindows
-          STREAMWINDOWS_RELEASE121: .release121/streamWindows
-          STREAMWINDOWS_RELEASE120: .release120/streamWindows
-          STREAMWINDOWS_RELEASE115: .release115/streamWindows
-          STREAMWINDOWS_RELEASE114: .release114/streamWindows
-          STREAMWINDOWS_RELEASE113: .release113/streamWindows
-          STREAMWINDOWS_RELEASE112: .release112/streamWindows
-          STREAMWINDOWS_TEST112B: .test112b/streamWindows
-          STREAMWINDOWS_RELEASE111: .release111/streamWindows
-          STREAMWINDOWS_PREVIEW: .preview/streamWindows
-          STREAMWINDOWS_CURRENT: .current/streamWindows
-          STREAMWINDOWS_STABLE: .stable/streamWindows
-          STREAMWINDOWS_RECENT: .recent/streamWindows
-          STREAMWINDOWS_PREVIOUS: .previous/streamWindows
-          STREAMWINDOWS_LEGACY: .legacy/streamWindows
-      - name: Build, sign and verify the Mac installer
-        shell: bash
-        run: |
-          test "$(uname -m)" = "${{ matrix.arch }}"
-          # Trace the real package script. Sample only a long-running child
-          # of that script, or the extracted app during its own smoke test.
-          diagnose() {
-            node - "$@" <<'NODE'
-          const { spawn, spawnSync } = require("node:child_process");
-          const { readFileSync } = require("node:fs");
-          const [command, ...args] = process.argv.slice(2);
-          const child = spawn(command, args, { stdio: "inherit" });
-          let last, started, sampled;
-          const timer = setInterval(() => {
-            const pid = command === "bash"
-              ? spawnSync("pgrep", ["-P", String(child.pid)], { encoding: "utf8", timeout: 2000 }).stdout?.trim()
-              : String(child.pid);
-            if (pid !== last) {
-              last = pid;
-              started = Date.now();
-            }
-            if (!pid || !/^\d+$/.test(pid) || pid === sampled || Date.now() - started < 90000) return;
-            sampled = pid;
-            console.log("Still running after 90 seconds. Sampling process " + pid);
-            const file = process.env.RUNNER_TEMP + "/mac-sample-" + pid + ".txt";
-            const result = spawnSync("sample", [pid, "3", "10", "-file", file], {
-              timeout: 15000, killSignal: "SIGKILL", stdio: "inherit"
-            });
-            if (result.status !== 0) return console.warn("Process sample unavailable");
-            try {
-              const report = readFileSync(file, "utf8").split("Binary Images:")[0];
-              console.log(report.split("\n").slice(0, 160).join("\n").slice(0, 24000));
-            } catch {
-              console.warn("Process sample unavailable");
-            }
-          }, 5000);
-          child.once("exit", code => {
-            clearInterval(timer);
-            process.exitCode = code ?? 1;
-          });
-          NODE
-          }
-          diagnose bash -x native/mac/package.sh
-          set -x
-          ditto -x -k dist/StreamWindows-1.2.4-macOS-${{ matrix.arch }}.zip "$RUNNER_TEMP/verify"
-          app="$RUNNER_TEMP/verify/StreamWindows Installer.app"
-          codesign --verify --strict "$app"
-          binary="$app/Contents/MacOS/StreamWindows"
-          test "$(lipo -archs "$binary")" = "${{ matrix.arch }}"
-          diagnose "$binary" --smoke-test
-          set +x
-          echo "Comparing bundled files with the candidate source"
-          for file in Setup.command installer.mjs native/worker.mjs plugin-files.txt; do
-            cmp "$file" "$app/Contents/Resources/$file"
-          done
-          while IFS= read -r file; do
-            cmp "streamWindows/$file" "$app/Contents/Resources/streamWindows/$file"
-          done < plugin-files.txt
-          shasum -a 256 dist/*.zip
-      - uses: actions/upload-artifact@v4
-        with:
-          name: StreamWindows-macOS-${{ matrix.arch }}
-          path: dist/StreamWindows-1.2.4-macOS-${{ matrix.arch }}.zip
-          if-no-files-found: error
   windows:
     runs-on: windows-latest
     timeout-minutes: 10
+    outputs:
+      sha256: ${{ steps.smoke.outputs.sha256 }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -332,6 +137,7 @@ jobs:
       - run: native\windows\package.cmd
         shell: cmd
       - name: Launch EXE without sibling files
+        id: smoke
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
@@ -341,6 +147,7 @@ jobs:
           if ($p.ExitCode -ne 0) { throw "Embedded resource check failed" }
           $hash = (Get-FileHash -LiteralPath $exe.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
           Write-Output "$hash  $($exe.Name)"
+          "sha256=$hash" >> $env:GITHUB_OUTPUT
       - uses: actions/upload-artifact@v4
         with:
           name: StreamWindows-Windows
@@ -348,22 +155,21 @@ jobs:
           if-no-files-found: error
   verify:
     name: Verify packaged downloads
-    needs: [mac, windows]
+    needs: windows
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
       - uses: actions/download-artifact@v4
         with:
-          pattern: StreamWindows-*
-          merge-multiple: true
-      - name: Check extracted installer files and calculate release hashes
+          name: StreamWindows-Windows
+      - name: Verify the downloaded EXE against the Windows startup check
+        env:
+          EXPECTED_SHA256: ${{ needs.windows.outputs.sha256 }}
         run: |
           set -euo pipefail
-          files=(StreamWindows-1.2.4-Windows.exe StreamWindows-1.2.4-macOS-{arm64,x86_64}.zip)
-          for file in "${files[@]}"; do
-            test -s "$file" && test ! -L "$file" || exit 1
-          done
-          for archive in *.zip; do unzip -tq "$archive"; done
-          sha256sum "${files[@]}" | tee SHA256SUMS.txt
+          file=StreamWindows-1.2.4-Windows.exe
+          test -s "$file" && test ! -L "$file" || exit 1
+          [[ "$EXPECTED_SHA256" =~ ^[0-9a-f]{64}$ ]]
+          printf '%s  %s\n' "$EXPECTED_SHA256" "$file" | tee SHA256SUMS.txt
           sha256sum --check --strict SHA256SUMS.txt
           sed 's/^/    /' SHA256SUMS.txt >> "$GITHUB_STEP_SUMMARY"

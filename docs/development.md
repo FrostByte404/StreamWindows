@@ -8,24 +8,19 @@ See [Client compatibility](compatibility.md) for the build matrix, baseline revi
 
 ## Build the graphical installer
 
-| Platform | Open from the project root | Requirements |
-| --- | --- | --- |
-| macOS 12+ | **Build Mac Installer.command** | Apple Command Line Tools. The default build targets the local Mac processor, including Apple silicon under Rosetta. |
-| Windows 10 or 11 | **Build Windows Installer.cmd** | .NET Framework 4.8 with the C# compiler. |
-
-Each launcher builds and opens the installer. Find the packaged ZIP or EXE in `dist`. For Intel and Apple silicon distribution, build each architecture separately. See [native checks](../native/TESTING.md) for toolchain requirements, smoke tests and signing limitations.
+On Windows 10 or 11, open **Build Windows Installer.cmd** from the project root. The launcher uses the .NET Framework 4.8 C# compiler, checks the EXE in `dist` and opens it. See [native checks](../native/TESTING.md) for startup tests and signing limitations.
 
 ## Command-line setup
 
 Run these commands from the project root as your normal user. The command-line setup builds a client with StreamWindows directly. It can also prepare the tools separately.
 
-| Task | macOS Terminal | Windows Command Prompt |
-| --- | --- | --- |
-| Check tools | `bash Setup.command --check` | `Setup.cmd --check` |
-| Prepare tools only | `bash Setup.command --tools-only` | `Setup.cmd --tools-only` |
-| Start setup | `bash Setup.command` | `Setup.cmd` |
+| Task | Windows Command Prompt |
+| --- | --- |
+| Check tools | `Setup.cmd --check` |
+| Prepare tools only | `Setup.cmd --tools-only` |
+| Start setup | `Setup.cmd` |
 
-1. Choose **1** for Vencord or **2** for Equicord. If Git is missing, complete the Apple Command Line Tools installation or install [Git for Windows](https://git-scm.com/install/windows). The Windows launcher can use winget.
+1. Choose **1** for Vencord or **2** for Equicord. If Git is missing, install [Git for Windows](https://git-scm.com/install/windows). The Windows launcher can use winget.
 2. Choose **N** for a separate build, a number to reuse a listed checkout, or **P** to paste the path to an existing source folder. Include spaces as written, without shell escapes. The folder should contain `package.json` and `src`.
 3. Review the source and confirm the build. Setup reuses compatible Node.js and npm when available. Otherwise it verifies the downloaded Node.js 24.24.0 archive against a pinned SHA-256 digest. It uses the client’s pinned pnpm version. On an existing build, you can reuse dependencies or refresh them from the lockfile.
 4. If Discord already uses this checkout, answer **N** at the final installer prompt and restart Discord completely. Otherwise, quit Discord and answer **Y** to apply the build. Use only one client modification per Discord installation.
@@ -47,7 +42,7 @@ Use a separate checkout when testing. Existing checkouts retain other user plugi
 | [streamWindows/layout.ts](../streamWindows/layout.ts) | Placement and layout calculations |
 | [streamWindows/ui.tsx](../streamWindows/ui.tsx) and [style.css](../streamWindows/style.css) | React manager, popout controls and styles |
 | [installer.mjs](../installer.mjs) | Client selection, build tools, backups and plugin changes |
-| [native](../native) | macOS and Windows interfaces, worker and packaging scripts |
+| [native](../native) | Windows installer, worker and packaging script |
 
 Keep client checkouts, builds, logs, personal settings and release archives out of version control. See the [submission checklist](../SUBMISSION.md) for considerations before proposing upstream inclusion. StreamWindows is an independent user plugin outside the official client catalogs.
 
@@ -64,7 +59,7 @@ node scripts/check.mjs
 
 Both commands include the React DOM and [simulated call tests](#simulated-discord-calls) when their dependencies are present. The native and client compatibility jobs run them via `test.mjs`.
 
-Keep the names of all packaged plugin files in [plugin-files.txt](../plugin-files.txt), one filename per line, with LF endings. The installers and packaging scripts read this list. Preserve previous build hashes separately for upgrade checks.
+Keep the names of all packaged plugin files in [plugin-files.txt](../plugin-files.txt), one filename per line, with LF endings. The installer and packaging script read this list. Preserve previous build hashes separately for upgrade checks.
 
 Both commands check the minified module graph for cycles and run 250 open and return rounds in one session with garbage collection enabled. The second command extracts historical sources into a temporary folder, including the v1.1.1 helper, the ten files listed in the v1.1.2 Test Build 2 manifest and the complete v1.1.2, v1.1.3, v1.1.4, v1.1.5 and v1.2.0 releases. It leaves the branch and working files in place. Run both commands from a linked worktree to test that worktree's changes. If a shallow clone lacks a required revision, fetch the missing history before running the full suite.
 
@@ -143,10 +138,10 @@ Tests simulate Discord stores, windows, React hooks, button presses and portals.
 
 ### Live call checklist
 
-Test both clients on macOS and Windows. Record client versions and operating system details.
+Test both clients on Windows. Record client versions and operating system details.
 
 - [ ] Join a call and verify there is no server-list icon. Watch two shares and check the button appears on each video. Open the manager from a popout, move one to another display, resize each edge, pin it and save a layout.
-- [ ] Return both shares, apply the layout and check their positions. Test fullscreen and Escape, the taskbar or Dock, both drag handles, and macOS Spaces. Check the controls with Discord minimized and with the server list hidden.
+- [ ] Return both shares, apply the layout and check their positions. Test fullscreen and Escape, the taskbar and both drag handles. Check the controls with Discord minimized and with the server list hidden.
 - [ ] Design a two-display layout. Swap streams, edit a custom slot, save and apply. Disconnect one screen and reconnect it at a different scale. Check the restored positions, then export and reimport the layout.
 - [ ] Enable recovery, interrupt a stream and resume watching. Confirm that manually returning a stream keeps its popout closed.
 - [ ] Try Focus mode, switch the main stream, then restore windows. Check a portrait screen and a second display.

@@ -6,19 +6,8 @@ Find the latest published version (which may differ from this source) at
 https://github.com/FrostByte404/StreamWindows/releases/latest
 
 BUILDING FROM SOURCE?
-Extract the entire source archive to a writable folder. The launchers
-below compile and open the graphical installer on your computer.
+Extract the entire source archive to a writable folder.
 See docs/development.md for command-line setup and testing.
-
-MAC  •  macOS 12 or later
-Open “Build Mac Installer.command” in Finder. The script builds the Swift
-app for this Mac’s processor, checks it, then opens the installer.
-On Apple Silicon the first build line should say arm64, even under Rosetta.
-If macOS asks for Apple Command Line Tools, complete that installation
-and open the launcher again. The build also writes a reusable app archive
-to dist/StreamWindows-1.2.4-macOS-<arch>.zip. No Apple Developer ID or notarization is
-included. If macOS blocks the launcher, review the source before running
-it. Leave system protections enabled.
 
 WINDOWS  •  Windows 10 or 11, x64 or ARM64
 Open “Build Windows Installer.cmd”. It uses the .NET Framework C# compiler
@@ -36,13 +25,5 @@ FIRST RUN
 4. Choose Advanced for custom folders, manual actions or other channels.
    To test without changing your active build, use Build only with a
    separate client checkout.
-
-IF MACOS BLOCKS CHANGES
-Click Privacy Settings and review App Management for the app named in
-the macOS prompt. If the blocked operation was reading a folder, review
-Files & Folders. Restrict access to what is needed. After changing a
-setting, quit and reopen the same installer. If the build succeeded,
-select its source and choose Repair connection to retry without rebuilding.
-Do not delete Discord's app.asar files or run the installer with sudo.
 
 See docs/setup.md for troubleshooting and native/TESTING.md for checks.

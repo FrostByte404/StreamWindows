@@ -509,51 +509,50 @@ test("manager handles unavailable screen enumeration and permissions",async()=>{
     await inside(f,"detectDisplays()");
     assert.equal(inside(f,"monitors().length"),2);
 });
-test("Mac shortcuts, native title buttons and popout fullscreen", async () => {
-    const f = fixture(false, new Map(), "MacIntel");
-    const modifiers = { altKey: false, metaKey: true };
+test("Windows-only shortcuts and title buttons work when the platform is unavailable", async () => {
+    const f = fixture(false, new Map(), "");
     f.plugin.settings.store.borderless = true;
-    assert.equal(inside(f, 'keyLabel(profile.keys.manager)'), "Control+Command+M");
-    assert.equal(f.press("KeyM", modifiers), true);
+    assert.equal(inside(f, 'keyLabel(profile.keys.manager)'), "Ctrl+Alt+M");
+    assert.equal(f.press("KeyM"), true);
     f.ctx.closeModal("sw");
-    assert.equal(f.press("KeyM", { ...modifiers, ctrlKey: false }), false);
-    assert.equal(f.press("KeyP"), false);
-    assert.equal(f.press("KeyP", modifiers), true);
+    assert.equal(f.press("KeyM", { ctrlKey: false }), false);
+    assert.equal(f.press("KeyP"), true);
     f.flush();
     const w = f.windows.get(handle("11"));
-    assert.equal(w.hooks.has("click"), false);
-    assert.equal(trigger(w, "keydown", { code: "KeyF", ctrlKey: true, metaKey: true }), false);
-    assert.equal(trigger(w, "keydown", { code: "Enter", ctrlKey: true, metaKey: true }), true);
+    assert.equal(w.hooks.has("click"), true);
+    assert.equal(trigger(w, "keydown", { code: "Enter", ctrlKey: true, metaKey: true }), false);
+    assert.equal(trigger(w, "keydown", { code: "F11" }), true);
     await settled();
     assert.ok(w.document.fullscreenElement);
     assert.equal(trigger(w, "keydown", { key: "Escape" }), true);
     await settled();
     assert.equal(w.document.fullscreenElement, null);
-    assert.equal(f.press("KeyG", modifiers), true);
+    assert.equal(f.press("KeyG"), true);
     assert.deepEqual(w.xy, [-1920, 0]);
-    assert.equal(f.press("KeyH", modifiers), true);
+    assert.equal(f.press("KeyH"), true);
     assert.deepEqual(w.xy, [16, 16]);
-    assert.equal(f.press("KeyR", modifiers), true);
+    assert.equal(f.press("KeyR"), true);
     f.flush(); // Clients without flushSync close after the portal commit.
     assert.equal(f.windows.size, 0);
     f.plugin.stop();
 });
-test("Mac shortcut recording preserves existing custom bindings", async () => {
-    const f = fixture(false, new Map(), "MacArm64");
+test("Windows-only shortcut labels show Win without changing stored Meta bindings", async () => {
+    const f = fixture();
     await settled();
     assert.equal(inside(f, 'binding("manager",{code:"KeyJ",altKey:true,metaKey:true})'), "");
-    assert.equal(inside(f, 'keyLabel(profile.keys.manager)'), "Option+Command+J");
-    const g = fixture(false, f.db, "MacIntel");
+    assert.equal(inside(f, 'profile.keys.manager'), "Alt+Meta+J");
+    assert.equal(inside(f, 'keyLabel(profile.keys.manager)'), "Alt+Win+J");
+    const g = fixture(false, f.db);
     await settled();
     assert.equal(g.press("KeyJ", { ctrlKey: false, metaKey: true }), true);
-    assert.equal(g.press("KeyM", { altKey: false, metaKey: true }), false);
+    assert.equal(g.press("KeyM"), false);
     f.plugin.stop(); g.plugin.stop();
 });
-test("installer separates macOS data and POSIX commands from Windows commands", async () => {
+test("Windows-only installation uses local data and keeps POSIX commands for compatibility builds", async () => {
     const { dataFolder, toolArgs } = await import("./installer.mjs");
     const { join } = await import("node:path");
-    assert.equal(dataFolder("darwin", "/Users/Test User", "ignored"), join("/Users/Test User", "Library", "Application Support", "StreamWindows"));
-    assert.equal(dataFolder("win32", "user", "local"), join("local", "StreamWindows"));
+    assert.equal(dataFolder("user"), join("user", "StreamWindows"));
+    assert.equal(dataFolder("user", "local"), join("local", "StreamWindows"));
     for (const task of ["install", "build", "inject"]) {
         assert.deepEqual(toolArgs("pnpm", [task], false), ["pnpm", [task]]);
         assert.deepEqual(toolArgs("pnpm", [task], true)[1], ["/d", "/c", "pnpm", task]);

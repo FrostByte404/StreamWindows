@@ -499,8 +499,8 @@ function positionOnDisplay(w: Window, original: Placement, screens: Area[], requ
     }
 }
 
-// ScreenDetails is live. Sample it with the existing status timer so a Dock,
-// scaling or cable change is handled even while the manager is closed.
+// Sample live ScreenDetails with the status timer so changes to the taskbar,
+// scaling or connected displays are handled while the manager is closed.
 export function updateDisplays() {
     if (!activeDisplayList()) return;
     const screens = monitors();

@@ -36,11 +36,11 @@ const bundle115 = bundle.replace("1.2.4","1.1.5").replace("124_RELEASE","115_REL
 const bundle114 = bundle.replace("1.2.4","1.1.4").replace("124_RELEASE","114_RELEASE");
 const bundle113 = bundle.replace("1.2.4","1.1.3").replace("124_RELEASE","113_RELEASE");
 const bundle112 = bundle.replace("1.2.4","1.1.2").replace("124_RELEASE","112_RELEASE");
-function fixture(t, name="Vencord", windows=false) {
+function fixture(t, name="Vencord") {
     const root = realpathSync(mkdtempSync(join(tmpdir(), "SW test & paths ")));
     t.after(() => rmSync(root, {recursive:true,force:true}));
-    const location = join(root,windows ? "Discord" : "Application Support/discord/app-0.0.427/Discord.app");
-    const resources = join(location,windows ? "app-1.0.1/resources" : "Contents/Resources");
+    const location = join(root, "Discord");
+    const resources = join(location, "app-1.0.1/resources");
     const dist = join(root, "dist"), desktop = name === "Equicord" ? join(dist,"desktop") : dist;
     const file = join(resources,"app.asar"), backup = join(resources,"_app.asar");
     for (const d of [resources, desktop, join(root,"src/plugins"),join(root,"scripts/build")]) mkdirSync(d,{recursive:true});
@@ -52,30 +52,30 @@ function fixture(t, name="Vencord", windows=false) {
     };
     return {root,location,resources,file,backup,point,project:{name,root,dist}};
 }
-for (const name of ["Vencord","Equicord"]) for (const windows of [false,true]) {
-    const label = name + (windows ? " Windows" : " macOS");
+for (const name of ["Vencord","Equicord"]) {
+    const label = name + " Windows";
     test(label + " verifies application and skips a second apply", t => {
-        const f=fixture(t,name,windows);
-        const target=()=>targetAt(f.location,name,windows);
+        const f=fixture(t,name);
+        const target=()=>targetAt(f.location,name);
         apply(f.project,target(),(exe,args,options)=>{
             assert.deepEqual(args.slice(-2),["--location",target().location]);
             assert.equal(options.cwd,f.root);
             assert.equal(exe,process.execPath);
             f.point(); return {status:0};
-        },windows);
-        apply(f.project,target(),()=>assert.fail("unnecessary patch"),windows);
+        });
+        apply(f.project,target(),()=>assert.fail("unnecessary patch"));
     });
     test(label+" rejects swallowed upstream errors and other clients", t=>{
-        const f=fixture(t,name,windows);
-        const target=()=>targetAt(f.location,name,windows);
-        assert.throws(()=>apply(f.project,target(),()=>({status:0}),windows), /could not be verified/);
+        const f=fixture(t,name);
+        const target=()=>targetAt(f.location,name);
+        assert.throws(()=>apply(f.project,target(),()=>({status:0})), /could not be verified/);
         f.point(name==="Vencord"?join(f.root,"equicord.asar"):join(f.root,"patcher.js"));
         assert.throws(target,/different modification/);
     });
 }
 test("launcher stubs, incomplete updates and unknown patches are rejected", t=>{
     const f=fixture(t);
-    const check=()=>targetAt(f.location,"Vencord",false);
+    const check=()=>targetAt(f.location,"Vencord");
     rmSync(f.file); assert.throws(check,/app.asar/);
     writeFileSync(f.file,"x"); writeFileSync(f.backup,"original");
     assert.throws(check,/Unrecognized/);
@@ -112,35 +112,35 @@ test("removal restores the previous plugin and dist on failure, preserves neighb
 });
 test("abort if Discord moves during a build",t=>{
     const f=fixture(t);
-    const target=targetAt(f.location,"Vencord",false);
+    const target=targetAt(f.location,"Vencord");
     f.point();
-    assert.throws(()=>apply(f.project,target,()=>assert.fail("unexpected write"),false),/Discord changed/);
+    assert.throws(()=>apply(f.project,target,()=>assert.fail("unexpected write")),/Discord changed/);
 });
 test("denied installer write cannot report success, repair can retry",t=>{
     const f=fixture(t);
-    const target=targetAt(f.location,"Vencord",false);
-    assert.throws(()=>apply(f.project,target,()=>({error:Object.assign(new Error("operation not permitted"),{code:"EPERM"})}),false),/operation not permitted/);
+    const target=targetAt(f.location,"Vencord");
+    assert.throws(()=>apply(f.project,target,()=>({error:Object.assign(new Error("operation not permitted"),{code:"EPERM"})})),/operation not permitted/);
     assert.equal(readFileSync(f.file,"utf8"),"original");
-    apply(f.project,target,()=>{f.point();return {status:0};},false);
+    apply(f.project,target,()=>{f.point();return {status:0};});
 });
 test("only the selected version of the Windows client is verified",t=>{
-    const f=fixture(t,"Equicord",true);
+    const f=fixture(t,"Equicord");
     for(const version of ["1.0.9","1.0.10"]) {
         const folder=join(f.location,"app-"+version,"resources");
         mkdirSync(folder,{recursive:true});
         writeFileSync(join(folder,"app.asar"),"original");
     }
-    assert.equal(basenameForTest(targetAt(f.location,"Equicord",true).resources),"app-1.0.10");
-    assert.throws(()=>targetAt(f.location,"Vencord",true),/older Discord folder/);
+    assert.equal(basenameForTest(targetAt(f.location,"Equicord").resources),"app-1.0.10");
+    assert.throws(()=>targetAt(f.location,"Vencord"),/older Discord folder/);
     function basenameForTest(path) { return path.split(/[\\/]/).at(-2); }
 });
 
 
-function managedFixture(t,name,windows) {
-    const f=fixture(t,name,windows);
+function managedFixture(t,name) {
+    const f=fixture(t,name);
     const parent=join(f.root,"clients"),root=join(parent,name);
     const config={SW_DISCORD:f.location,SW_CLIENT:"Vencord",SW_DETECT:"1"};
-    const check=()=>plan(config,parent,windows);
+    const check=()=>plan(config,parent);
     assert.equal(check().action,"install");
     assert.ok(!existsSync(parent));
     mkdirSync(root,{recursive:true});
@@ -176,7 +176,7 @@ function managedFixture(t,name,windows) {
 }
 
 function pnpmFixture(t, name, locked, failInstall = false) {
-    const f = managedFixture(t, name, process.platform === "win32");
+    const f = managedFixture(t, name);
     const manifest = join(f.root, "package.json"), lock = join(f.root, "pnpm-lock.yaml");
     const pkg = JSON.stringify({ name: name.toLowerCase(), packageManager: "pnpm@12.29.0" });
     const yaml = `---
@@ -262,9 +262,9 @@ test("pnpm install failure rolls back Equicord without retrying with an unfrozen
     assert.ok(!existsSync(f.plugin));
 });
 
-for(const name of ["Vencord","Equicord"]) for(const windows of [false,true]) {
-    test(name+(windows?" Windows":" macOS")+" recommends install, upgrade, rebuild, repair and launch",t=>{
-        const f=managedFixture(t,name,windows);
+for(const name of ["Vencord","Equicord"]) {
+    test(name+" Windows recommends install, upgrade, rebuild, repair and launch",t=>{
+        const f=managedFixture(t,name);
         assert.equal(f.check().name,name);
         assert.equal(f.check().action,"install");
         for (const version of Object.keys(upgrades)) {
@@ -280,7 +280,7 @@ for(const name of ["Vencord","Equicord"]) for(const windows of [false,true]) {
         assert.equal(f.check().action,"ready");
         assert.equal(f.check().version,"1.2.4");
         assert.equal(f.check().detected, true);
-        assert.equal(plan({ ...f.config, SW_CLIENT:name, SW_DETECT:"0" }, dirname(f.root), windows).detected, false);
+        assert.equal(plan({ ...f.config, SW_CLIENT:name, SW_DETECT:"0" }, dirname(f.root)).detected, false);
         rmSync(f.renderer); assert.equal(f.check().action,"rebuild");
         if (name==="Equicord") {
             f.config.SW_DETECT="0";
@@ -289,7 +289,7 @@ for(const name of ["Vencord","Equicord"]) for(const windows of [false,true]) {
     });
 }
 for (const version of Object.keys(upgrades)) test("upgrade restores "+version+" on failure", {skip:!fixtureFor(version)}, t=>{
-    const f=managedFixture(t,"Vencord",false);
+    const f=managedFixture(t,"Vencord");
     f.copy(version); f.build();
     const backups=join(f.root,"backups");
     const run=fn=>replaceAndBuild(inspect(f.root,"Vencord"),fn,backups);
@@ -311,14 +311,14 @@ test("the second Windows preview is upgradeable only as a complete set",()=>{
     assert.equal(installedVersion(files),"Older or incomplete");
 });
 test("only the exact Windows test build is eligible for a same-version upgrade", {skip:!preview}, t=>{
-    const f=managedFixture(t,"Equicord",true);
+    const f=managedFixture(t,"Equicord");
     f.copy("1.1.1-test");f.build();f.point(f.loader);
     assert.equal(f.check().action,"update");
     copyFileSync(new URL("../streamWindows/ui.tsx", import.meta.url),join(f.plugin,"ui.tsx"));
     assert.throws(f.check,/Unrecognized edits/);
 });
 test("modified plugin, ambiguous copies and external loaders require explicit review",t=>{
-    const f=managedFixture(t,"Vencord",false);
+    const f=managedFixture(t,"Vencord");
     f.copy(currentRelease ? "1.1.0" : stable ? "1.0.0" : "");
     writeFileSync(join(f.plugin,"ui.tsx"),"custom work");
     assert.throws(f.check,/Unrecognized edits/);
@@ -331,11 +331,11 @@ test("modified plugin, ambiguous copies and external loaders require explicit re
 });
 
 for (const name of ["Vencord", "Equicord"]) test("source recovery keeps the detected " + name + " on failed inspection", t => {
-    const f = managedFixture(t, name, process.platform === "win32");
+    const f = managedFixture(t, name);
     f.copy();
     f.build();
     const home = join(dirname(dirname(f.root)), "Test User");
-    const root = join(dataFolder(process.platform, home, home), "clients", name);
+    const root = join(dataFolder(home, home), "clients", name);
     cpSync(f.root, root, { recursive: true });
     f.point(join(root, "dist", name === "Vencord" ? "patcher.js" : "desktop"));
     const loader = readFileSync(f.file, "utf8");
@@ -362,7 +362,7 @@ for (const name of ["Vencord", "Equicord"]) test("source recovery keeps the dete
 });
 
 test("a denied write offers permission help without changing the Discord files", t => {
-    const f = fixture(t, "Vencord", process.platform === "win32");
+    const f = fixture(t, "Vencord");
     const home = join(f.root, "Test User");
     mkdirSync(home);
     // Simulate the permission check on an otherwise valid fake Discord app.
@@ -385,12 +385,10 @@ test("a denied write offers permission help without changing the Discord files",
     assert.equal(readFileSync(f.file, "utf8"), "original");
 });
 
-test("a missing Discord installation offers location recovery on either platform", t => {
-    for (const windows of [true, false]) {
-        const f = fixture(t, "Vencord", windows);
-        assert.throws(() => plan({ SW_CLIENT: "Vencord", SW_DISCORD: join(f.root, "missing") }, f.root, windows),
-            { recovery: "discord" });
-    }
+test("a missing Discord installation offers location recovery", t => {
+    const f = fixture(t);
+    assert.throws(() => plan({ SW_CLIENT: "Vencord", SW_DISCORD: join(f.root, "missing") }, f.root),
+        { recovery: "discord" });
 });
 
 // Probes and connection repairs only need npm's version. Use the running Node
@@ -398,30 +396,24 @@ test("a missing Discord installation offers location recovery on either platform
 function desktopEnv(f, action) {
     const home = join(dirname(f.location), "Test User");
     mkdirSync(home);
-    if (process.platform === "win32") {
-        writeFileSync(join(home, "npm.cmd"), '@if not "%~1"=="--version" exit /b 1\r\n@echo 11.0.0\r\n@exit /b 0\r\n');
-    } else {
-        writeFileSync(join(home, "npm"), '#!/bin/sh\n[ "$1" = --version ] || exit 1\necho 11.0.0\n', { mode: 0o755 });
-    }
+    writeFileSync(join(home, "npm.cmd"), '@if not "%~1"=="--version" exit /b 1\r\n@echo 11.0.0\r\n@exit /b 0\r\n');
     return { ...process.env, PATH:[home, dirname(process.execPath), process.env.PATH].join(delimiter),
         HOME:home, LOCALAPPDATA:home, SW_CLIENT:"Vencord", SW_RUNNING:"[]", SW_REVIEW:"0",
         SW_ACTION:action, SW_DETECT:"1", SW_DISCORD:f.location, SW_SOURCE:action === "probe" ? "" : f.root };
 }
 
-// Exercise the real shell/batch entry point on the native build hosts. Use
+// Exercise the Windows batch entry point on the native build host. Use
 // isolated data directories and a fake, unmodified Discord installation.
-if (["win32","darwin"].includes(process.platform)) {
+if (process.platform === "win32") {
     test("desktop launcher returns a read-only setup recommendation", t => {
-        const windows=process.platform==="win32";
-        const f=fixture(t,"Vencord",windows);
+        const f=fixture(t,"Vencord");
         const env = desktopEnv(f, "probe"), home = env.HOME;
-        const cmd=windows ? process.env.ComSpec : "/bin/bash";
-        const args=windows ? ["/d","/c","Setup.cmd","--desktop"] : ["Setup.command","--desktop"];
+        const cmd=process.env.ComSpec;
+        const args=["/d","/c","Setup.cmd","--desktop"];
         const probe=()=>execFileSync(cmd,args,{cwd:fileURLToPath(new URL("../",import.meta.url)),env,encoding:"utf8",timeout:30000});
         assert.match(probe(),/SWPLAN\|install\|Vencord\|\|None\|/);
         assert.equal(readFileSync(f.file,"utf8"),"original");
         assert.ok(!existsSync(join(home,"StreamWindows","clients")));
-        assert.ok(!existsSync(join(home,"Library/Application Support/StreamWindows/clients")));
         env.SW_DISCORD = join(home, "Missing");
         assert.match(probe(), /SWPLAN\|blocked\|.*\|discord\s*$/m);
         env.SW_DISCORD = f.location;
@@ -437,7 +429,7 @@ test("setup errors give targeted next steps without disclosing paths",()=>{
     for(const [message,hint] of [
         ["ENOSPC","disk space"],["unrecognized edits in ui.tsx","separate source"],
         ["ENOTFOUND","connection"],["installation changed","Rescan"],
-        ["Previous plugin and build files restored","previous build"],["EPERM","permissions|App Management"]
+        ["Previous plugin and build files restored","previous build"],["EPERM","permissions"]
     ]) {
         const result=recoveryHint(Error(message+" /Users/test/private"));
         assert.match(result,new RegExp(hint,"i"));
@@ -446,7 +438,7 @@ test("setup errors give targeted next steps without disclosing paths",()=>{
 });
 
 function updateFixture(t, name) {
-    const f = managedFixture(t, name, process.platform === "win32");
+    const f = managedFixture(t, name);
     const parent = dirname(f.root);
     const fresh = join(dirname(parent), "upstream");
     function commit(dir, title) {
@@ -537,7 +529,7 @@ for (const name of ["Vencord","Equicord"]) {
 
 for (const name of ["Vencord","Equicord"]) {
     test(name + " rejects stale bundles and an empty patcher before committing", t => {
-        const f = managedFixture(t, name, true);
+        const f = managedFixture(t, name);
         f.copy(); f.build(); f.point(f.loader);
         writeFileSync(f.renderer, "vc-stream-windows-grip vc-stream-windows-manager StreamWindows 1.2.4");
         assert.equal(f.check().action, "rebuild");
@@ -550,7 +542,7 @@ for (const name of ["Vencord","Equicord"]) {
         assert.equal(f.check().action, "rebuild");
     });
     test(name + " quarantines partial output and removes only its own empty directory on failure", t => {
-        const f = managedFixture(t, name, true);
+        const f = managedFixture(t, name);
         assert.throws(() => replaceAndBuild(inspect(f.root, name), () => {
             f.build(); throw Error("broken");
         }, join(f.root,"backups")), /restored/);
@@ -581,57 +573,57 @@ function directoryLoader(f, path) {
 for (const [name, format] of [["Vencord", "patcher"], ["Equicord", "desktop"],
     ["Equicord", "desktop/patcher.js"], ["Equicord", "directory"]]) {
     test("Windows loader identifies " + name + " and protects its " + format + " build", t => {
-        const f = fixture(t, name, true);
+        const f = fixture(t, name);
         const patcher = join(f.project.dist, "desktop", "patcher.js");
         if (format === "directory") directoryLoader(f, patcher);
         else if (format === "desktop/patcher.js") f.point(patcher);
         else f.point();
 
-        assert.equal(targetAt(f.location, undefined, true).kind, name);
-        assert.throws(() => targetAt(f.location, name === "Vencord" ? "Equicord" : "Vencord", true), /different modification/);
+        assert.equal(targetAt(f.location).kind, name);
+        assert.throws(() => targetAt(f.location, name === "Vencord" ? "Equicord" : "Vencord"), /different modification/);
         const config = { SW_CLIENT: name, SW_SOURCE: f.root, SW_RUNNING: JSON.stringify([dirname(f.resources)]) };
-        assert.throws(() => checkRunning(config, true), /Quit Discord before changing the build/);
-        checkRunning({ ...config, SW_SOURCE: f.root + "-other" }, true);
+        assert.throws(() => checkRunning(config), /Quit Discord before changing the build/);
+        checkRunning({ ...config, SW_SOURCE: f.root + "-other" });
     });
 }
 
 test("Windows loader locks an active Equicord desktop/patcher.js even when only the Discord parent is known", t => {
-    const f = fixture(t, "Equicord", true);
+    const f = fixture(t, "Equicord");
     f.point(join(f.project.dist, "desktop", "patcher.js"));
     const config = { SW_CLIENT: "Equicord", SW_SOURCE: f.root, SW_RUNNING: JSON.stringify([f.location]) };
-    assert.throws(() => checkRunning(config, true), /Quit Discord before changing the build/);
+    assert.throws(() => checkRunning(config), /Quit Discord before changing the build/);
 });
 
 for (const format of ["directory", "archive"]) {
     test("Windows loader verifies Equicord " + format + " installs, detects the source and skips redundant repair", t => {
-        const f = managedFixture(t, "Equicord", true);
+        const f = managedFixture(t, "Equicord");
         f.copy(); f.build();
         const project = inspect(f.root, "Equicord");
-        const target = () => targetAt(f.location, "Equicord", true);
+        const target = () => targetAt(f.location, "Equicord");
         const patcher = join(f.loader, "patcher.js");
         apply(project, target(), () => {
             if (format === "directory") directoryLoader(f, patcher);
             else f.point(patcher);
             return { status: 0 };
-        }, true);
+        });
         const result = f.check();
         assert.equal(result.name, "Equicord");
         assert.equal(result.source, "Equicord");
         assert.equal(result.action, "ready");
-        apply(project, target(), () => assert.fail("unexpected second application"), true);
+        apply(project, target(), () => assert.fail("unexpected second application"));
         rmSync(f.renderer);
         assert.equal(f.check().action, "rebuild");
     });
 }
 
 test("Windows loader rejects unknown, incomplete and linked directories without running their contents", t => {
-    const f = fixture(t, "Equicord", true);
+    const f = fixture(t, "Equicord");
     const entry = join(f.file, "index.js"), manifest = join(f.file, "package.json");
     const marker = join(f.resources, "executed");
     const reject = expected => {
-        assert.throws(() => targetAt(f.location, undefined, true), expected);
+        assert.throws(() => targetAt(f.location), expected);
         assert.throws(() => checkRunning({ SW_CLIENT: "Vencord", SW_SOURCE: f.root,
-            SW_RUNNING: JSON.stringify([f.location]) }, true), /Quit Discord/);
+            SW_RUNNING: JSON.stringify([f.location]) }), /Quit Discord/);
         assert.ok(!existsSync(marker));
     };
     directoryLoader(f, join(f.project.dist, "desktop", "patcher.js"));
@@ -656,9 +648,9 @@ test("Windows loader rejects unknown, incomplete and linked directories without 
     reject();
     writeFileSync(f.backup, "original");
     writeFileSync(f.file + ".tmp", "pending");
-    assert.throws(() => targetAt(f.location, undefined, true), /Incomplete/);
+    assert.throws(() => targetAt(f.location), /Incomplete/);
     rmSync(f.file + ".tmp");
-    assert.equal(targetAt(f.location, undefined, true).kind, "Equicord");
+    assert.equal(targetAt(f.location).kind, "Equicord");
     for (const file of [manifest, entry]) {
         const alias = join(f.resources, "alias");
         linkSync(file, alias);
@@ -672,11 +664,11 @@ test("Windows loader rejects unknown, incomplete and linked directories without 
 });
 
 test("a running Discord locks its build but unrelated checkouts remain usable", t => {
-    const f = managedFixture(t, "Equicord", true);
+    const f = managedFixture(t, "Equicord");
     f.copy(); f.build(); f.point(f.loader);
     const config = { SW_CLIENT: "Equicord", SW_SOURCE: f.root, SW_RUNNING: JSON.stringify([f.location]) };
-    assert.throws(() => checkRunning(config, true), /Quit Discord/);
-    checkRunning({ ...config, SW_SOURCE: f.plugin }, true);
+    assert.throws(() => checkRunning(config), /Quit Discord/);
+    checkRunning({ ...config, SW_SOURCE: f.plugin });
     const release = acquireLock(f.root, dirname(f.root));
     assert.throws(() => acquireLock(f.root, dirname(f.root)), /Another setup/);
     acquireLock(f.plugin, dirname(f.root))();
@@ -749,23 +741,23 @@ test("v1.1.1 upgrades intact Test Build 6 sources and rejects mixed release bund
 
 for (const name of ["Vencord","Equicord"]) {
     test(name+" protects the running app version even after another version is staged", t=>{
-        const f=managedFixture(t,name,true);
+        const f=managedFixture(t,name);
         f.copy(); f.build(); f.point(f.loader);
         const newer=join(f.location,"app-1.0.2","resources");
         mkdirSync(newer,{recursive:true}); writeFileSync(join(newer,"app.asar"),"new");
         const config={SW_CLIENT:name,SW_SOURCE:f.root,SW_RUNNING:JSON.stringify([dirname(f.resources)])};
-        assert.throws(()=>checkRunning(config,true),/Quit Discord/);
-        checkRunning({...config,SW_SOURCE:f.plugin},true);
+        assert.throws(()=>checkRunning(config),/Quit Discord/);
+        checkRunning({...config,SW_SOURCE:f.plugin});
     });
     test(name+" refuses incomplete or mixed current plugin folders", t=>{
-        const f=managedFixture(t,name,true);
+        const f=managedFixture(t,name);
         f.copy(); rmSync(join(f.plugin,"native.ts"));
         assert.throws(f.check,/incomplete/i);
         f.copy(); writeFileSync(join(f.plugin,"other.ts"),"local");
         assert.throws(f.check,/unexpected/i);
     });
     test(name+" restores a failed build when quarantine cannot cross volumes", t=>{
-        const f=managedFixture(t,name,true);
+        const f=managedFixture(t,name);
         f.copy(); f.build(); f.point(f.loader);
         const project=inspect(f.root,name);
         let attempted=false;
@@ -792,13 +784,13 @@ for (const name of ["Vencord","Equicord"]) test(name+" updates and restores the 
     });
 
 for(const name of ["Vencord","Equicord"])test(name+" checks the running loader even during an incomplete update",t=>{
-    const f=managedFixture(t,name,true);f.copy();f.build();f.point(f.loader);
+    const f=managedFixture(t,name);f.copy();f.build();f.point(f.loader);
     const config={SW_CLIENT:name,SW_SOURCE:f.root,SW_RUNNING:JSON.stringify([dirname(f.resources)])};
     writeFileSync(join(f.resources,"app.asar.tmp"),"pending");
-    assert.throws(()=>checkRunning(config,true),/Quit Discord/);
-    checkRunning({...config,SW_SOURCE:f.plugin},true);
+    assert.throws(()=>checkRunning(config),/Quit Discord/);
+    checkRunning({...config,SW_SOURCE:f.plugin});
     writeFileSync(join(f.resources,"app.asar"),"unknown");
-    assert.throws(()=>checkRunning(config,true),/Quit Discord/);
+    assert.throws(()=>checkRunning(config),/Quit Discord/);
 });
 
 test("the installer manifest matches the exact plugin file set",()=>{
@@ -983,117 +975,79 @@ test("the expanded repair divider moves one logical row and returns on collapse"
     }
 });
 
-// Native startup tests exercise the row contents and transitions on each OS.
-// Keep the status and action vocabulary consistent even on a single-host run.
-for (const path of ["windows/Installer.cs", "mac/Installer.swift"]) {
-    test(path + " distinguishes installation, progress, recovery and success", () => {
-        const ui = readFileSync(new URL(path, import.meta.url), "utf8");
-        for (const label of ["Detected", "Managed", "Included in this installer", "What stays",
-            "Show full source path", "Checks", "Connecting…", "Verified", "Connection",
-            "Verification failed", "Connected", "Default shortcut after enabling"]) {
-            assert.ok(ui.includes('"' + label + '"'), "Missing distinct field or status label " + label);
-        }
-        for (const phase of ["runtime", "checks", "download", "dependencies", "build", "verify", "connect", "switch", "restore"]) {
-            assert.ok(ui.includes('"' + phase + '"'), "Missing worker phase " + phase);
-        }
-    });
-}
-
-test("installer runners use macOS 26 on both architectures and keep retry permissions separate", () => {
-    const workflow = name => readFileSync(new URL("../.github/workflows/" + name + ".yml", import.meta.url), "utf8");
-    const build = workflow("native");
-    assert.ok(build.includes("runner: macos-26, arch: arm64"));
-    assert.ok(build.includes("runner: macos-26-intel, arch: x86_64"));
-    assert.doesNotMatch(build, /:\s*write\b/);
-    const retry = workflow("retry-native");
-    assert.match(retry, /workflow_run:[\s\S]*workflows: \[Standalone installers\]/);
-    assert.ok(retry.includes("github.workflow_sha"));
-    assert.doesNotMatch(retry, /head_sha|download-artifact|contents:\s*write/);
-    assert.ok(retry.includes("node scripts/retry-native.mjs"));
-});
-
-// GitHub reports a capacity failure as a failed run with a cancelled job.
-function runnerFailure() {
-    const run = { id: 42, path: ".github/workflows/native.yml", event: "push", run_attempt: 1,
-        status: "completed", conclusion: "failure", head_branch: "feature/standalone-installers",
-        head_sha: "abc", head_repository: { full_name: "FrostByte404/StreamWindows" } };
-    const mac = { id: 21, name: "macOS arm64", labels: ["macos-26"], runner_id: 0, runner_name: "",
-        steps: [], status: "completed", conclusion: "cancelled" };
-    const jobs = [mac, { name: "macOS x86_64", conclusion: "success" }, { name: "windows", conclusion: "success" },
-        { name: "Verify packaged downloads", conclusion: "skipped" }];
-    const annotations = [{ message: "The job was not acquired by Runner of type hosted even after multiple attempts" }];
-    const tip = { object: { sha: run.head_sha } };
-    const responses = new Map([
-        ["actions/runs/42", run], ["actions/runs/42/attempts/1/jobs", { jobs }],
-        ["check-runs/21/annotations", annotations], ["git/ref/heads/feature/standalone-installers", tip]
-    ]);
-    return { run, mac, jobs, annotations, tip, get(path) {
-        assert.ok(responses.has(path), "Unexpected API request " + path);
-        return responses.get(path);
-    } };
-}
-
-test("installer runner retry selects only the unassigned Mac job", async () => {
-    const { retryableJob } = await import("../scripts/retry-native.mjs");
-    const { mac, jobs, get } = runnerFailure();
-    assert.equal(retryableJob(42, get), 21);
-    mac.name = "macOS x86_64";
-    mac.labels = ["macos-26-intel"];
-    jobs[1].name = "macOS arm64";
-    assert.equal(retryableJob(42, get), 21);
-});
-
-test("installer runner retry refuses other failures, cancellations, stale candidates and repeat attempts", async () => {
-    const { retryableJob } = await import("../scripts/retry-native.mjs");
-    for (const change of [
-        f => f.run.run_attempt++, f => f.run.conclusion = "cancelled", f => f.run.event = "pull_request",
-        f => f.run.head_repository.full_name = "fork/StreamWindows", f => f.run.head_branch = "main",
-        f => f.run.path = ".github/workflows/compatibility.yml", f => f.tip.object.sha = "newer",
-        f => f.mac.runner_id = 123, f => f.mac.steps.push({ name: "Build" }), f => f.mac.conclusion = "failure",
-        f => f.mac.labels = ["self-hosted"], f => f.jobs[2].conclusion = "failure",
-        f => f.jobs[3].conclusion = "failure", f => f.annotations.length = 0,
-        f => f.annotations[0].message = "The operation was canceled."
-    ]) {
-        const fixture = runnerFailure();
-        change(fixture);
-        assert.equal(retryableJob(42, fixture.get), undefined, String(change));
+test("Windows installer distinguishes installation, progress, recovery and success", () => {
+    const ui = readFileSync(new URL("windows/Installer.cs", import.meta.url), "utf8");
+    for (const label of ["Detected", "Managed", "Included in this installer", "What stays",
+        "Show full source path", "Checks", "Connecting…", "Verified", "Connection",
+        "Verification failed", "Connected", "Default shortcut after enabling"]) {
+        assert.ok(ui.includes('"' + label + '"'), "Missing distinct field or status label " + label);
+    }
+    for (const phase of ["runtime", "checks", "download", "dependencies", "build", "verify", "connect", "switch", "restore"]) {
+        assert.ok(ui.includes('"' + phase + '"'), "Missing worker phase " + phase);
     }
 });
 
-test("Mac installer icon loads from the bundled ICNS before either launch mode", () => {
-    const ui = readFileSync(new URL("mac/Installer.swift", import.meta.url), "utf8");
-    const startup = ui.slice(ui.indexOf("func applicationDidFinishLaunching"), ui.indexOf('"--smoke-test"'));
-    assert.ok(!ui.includes(".applicationIconImage"), "The system icon lookup can block startup in IconServices");
-    assert.match(startup, /Bundle\.main\.object\(forInfoDictionaryKey:\s*"CFBundleIconFile"\)/);
-    assert.match(startup, /\.image\s*=\s*NSImage\(contentsOf:/);
+const releaseFile = path => readFileSync(new URL("../" + path, import.meta.url), "utf8");
 
-    const plist = readFileSync(new URL("mac/Info.plist", import.meta.url), "utf8");
-    assert.match(plist, /CFBundleIconFile<\/key>\s*<string>StreamWindows\.icns<\/string>/);
-    const icon = readFileSync(new URL("icons/StreamWindows.icns", import.meta.url));
-    assert.equal(icon.toString("ascii", 0, 4), "icns");
-    assert.equal(icon.readUInt32BE(4), icon.length);
-});
-
-test("Mac installer icon smoke check validates the displayed image without reloading it", () => {
-    const ui = readFileSync(new URL("mac/Installer.swift", import.meta.url), "utf8");
-    const smoke = ui.slice(ui.indexOf('"--smoke-test"'), ui.indexOf("exit(0)"));
-    assert.ok(!smoke.includes("NSImage(contentsOf:"), "A separate load can mask an empty header");
-    assert.match(smoke, /guard\s+icon\.image\?\.isValid\s*==\s*true\s+else/);
-});
-
-test("v1.2.4 installer metadata, archive names and launchers match the plugin release", () => {
-    const read = file => readFileSync(new URL("../" + file, import.meta.url), "utf8");
-    for (const path of ["Setup.cmd", "Setup.command", "native/windows/Installer.cs", "native/mac/Installer.swift",
-        "native/windows/package.cmd", "native/mac/package.sh", "native/mac/test-package.sh", "START-HERE.txt", ".github/workflows/native.yml"]) {
-        assert.match(read(path), /1\.2\.4\b/, path);
-        assert.doesNotMatch(read(path), /1\.(?:1\.5|2\.[0123])\b/, path);
+test("Windows-only setup no longer ships alternative launchers or native tools", () => {
+    for (const path of ["Setup.command", "Build Mac Installer.command", "native/mac/Installer.swift", "native/mac/Info.plist",
+        "native/mac/package.sh", "native/mac/test-package.sh", "native/simulate.py", "native/icons/StreamWindows.icns", "scripts/retry-native.mjs"]) {
+        assert.equal(existsSync(new URL("../" + path, import.meta.url)), false, path);
     }
-    assert.match(read("native/windows/Installer.cs"), /AssemblyVersion\("1\.2\.4\.0"\)/);
-    const plist = read("native/mac/Info.plist");
-    assert.match(plist, /CFBundleShortVersionString<\/key>\s*<string>1\.2\.4<\/string>/);
-    assert.match(plist, /CFBundleVersion<\/key>\s*<string>20<\/string>/);
-    assert.ok(read("native/mac/package.sh").includes("StreamWindows-1.2.4-macOS-$variant.zip"));
-    assert.ok(read("native/windows/package.cmd").includes("StreamWindows-1.2.4-Windows.exe"));
+    assert.doesNotMatch(releaseFile("native/worker.mjs"), /darwin|Discord\.app|App Management/);
+    assert.doesNotMatch(releaseFile("installer.mjs"), /darwin|Setup\.command|Command\+Q/);
+});
+
+test("Windows-only packaging checks the exact downloaded EXE against the smoke-tested file", () => {
+    const build = releaseFile(".github/workflows/native.yml");
+    assert.doesNotMatch(build, /macos|\.zip|:\s*write\b/i);
+    assert.equal(existsSync(new URL("../.github/workflows/retry-native.yml", import.meta.url)), false);
+    assert.match(build, /runs-on: windows-latest/);
+    assert.match(build, /--smoke-test/);
+    assert.match(build, /Get-FileHash -LiteralPath \$exe\.FullName -Algorithm SHA256/);
+    assert.match(build, /sha256: \$\{\{ steps\.smoke\.outputs\.sha256 \}\}/);
+    assert.match(build, /needs: windows\b/);
+    assert.equal(build.match(/name: StreamWindows-Windows\b/g)?.length, 2);
+    assert.match(build, /EXPECTED_SHA256: \$\{\{ needs\.windows\.outputs\.sha256 \}\}/);
+    assert.match(build, /sha256sum --check --strict SHA256SUMS\.txt/);
+});
+
+test("Windows-only publication requires both checks on the pinned source and exactly two assets", () => {
+    const publish = releaseFile(".github/workflows/release.yml");
+    assert.doesNotMatch(publish, /macos|\.zip/i);
+    assert.ok(publish.includes("paths: [releases/v1.2.4.md]"));
+    assert.ok(publish.includes("git rev-parse HEAD^"));
+    for (const pin of ["TESTED_SHA", "NATIVE_RUN", "CLIENT_RUN", "WINDOWS_SHA256"])
+        assert.ok(publish.includes(pin + ":?"), "Publication must fail if " + pin + " is absent");
+    for (const name of ["Client compatibility", "Standalone installers"])
+        assert.ok(publish.includes("|success|feature/standalone-installers|" + name));
+    assert.ok(publish.includes("--name StreamWindows-Windows"));
+    assert.ok(publish.includes("StreamWindows-1.2.4-Windows.exe"));
+    assert.ok(publish.includes("false|false|2"));
+    assert.equal(publish.match(/sha256sum --check --strict SHA256SUMS\.txt/g)?.length, 2);
+});
+
+test("Windows-only setup describes one download, both clients and a matching PowerShell checksum", () => {
+    for (const path of ["START-HERE.txt", "README.md", "docs/setup.md", "docs/development.md", "native/TESTING.md"]) {
+        const text = releaseFile(path);
+        assert.doesNotMatch(text, /-macOS-.*\.zip|Build Mac Installer\.command|macos-\d+|bash Setup\.command/i, path);
+    }
+    const guide = releaseFile("docs/setup.md");
+    assert.ok(guide.includes("Get-FileHash -Algorithm SHA256"));
+    assert.ok(guide.includes("StreamWindows-1.2.4-Windows.exe"));
+    assert.ok(guide.includes("Vencord") && guide.includes("Equicord"));
+    assert.match(releaseFile("README.md"), /Windows.only/i);
+    assert.match(releaseFile(".github/workflows/compatibility.yml"), /client: \[Vencord, Equicord\]/);
+});
+
+test("v1.2.4 Windows metadata, filename and launcher match the plugin release", () => {
+    for (const path of ["Setup.cmd", "native/windows/Installer.cs", "native/windows/package.cmd",
+        "START-HERE.txt", ".github/workflows/native.yml"]) {
+        assert.match(releaseFile(path), /1\.2\.4\b/, path);
+        assert.doesNotMatch(releaseFile(path), /1\.(?:1\.5|2\.[0123])\b/, path);
+    }
+    assert.match(releaseFile("native/windows/Installer.cs"), /AssemblyVersion\("1\.2\.4\.0"\)/);
+    assert.ok(releaseFile("native/windows/package.cmd").includes("StreamWindows-1.2.4-Windows.exe"));
 });
 
 for (const name of ["Vencord", "Equicord"]) {
@@ -1134,7 +1088,7 @@ for (const name of ["Vencord", "Equicord"]) {
     });
 
     test(name + " refuses mixed v1.2.3 and v1.2.4 bundles for installs and restores", t => {
-        const f = managedFixture(t, name, false);
+        const f = managedFixture(t, name);
         f.copy(); f.build();
         const dist = join(f.root, "dist");
         const helper = join(dirname(f.renderer), "patcher.js");
@@ -1305,7 +1259,7 @@ test("Test Build 1 requires all ten unmodified files and a matching native helpe
         edited.delete(file);
         assert.equal(installedVersion(edited),"Older or incomplete");
     }
-    const f=managedFixture(t,"Vencord",true);
+    const f=managedFixture(t,"Vencord");
     f.build();
     writeFileSync(f.renderer,bundle112.replace("112_RELEASE","112_TEST1"));
     const verify=()=>verifyRenderer("Vencord",dirname(f.renderer),"snapshot112a");
@@ -1316,7 +1270,7 @@ test("Test Build 1 requires all ten unmodified files and a matching native helpe
 });
 
 test("the first release candidate upgrades only with its original files and renderer", {skip:!fixtureFor("1.1.2-stable")}, t=>{
-    const f=managedFixture(t,"Vencord",true);
+    const f=managedFixture(t,"Vencord");
     f.copy("1.1.2-stable"); f.build();
     const files=inspect(f.root,"Vencord").installed;
     assert.equal(installedVersion(files),"1.1.2-stable");
@@ -1336,11 +1290,11 @@ test("the first release candidate upgrades only with its original files and rend
 
 for (const name of ["Vencord","Equicord"]) {
     test(name+" repair distinguishes incomplete builds from verified connection failures",t=>{
-        const f=fixture(t,name,true), dir=dirname(rendererPath(name,f.project.dist));
+        const f=fixture(t,name), dir=dirname(rendererPath(name,f.project.dist));
         const renderer=join(dir,"renderer.js"), helper=join(dir,"patcher.js");
-        const target=targetAt(f.location,name,true);
+        const target=targetAt(f.location,name);
         let attempts=0;
-        const connect=()=>apply(f.project,target,()=>{ attempts++; return {status:1}; },true);
+        const connect=()=>apply(f.project,target,()=>{ attempts++; return {status:1}; });
         for (const broken of ["renderer","patcher","version","mixed"]) {
             writeFileSync(renderer,broken==="version" ? bundle.replace("1.2.4","1.1.1") : bundle);
             writeFileSync(helper,broken==="mixed" ? "SW_NATIVE_111_RELEASE" : "SW_NATIVE_124_RELEASE");
@@ -1365,7 +1319,7 @@ for (const name of ["Vencord","Equicord"]) {
     });
 
     test(name+" detects the documented plugin-only checkout before staging a duplicate",t=>{
-        const f=managedFixture(t,name,true);
+        const f=managedFixture(t,name);
         const plugins=dirname(f.plugin), existing=join(plugins,"StreamWindows-Plugin");
         mkdirSync(join(plugins,"OtherPlugin"),{recursive:true});
         const neighbor=join(plugins,"OtherPlugin","index.ts");
@@ -1382,21 +1336,20 @@ for (const name of ["Vencord","Equicord"]) {
     });
 }
 
-if (["win32","darwin"].includes(process.platform)) {
+if (process.platform === "win32") {
     test("desktop launcher retries a verified managed build without rebuilding or changing targets", t => {
-        const windows = process.platform === "win32";
-        const f = managedFixture(t, "Equicord", windows);
+        const f = managedFixture(t, "Equicord");
         f.copy(); f.build();
         const env = desktopEnv(f, "auto");
-        const source = join(dataFolder(process.platform, env.HOME, env.HOME), "clients", "Equicord-beta");
+        const source = join(dataFolder(env.HOME, env.HOME), "clients", "Equicord-beta");
         cpSync(f.root, source, { recursive:true });
         Object.assign(env, { SW_CLIENT:"Equicord", SW_PLAN:"link", SW_SOURCE:source, SW_DETECT:"0" });
         const target = join(source, "dist", "desktop");
         const renderer = join(target, "renderer.js");
         const original = readFileSync(renderer);
         const wrapper = join(source, "scripts/runInstaller.mjs");
-        const run = () => childProcess.spawnSync(windows ? process.env.ComSpec : "/bin/bash",
-            windows ? ["/d","/c","Setup.cmd","--desktop"] : ["Setup.command","--desktop"],
+        const run = () => childProcess.spawnSync(process.env.ComSpec,
+            ["/d","/c","Setup.cmd","--desktop"],
             { cwd:fileURLToPath(new URL("../",import.meta.url)), env, encoding:"utf8", timeout:30000 });
         writeFileSync(wrapper, "process.exitCode=1;");
         const stopped = run();
@@ -1409,17 +1362,16 @@ if (["win32","darwin"].includes(process.platform)) {
         const retry = run();
         assert.equal(retry.status, 0, retry.stderr);
         assert.deepEqual([...retry.stdout.matchAll(/^SWPHASE\|(\w+)\s*$/gm)].map(m => m[1]), ["checks","verify","connect"]);
-        assert.equal(targetAt(f.location, "Equicord", windows).loader, target);
+        assert.equal(targetAt(f.location, "Equicord").loader, target);
         assert.deepEqual(readFileSync(renderer), original);
     });
 
     test("desktop launcher propagates rebuild and repair outcomes without changing Discord",t=>{
-        const windows=process.platform==="win32";
-        const f=managedFixture(t,"Vencord",windows);
+        const f=managedFixture(t,"Vencord");
         f.copy();
         const env = desktopEnv(f, "link");
-        const cmd=windows ? process.env.ComSpec : "/bin/bash";
-        const args=windows ? ["/d","/c","Setup.cmd","--desktop"] : ["Setup.command","--desktop"];
+        const cmd=process.env.ComSpec;
+        const args=["/d","/c","Setup.cmd","--desktop"];
         const run=()=>execFileSync(cmd,args,{cwd:fileURLToPath(new URL("../",import.meta.url)),env,
             stdio:"pipe",encoding:"utf8",timeout:30000});
         const phases = text => [...text.matchAll(/^SWPHASE\|(\w+)\s*$/gm)].map(m => m[1]);

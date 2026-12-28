@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// StreamWindows 1.2.4 - run Setup.cmd on Windows or Setup.command on macOS.
+// StreamWindows 1.2.4 - run Setup.cmd on Windows.
 import { rmdirSync, writeFileSync, mkdtempSync, copyFileSync, cpSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, unlinkSync } from "node:fs";
 import { createHash } from "node:crypto";
 import { spawnSync } from "node:child_process";
@@ -283,13 +283,12 @@ export const clients = {
     Equicord: { repo: "Equicord/Equicord", tested: "3237f6c6ee13ee1bd836b38a003d9d58a26276f3", fallback: "12.28.0" }
 };
 const windows = process.platform === "win32";
-const launcher = windows ? "Setup.cmd" : "Setup.command";
+const launcher = "Setup.cmd";
 const git = windows ? "git.exe" : "git";
-export function dataFolder(platform, home, local) {
-    if (platform === "darwin") return join(home, "Library", "Application Support", "StreamWindows");
+export function dataFolder(home, local) {
     return join(local || home, "StreamWindows");
 }
-export const base = dataFolder(process.platform, homedir(), process.env.LOCALAPPDATA);
+export const base = dataFolder(homedir(), process.env.LOCALAPPDATA);
 export const managed = name => join(base, "clients", name);
 // Both entry points acquire the same checkout lock before any mutation.
 // A separate connection lock serializes changes to one Discord installation.
@@ -619,6 +618,7 @@ export function replaceAndBuild(project, build, backupDir = join(base, "backups"
 }
 
 export async function main(name, mode = "setup") {
+    if (!windows) throw Error("StreamWindows setup requires Windows.");
     if (!Object.hasOwn(clients, name) || !["setup", "tools", "check"].includes(mode)) throw Error("Start " + launcher + ".");
     const roots = discover(name);
     if (mode !== "setup") {
@@ -647,8 +647,7 @@ export async function main(name, mode = "setup") {
             root = folder;
         }
         else if (choice === "P") {
-            let path = (await ask("Existing " + name + " source folder: ")).replace(/^"|"$/g, "");
-            if (!windows && path.startsWith("~/")) path = join(homedir(), path.slice(2));
+            const path = (await ask("Existing " + name + " source folder: ")).replace(/^"|"$/g, "");
             if (!path) return;
             root = realpathSync(resolve(path));
         } else if (/^[1-9]\d*$/.test(choice)) root = roots[Number(choice) - 1];
@@ -681,7 +680,7 @@ export async function main(name, mode = "setup") {
         }, undefined, rollback);
         console.log("\nBuilt StreamWindows " + version + " for " + name + ".");
         console.log("If Discord already uses this checkout, choose N and fully restart Discord.");
-        console.log(windows ? "Otherwise, quit Discord from the system tray first." : "Otherwise, fully quit Discord with Command+Q first.");
+        console.log("Otherwise, quit Discord from the system tray first.");
         console.log("Use only one mod per Discord installation. Remove any other active mod with its own installer first.");
         if (!await yes("Open the " + name + " installer to apply this build now?")) {
             console.log("No installer launched. To apply later, run " + launcher + " again and choose this checkout.");
