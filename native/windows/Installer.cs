@@ -891,21 +891,7 @@ sealed class Installer : Form
         int secondary=details.Width+updates.Width, group=secondary+ScaleX(20)+start.Width;
         bool wrap=ClientSize.Width<group;
         int footer=compactLayout ? (wrap?ScaleX(105):strip) : 0;
-        viewport.AutoScrollPosition=Point.Empty;
-        viewport.Size=new Size(ClientSize.Width,ClientSize.Height-footer);
-        // Keep the native text size. Use the gaps and flexible fields first,
-        // retaining horizontal scrolling only below the minimum usable width.
-        int scrollbar=height-removed>viewport.Height ? Math.Max(ScaleX(18),SystemInformation.VerticalScrollBarWidth) : 0;
-        int fitted=Math.Max(ScaleX(590),Math.Min(width,viewport.Width-scrollbar));
-        content.Size=new Size(fitted,height-removed);
-        viewport.AutoScrollMinSize=content.Size;
-        widthReduction=width-fitted;
-        foreach(var fit in fitControls) fit(widthReduction);
-        scanResult.Left=ScaleX(244)-widthReduction/3;
-        git.Left=ScaleX(402)-2*widthReduction/3;
-        PositionStatus();
-        PositionValues();
-        for(int i=0;i<stageCount;i++) PositionStage(i);
+        FitContent(new Size(ClientSize.Width,ClientSize.Height-footer),height-removed);
         if(compactLayout) {
             int left=(ClientSize.Width-(wrap?secondary:group))/2;
             int middle=viewport.Bottom+footer/2;
@@ -920,6 +906,24 @@ sealed class Installer : Form
         }
         working.Location=start.Location;
         Invalidate(true);
+    }
+    void FitContent(Size view,int height) {
+        viewport.AutoScrollPosition=Point.Empty;
+        viewport.Size=view;
+        // Keep the native text size. Use the gaps and flexible fields first,
+        // retaining horizontal scrolling only below the minimum usable width.
+        int scrollbar=height>viewport.Height ? Math.Max(ScaleX(18),SystemInformation.VerticalScrollBarWidth) : 0;
+        int width=ScaleX(710);
+        int fitted=Math.Max(ScaleX(590),Math.Min(width,viewport.Width-scrollbar));
+        content.Size=new Size(fitted,height);
+        viewport.AutoScrollMinSize=content.Size;
+        widthReduction=width-fitted;
+        foreach(var fit in fitControls) fit(widthReduction);
+        scanResult.Left=ScaleX(244)-widthReduction/3;
+        git.Left=ScaleX(402)-2*widthReduction/3;
+        PositionStatus();
+        PositionValues();
+        for(int i=0;i<stageCount;i++) PositionStage(i);
     }
     void PositionStatus() {
         status.Left=ScaleX(marked?65:24);

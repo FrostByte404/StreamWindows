@@ -842,7 +842,7 @@ if (process.platform === "win32") {
             var handles=new[]{Handle,viewport.Handle,content.Handle};
             log.Text="SWPLAN|update|Equicord|Equicord|1.1.4-stable|Back up and update.|detected";
             ShowPlan(); Changed();
-            foreach(var limit in new[]{new Size(1280,672),new Size(800,600)}) {
+            foreach(var limit in new[]{new Size(1280,672),new Size(1024,672),new Size(800,600)}) {
                 MaximumSize=limit;
                 foreach(int scale in new[]{192,168,144,120,96,192,96}) {
                     ApplyDpi(scale);
@@ -855,9 +855,13 @@ if (process.platform === "win32") {
                             throw new InvalidOperationException("Update controls clipped at "+scale+" DPI on "+limit);
                         if(compactLayout) {
                             var button=start.Bounds;
-                            // A 1280-wide work area should need only vertical scrolling,
-                            // even at 200%. Check the starting view, before scrolling.
-                            if(limit.Width==1280 && (viewport.HorizontalScroll.Visible || content.Left!=0 ||
+                            // MaximumSize cannot enlarge a 1024-wide build desktop.
+                            // Exercise the 1280-wide layout on the hidden panel, then
+                            // test scrolling and the pinned buttons at the real size.
+                            var actual=viewport.Size;
+                            int wide=Math.Min(ScaleX(710),1280-(Width-ClientSize.Width));
+                            if(actual.Width<wide) FitContent(new Size(wide,actual.Height),content.Height);
+                            if(viewport.HorizontalScroll.Visible || content.Left!=0 ||
                                 content.Width>viewport.ClientSize.Width || advancedMode.Right>content.Width ||
                                 sheet.Right>content.Width || rescan.Right>sheet.Width || detected.Right>rescan.Left ||
                                 source.Right>choose.Left || discord.Right>locate.Left || choose.Right>sheet.Width ||
@@ -866,9 +870,12 @@ if (process.platform === "win32") {
                                 history.Right>scanResult.Left || scanResult.Right>git.Left || git.Right>openLog.Left ||
                                 openLog.Right>content.Width || log.Right>logFrame.Right || logFrame.Right>content.Width ||
                                 progress.Bounds!=sheet.Bounds || progressTarget.Right>progress.Width ||
-                                values[1].Right>showApp.Left || values[2].Right>showSource.Left || status.Right!=sheet.Right))
+                                values[1].Right>showApp.Left || values[2].Right>showSource.Left || status.Right!=sheet.Right)
                                 throw new InvalidOperationException("Compact controls require horizontal scrolling at "+scale+
                                     " DPI on "+limit+" content "+content.Bounds+" viewport "+viewport.ClientSize);
+                            if(viewport.Size!=actual) FitContent(actual,content.Height);
+                            if(scale==192 && limit.Width<=1024 && !viewport.HorizontalScroll.Visible)
+                                throw new InvalidOperationException("Narrow fallback missing on "+limit);
                             // Exercise the scrollbars directly while the window is hidden.
                             if(viewport.HorizontalScroll.Visible) viewport.HorizontalScroll.Value=viewport.HorizontalScroll.Maximum;
                             if(viewport.VerticalScroll.Visible) viewport.VerticalScroll.Value=viewport.VerticalScroll.Maximum;
@@ -883,12 +890,13 @@ if (process.platform === "win32") {
                     }
                     if(limit.Width==1280 && scale==192) {
                         var full=new[]{sheet.Bounds,source.Bounds,advancedMode.Bounds,openLog.Bounds};
+                        bool scroll=viewport.HorizontalScroll.Visible;
                         MaximumSize=new Size(800,600);
                         SizeToContent();
                         if(!viewport.HorizontalScroll.Visible) throw new InvalidOperationException("Narrow fallback missing.");
                         MaximumSize=limit;
                         SizeToContent();
-                        if(viewport.HorizontalScroll.Visible || content.Left!=0 ||
+                        if(viewport.HorizontalScroll.Visible!=scroll || content.Left!=0 ||
                             !full.SequenceEqual(new[]{sheet.Bounds,source.Bounds,advancedMode.Bounds,openLog.Bounds}))
                             throw new InvalidOperationException("Compact layout drifted at the same DPI.");
                     }
