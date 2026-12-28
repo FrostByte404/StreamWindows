@@ -22,7 +22,8 @@ const upgrades = {
     "1.0.0": stable, "1.1.0": currentRelease, "1.1.1-test": preview, "1.1.1": process.env.STREAMWINDOWS_RELEASE111,
     "1.1.2-test2": process.env.STREAMWINDOWS_TEST112B, "1.1.2-stable": process.env.STREAMWINDOWS_RELEASE112,
     "1.1.3": process.env.STREAMWINDOWS_RELEASE113, "1.1.4-stable": process.env.STREAMWINDOWS_RELEASE114,
-    "1.1.5": process.env.STREAMWINDOWS_RELEASE115, "1.2.0-stable": process.env.STREAMWINDOWS_RELEASE120
+    "1.1.5": process.env.STREAMWINDOWS_RELEASE115, "1.2.0-stable": process.env.STREAMWINDOWS_RELEASE120,
+    "1.2.1-stable": process.env.STREAMWINDOWS_RELEASE121
 };
 const fixtureFor = version => upgrades[version];
 const bundle = "data-sw-idle vc-stream-windows-grip vc-stream-windows-manager StreamWindows 1.2.1 SW_RENDERER_121_RELEASE";
@@ -153,7 +154,7 @@ function managedFixture(t,name,windows) {
     const copy=(version="")=>{
         mkdirSync(plugin,{recursive:true});
         const modules = pluginFiles.filter(file => !["index.ts","ui.tsx","style.css","layout.ts","native.ts"].includes(file));
-        const modular = ["1.1.2-test2", "1.1.2-stable", "1.1.3", "1.1.4-stable", "1.1.5", "1.2.0-stable"].includes(version);
+        const modular = ["1.1.2-test2", "1.1.2-stable", "1.1.3", "1.1.4-stable", "1.1.5", "1.2.0-stable", "1.2.1-stable"].includes(version);
         const native = !version || version === "1.1.1" || modular;
         if (version) for (const file of modules) rmSync(join(plugin,file),{force:true});
         if (!native) rmSync(join(plugin,"native.ts"),{force:true});
@@ -842,7 +843,7 @@ if (process.platform === "win32") {
             ShowPlan(); Changed();
             foreach(var limit in new[]{new Size(1280,672),new Size(800,600)}) {
                 MaximumSize=limit;
-                foreach(int scale in new[]{96,120,144,168,192,96}) {
+                foreach(int scale in new[]{192,168,144,120,96,192,96}) {
                     ApplyDpi(scale);
                     foreach(bool show in new[]{false,true,false}) {
                         ShowDetails(show);
@@ -853,6 +854,20 @@ if (process.platform === "win32") {
                             throw new InvalidOperationException("Update controls clipped at "+scale+" DPI on "+limit);
                         if(compactLayout) {
                             var button=start.Bounds;
+                            // A 1280-wide work area should need only vertical scrolling,
+                            // even at 200%. Check the starting view, before scrolling.
+                            if(limit.Width==1280 && (viewport.HorizontalScroll.Visible || content.Left!=0 ||
+                                content.Width>viewport.ClientSize.Width || advancedMode.Right>content.Width ||
+                                sheet.Right>content.Width || rescan.Right>sheet.Width || detected.Right>rescan.Left ||
+                                source.Right>choose.Left || discord.Right>locate.Left || choose.Right>sheet.Width ||
+                                locate.Right>sheet.Width || showApp.Right>sheet.Width || showSource.Right>sheet.Width ||
+                                pathLabel.Right>copySource.Left || copySource.Right>sheet.Width ||
+                                history.Right>scanResult.Left || scanResult.Right>git.Left || git.Right>openLog.Left ||
+                                openLog.Right>content.Width || log.Right>logFrame.Right || logFrame.Right>content.Width ||
+                                progress.Bounds!=sheet.Bounds || progressTarget.Right>progress.Width ||
+                                values[1].Right>showApp.Left || values[2].Right>showSource.Left || status.Right!=sheet.Right))
+                                throw new InvalidOperationException("Compact controls require horizontal scrolling at "+scale+
+                                    " DPI on "+limit+" content "+content.Bounds+" viewport "+viewport.ClientSize);
                             // Exercise the scrollbars directly while the window is hidden.
                             if(viewport.HorizontalScroll.Visible) viewport.HorizontalScroll.Value=viewport.HorizontalScroll.Maximum;
                             if(viewport.VerticalScroll.Visible) viewport.VerticalScroll.Value=viewport.VerticalScroll.Maximum;
@@ -864,6 +879,17 @@ if (process.platform === "win32") {
                                     " extent "+viewport.DisplayRectangle+" button "+button);
                             viewport.HorizontalScroll.Value=viewport.VerticalScroll.Value=0;
                         }
+                    }
+                    if(limit.Width==1280 && scale==192) {
+                        var full=new[]{sheet.Bounds,source.Bounds,advancedMode.Bounds,openLog.Bounds};
+                        MaximumSize=new Size(800,600);
+                        SizeToContent();
+                        if(!viewport.HorizontalScroll.Visible) throw new InvalidOperationException("Narrow fallback missing.");
+                        MaximumSize=limit;
+                        SizeToContent();
+                        if(viewport.HorizontalScroll.Visible || content.Left!=0 ||
+                            !full.SequenceEqual(new[]{sheet.Bounds,source.Bounds,advancedMode.Bounds,openLog.Bounds}))
+                            throw new InvalidOperationException("Compact layout drifted at the same DPI.");
                     }
                 }
             }
@@ -986,6 +1012,26 @@ for (const name of ["Vencord", "Equicord"]) {
         }
     });
 
+    test(name + " upgrades and restores a published v1.2.1 layout build", {skip: !fixtureFor("1.2.1-stable")}, t => {
+        const f = updateFixture(t, name);
+        f.copy("1.2.1-stable");
+        f.build();
+        f.point(f.loader);
+        const source = join(f.plugin, "displays.ts");
+        const original = readFileSync(source);
+        assert.equal(f.check().version, "1.2.1-stable");
+        assert.equal(f.check().action, "update");
+        f.update();
+        assert.equal(f.check().action, "ready");
+        assert.notDeepEqual(readFileSync(source), original);
+        const file = join(f.parent, readdirSync(f.parent).find(dir => dir.startsWith(".sw-")), "snapshot.json");
+        const saved = JSON.parse(readFileSync(file, "utf8"));
+        assert.equal(saved.plugin, "1.2.1-stable");
+        writeFileSync(file, JSON.stringify({ ...saved, plugin: "1.2.1" }));
+        restoreClient(f.root, name, f.parent);
+        assert.deepEqual(readFileSync(source), original);
+        assert.equal(f.check().action, "update");
+    });
     test(name + " upgrades the published v1.2.0 editor and restores its original snapshot", {skip: !fixtureFor("1.2.0-stable")}, t => {
         const f = updateFixture(t, name);
         f.copy("1.2.0-stable");

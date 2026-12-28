@@ -417,6 +417,196 @@ test("simulated call · independent camera and share defaults, layout beats Pin 
     assert.deepEqual(c.engine.writes, []);
 });
 
+// The Windows regression used a share and camera belonging to the same person.
+const halves = [0, 1280].map(x => ({ x, y: 0, width: 1280, height: 1392 }));
+const rectangles = c => [screen, camera].map(id => c.pop(id).getBounds());
+
+function restrictToMonitor(win) {
+    // Renderer moves across monitor boundaries are ignored. Native moves still work.
+    const moveTo = win.w.moveTo;
+    win.w.moveTo = (x, y) => {
+        if ((win.w.screenX >= 2560) === (x >= 2560)) moveTo(x, y);
+    };
+}
+
+async function sideBySide(t, { right = false, frame = false } = {}) {
+    const c = await call(t, { cameras: [camera] });
+    c.displays.splice(0, c.displays.length, ...[0, 2560, -2560].map((x, i) =>
+        display(70 + i, x, 0, [2560, 1392], 1)));
+    c.state.destination = c.displays[0];
+    c.settings({ remember: false, autoTile: false, floating: true });
+    await popAll(c);
+    c.click("Find displays");
+    await c.advance(1100);
+    c.click("Layouts");
+    c.click("Design layout");
+    c.input(manager(c).querySelector('[aria-label="Design name"]'), "Two");
+    c.input(manager(c).querySelector('[aria-label="Template for display 1"]'), "Side by side");
+    c.click("Save layout");
+    c.click("Streams");
+    for (const [i, id] of [screen, camera].entries()) {
+        const win = c.pop(id);
+        win.setBounds({ x: right && i ? 2700 : i * 1100 + 40, y: 90, width: 821, height: 487 });
+        if (right && i) restrictToMonitor(win);
+        if (frame) {
+            const resize = win.w.resizeTo;
+            win.w.resizeTo = (width, height) => {
+                resize(width + 32, height + 8);
+                win.w.innerWidth = width;
+                win.w.innerHeight = height;
+            };
+        }
+    }
+    await c.advance(1300);
+    return c;
+}
+
+function applyTwo(c) {
+    c.click("Layouts");
+    c.click("Apply");
+    c.click("Streams");
+}
+const layoutStatus = c => manager(c).querySelector("footer").textContent;
+
+test("simulated call · saved layout places both ordinary windows without a helper move", async t => {
+    const c = await sideBySide(t);
+    c.pop(camera).setBounds({ x: 2700, y: 60, width: 850, height: 500 });
+    applyTwo(c);
+    await c.advance(2000);
+    assert.deepEqual(rectangles(c), halves);
+    assert.deepEqual(c.desk.moves, []);
+    assert.match(layoutStatus(c), /Applied Two/);
+});
+
+test("simulated call · explicit Move reaches the primary when a renderer move cannot", async t => {
+    const c = await sideBySide(t, { right: true });
+    move(c, camera, 0);
+    await c.advance(2000);
+    assert.equal(c.desk.moves.at(-1).verified, true);
+    assert.equal(c.pop(camera).w.screen.availLeft, 0);
+});
+
+test("simulated call · saved layout verifies a blocked cross-display move before reporting success", async t => {
+    const c = await sideBySide(t, { right: true, frame: true });
+    applyTwo(c);
+    assert.doesNotMatch(layoutStatus(c), /Applied Two/);
+    await c.advance(6000);
+    assert.deepEqual(rectangles(c), halves);
+    assert.deepEqual(c.desk.moves, [{ destination: 70, verified: true }]);
+    assert.match(layoutStatus(c), /Applied Two/);
+    assert.equal(c.card(camera).querySelector("select").selectedOptions[0].textContent, "Display 1");
+    assert.deepEqual(c.engine.writes, []);
+});
+
+test("simulated call · saved layout reports a partial failure if the display cannot be reached", async t => {
+    const c = await sideBySide(t, { right: true });
+    c.desk.helper.move = async () => false;
+    applyTwo(c);
+    await c.advance(6000);
+    assert.equal(c.pop(camera).w.screen.availLeft, 2560);
+    assert.deepEqual(c.pop(screen).getBounds(), halves[0]);
+    assert.doesNotMatch(layoutStatus(c), /Applied Two/);
+    assert.match(layoutStatus(c), /could not|failed|unavailable/i);
+});
+
+test("simulated call · saved layout can leave a monitor that clamps renderer coordinates", async t => {
+    const c = await sideBySide(t);
+    const win = c.pop(camera);
+    win.setBounds({ x: 2700, y: 60, width: 850, height: 500 });
+    const moveTo = win.w.moveTo;
+    win.w.moveTo = (x, y) => moveTo(Math.max(win.w.screen.availLeft, x), y);
+    applyTwo(c);
+    await c.advance(3000);
+    assert.deepEqual(rectangles(c), halves);
+    assert.equal(c.desk.moves.length, 1);
+    assert.match(layoutStatus(c), /Applied Two/);
+});
+
+test("simulated call · saved layout waits for a delayed frame and respects a manual resize", async t => {
+    const c = await sideBySide(t);
+    const win = c.pop(camera);
+    win.frameDelay = 900;
+    applyTwo(c);
+    await c.advance(450);
+    assert.doesNotMatch(layoutStatus(c), /Applied Two/);
+    await c.advance(2600);
+    assert.deepEqual(rectangles(c), halves);
+    assert.match(layoutStatus(c), /Applied Two/);
+
+    win.frameDelay = 0;
+    win.setBounds({ ...win.getBounds(), width: 821 });
+    applyTwo(c);
+    await c.advance(400);
+    win.setBounds({ ...win.getBounds(), width: 1290 });
+    await c.advance(2000);
+    assert.equal(win.w.outerWidth, 1290);
+    assert.doesNotMatch(layoutStatus(c), /Applied Two/);
+});
+
+test("simulated call · a saved layout waits for both newly opened popouts and native moves", async t => {
+    const c = await sideBySide(t);
+    c.click("Return all");
+    await c.advance();
+    c.state.destination = c.displays[1];
+    c.state.openDelay = 600;
+    const open = c.desk.open;
+    c.desk.open = (...args) => {
+        const win = open(...args);
+        restrictToMonitor(win);
+        return win;
+    };
+    applyTwo(c);
+    await c.advance(500);
+    assert.doesNotMatch(layoutStatus(c), /Applied Two/);
+    await c.advance(3000);
+    assert.deepEqual(rectangles(c), halves);
+    assert.match(layoutStatus(c), /Applied Two/);
+    assert.equal(c.desk.moves.filter(m => m.verified).length, 2);
+});
+
+for (const next of ["Move", "Return all", "Apply"]) test("simulated call · " + next + " supersedes a saved layout during native placement", async t => {
+    const c = await sideBySide(t, { right: true });
+    const original = c.desk.helper.move;
+    let resume;
+    c.desk.helper.move = (...args) => {
+        c.desk.helper.move = original;
+        return new Promise(resolve => { resume = resolve; });
+    };
+    applyTwo(c);
+    await c.advance(700);
+    assert.equal(typeof resume, "function");
+    if (next === "Move") move(c, camera, 2);
+    else if (next === "Apply") applyTwo(c);
+    else c.click("Return all");
+    await c.advance(1500);
+    resume(true);
+    await c.advance(3000);
+    if (next === "Return all") assert.equal(c.windows.size, 0);
+    else if (next === "Move") assert.equal(c.pop(camera).w.screen.availLeft, -2560);
+    else assert.deepEqual(rectangles(c), halves);
+    if (next !== "Apply") assert.doesNotMatch(layoutStatus(c), /Applied Two/);
+});
+
+test("simulated call · a small manual drag supersedes saved frame correction", async t => {
+    const c = await sideBySide(t, { frame: true });
+    applyTwo(c);
+    c.pop(camera).w.moveTo(1289, 7);
+    await c.advance(3000);
+    assert.equal(c.pop(camera).w.screenX, 1289);
+    assert.equal(c.pop(camera).w.screenY, 7);
+    assert.doesNotMatch(layoutStatus(c), /Applied Two/);
+});
+
+for (const action of ["Tile windows", "Apply"]) test("simulated call · " + action + " corrects both oversized outer frames once", async t => {
+    const c = await sideBySide(t, { frame: true });
+    const counts = [...c.windows.values()].map(win => win.resizes.length);
+    if (action === "Apply") applyTwo(c);
+    else c.click(action);
+    await c.advance(6000);
+    assert.deepEqual(rectangles(c), halves);
+    assert.deepEqual([...c.windows.values()].map((win, i) => win.resizes.length - counts[i]), [2, 2]);
+});
+
 test("simulated call · minimized cards hide placeholder bounds, block moves and retain fullscreen and return", async t => {
     const c = await call(t);
     c.settings({ autoTile: false, aspect: true, eco: true });

@@ -57,7 +57,7 @@ sealed class Installer : Form
     static readonly string[] Hints = {
         "Build from source. Connect Discord only if it isn't already using this build.",
         "Connect a verified existing build without reinstalling dependencies or rebuilding.",
-        "Only this source will be rebuilt. If Discord uses it, restart Discord to load the changes.",
+        "Rebuild only this source. If Discord uses it, restart Discord afterward.",
         "Remove StreamWindows from this build. Other plugins and the client mod stay in place.",
         "Rebuild from a verified 0.3.0 backup. Requires an existing 1.2.1 installation.",
         "Check the latest client code and build separately. The current managed build is saved.",
@@ -357,6 +357,8 @@ sealed class Installer : Form
     readonly Panel content=new Panel();
     bool compactLayout;
     readonly List<Action> scaleControls=new List<Action>();
+    readonly List<Action<int>> fitControls=new List<Action<int>>();
+    int widthReduction;
     Dictionary<Font,Font> displayFonts=new Dictionary<Font,Font>();
     int ScaleX(int n) { return (int)Math.Round(n*dpi/96.0,MidpointRounding.AwayFromZero); }
     Font DisplayFont(Font design) {
@@ -377,6 +379,16 @@ sealed class Installer : Form
             var font=c.Font;
             var picker=c as Picker;
             int dropdown=picker==null?0:picker.DropDownWidth;
+            // Refit from design coordinates when the usable width changes,
+            // including when opening history adds a vertical scrollbar.
+            if(c==standardMode || c==advancedMode || c==rescan || c==showApp || c==showSource ||
+                c==choose || c==locate || c==copySource || c==openLog)
+                fitControls.Add(n=>c.Left=ScaleX(r.Left)-n);
+            if(c==source || c==discord)
+                fitControls.Add(n=>c.Width=ScaleX(r.Right)-ScaleX(r.Left)-Math.Max(0,n-ScaleX(55)));
+            if(c==sheet || c==advice || c==clientValue || c==pathLabel ||
+                c==progress || c==progressBuild || c==progressTarget || c==logFrame || c==log)
+                fitControls.Add(n=>c.Width=ScaleX(r.Right)-ScaleX(r.Left)-n);
             scaleControls.Add(delegate {
                 c.Font=DisplayFont(font);
                 if(picker!=null) {
@@ -405,9 +417,6 @@ sealed class Installer : Form
                 if(old!=null) old.Dispose();
             }
             PositionSummary();
-            PositionValues();
-            PositionStatus();
-            for(int i=0;i<stageCount;i++) PositionStage(i);
             SizeToContent();
             dpiApplied=true;
         } finally {
@@ -453,8 +462,8 @@ sealed class Installer : Form
         ClientSize=new Size(710,638);
         logo=Add(new PictureBox {Image=Logo(40),SizeMode=PictureBoxSizeMode.Zoom},30,20,40,40);
         logo.Disposed+=delegate { if(logo.Image!=null) logo.Image.Dispose(); };
-        TextLine("StreamWindows",78,15,360,28,brand).ForeColor=Ink;
-        TextLine("Installer  ·  v1.2.1",79,42,330,21,noteFont);
+        TextLine("StreamWindows",78,15,270,28,brand).ForeColor=Ink;
+        TextLine("Installer  ·  v1.2.1",79,42,270,21,noteFont);
         standardMode=ModeButton("Standard",488,91);
         advancedMode=ModeButton("Advanced",580,96);
         standardMode.Checked=true;
@@ -515,10 +524,10 @@ sealed class Installer : Form
         working.Visible=false;
         AcceptButton=start;
 
-        history=TextLine("Setup history",28,445,190,34,actionFont);
+        history=TextLine("Setup history",28,445,160,34,actionFont);
         history.ForeColor=Ink;
         scanResult=Btn("Rescan",244,445,110,delegate { Scan(); },true,"refresh");
-        git=Btn("Get Git",402,445,110,delegate { Open("https://git-scm.com/install/windows"); },false);
+        git=Btn("Get Git",402,445,100,delegate { Open("https://git-scm.com/install/windows"); },false);
         openLog=Btn("Open full log",548,445,138,delegate { if(logFile!=null) Open(logFile); },false,"open");
         logFrame=Add(new Panel{BackColor=Paper},30,484,650,126);
         logFrame.Paint+=delegate(object sender,PaintEventArgs e){ Round(e.Graphics,logFrame.ClientRectangle,6,Surface,Rule); };
@@ -829,7 +838,7 @@ sealed class Installer : Form
             values[1].Set(Channel());
         }
         if(!known) values[2].Set("Not selected");
-        else if(SourcePath=="") values[2].Set("New "+mod.Text+" folder","Managed by StreamWindows");
+        else if(SourcePath=="") values[2].Set("New "+mod.Text+" folder","","Managed");
         else values[2].Set(Path.GetFileName(SourcePath),"","Managed");
         PositionValues();
         showApp.Visible=!ready && DiscordPath!="";
@@ -838,7 +847,7 @@ sealed class Installer : Form
         paths.SetToolTip(showApp,DiscordPath); paths.SetToolTip(showSource,known ? SourceFolder : "");
     }
     void PositionValues() {
-        for(int i=0;i<3;i++) values[i].Width=ScaleX(i==2 || (repairing?i==0:i==1)?390:490);
+        for(int i=0;i<3;i++) values[i].Width=ScaleX(i==2 || (repairing?i==0:i==1)?390:490)-widthReduction;
         showApp.Top=values[repairing?0:1].Top+(values[0].Height-showApp.Height)/2;
     }
     void ShowDetails(bool visible) {
@@ -884,8 +893,19 @@ sealed class Installer : Form
         int footer=compactLayout ? (wrap?ScaleX(105):strip) : 0;
         viewport.AutoScrollPosition=Point.Empty;
         viewport.Size=new Size(ClientSize.Width,ClientSize.Height-footer);
-        content.Size=new Size(width,height-removed);
+        // Keep the native text size. Use the gaps and flexible fields first,
+        // retaining horizontal scrolling only below the minimum usable width.
+        int scrollbar=height-removed>viewport.Height ? Math.Max(ScaleX(18),SystemInformation.VerticalScrollBarWidth) : 0;
+        int fitted=Math.Max(ScaleX(590),Math.Min(width,viewport.Width-scrollbar));
+        content.Size=new Size(fitted,height-removed);
         viewport.AutoScrollMinSize=content.Size;
+        widthReduction=width-fitted;
+        foreach(var fit in fitControls) fit(widthReduction);
+        scanResult.Left=ScaleX(244)-widthReduction/3;
+        git.Left=ScaleX(402)-2*widthReduction/3;
+        PositionStatus();
+        PositionValues();
+        for(int i=0;i<stageCount;i++) PositionStage(i);
         if(compactLayout) {
             int left=(ClientSize.Width-(wrap?secondary:group))/2;
             int middle=viewport.Bottom+footer/2;

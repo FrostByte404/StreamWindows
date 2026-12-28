@@ -1243,6 +1243,36 @@ test("Windows tile sizing compensates once for frame offsets and stays put with 
     f.plugin.stop();
 });
 
+test("Apply corrects a saved slot on a negative-origin display and reports excessive frame offsets", async () => {
+    const f = fixture();
+    await settled();
+    const m = inside(f, "model"), tile = m.watched()[0];
+    m.run("open", tile);
+    f.flush();
+    const w = m.getWindow(tile);
+    const screen = { left: -1920, top: 0, width: 1920, height: 1080 };
+    const area = { ...screen, width: 960 };
+    const preset = { name: "Left", slots: [{ owner: "11", screen, area, pin: false }] };
+    const requests = [];
+    let frame = 32;
+    w.resizeTo = (width, height) => {
+        requests.push([width, height]);
+        w.outerWidth = width + frame;
+        w.outerHeight = height + 8;
+    };
+    m.applyPreset(preset);
+    f.flush();
+    assert.deepEqual([w.screenX, w.outerWidth, w.outerHeight], [-1920, 960, 1080]);
+    assert.match(f.messages.at(-1), /Applied Left/);
+    frame = 80;
+    w.outerWidth = 850;
+    m.applyPreset(preset);
+    f.flush();
+    assert.match(f.messages.at(-1), /Could not place/);
+    assert.deepEqual(requests, [[960, 1080], [928, 1072], [960, 1080]]);
+    f.plugin.stop();
+});
+
 test("Match video shape ignores launch changes and asynchronous resize feedback",async()=>{
     const f=fixture();await settled();
     const m=inside(f,"model");

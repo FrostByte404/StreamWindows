@@ -88,6 +88,16 @@ const shipped120 = new Map([
     ["diagnostics.ts", "aaa3f3cec0304006ea4b41b426ce33766da096348cccbe46dd7ba4aeee9eb17e"],
     ["controller.ts", "e43f068c3bfbdb5aae5007901c9150124e803c88e6d03f4d4b4e863cb843109a"]
 ]);
+// Published v1.2.1 (615732c), before verified saved layout placement.
+const shipped121 = new Map([
+    ...shipped120,
+    ["index.ts", "fef6da09b3046db52a08705901cec825cec1c42ddcdca36c25c40f6cf23ded76"],
+    ["ui.tsx", "472b719afa8de6bd249f0c42bdc5468ea53740f60a1f21cb091331c79e37c1a0"],
+    ["native.ts", "33d85b113e49ee500523efc8743d8424fbf3552959a5902c49756eb6f02f9cd3"],
+    ["displays.ts", "613b23d4f3af5d84e53207f767157168faddaf9db8e7f72dd7fd1337c23129cd"],
+    ["diagnostics.ts", "a73ed3eba6c0c23702149c0837355869efdf1cac6704e3280041da24a5781e07"],
+    ["controller.ts", "25ae3dc12586972631cf4556e82f8a61c5bad7795f856b3ae262346c1dff1f0e"]
+]);
 const preview112b = new Map([
     ["index.ts", "b5fa602ee0569b3621f904fa2148f9171aca405037f7e5a4ff8ee1745dc0dcf5"],
     ["layout.ts", "a112e736fa86299400c501f1e5fc0bba5dc5a3d49e1d0fba0f04a1e3942e34f9"],
@@ -224,6 +234,7 @@ export function installedVersion(current) {
     if (matches(shipped07)) return "0.7.0";
     if (matches(shipped05)) return "0.5.0";
     if (matches(inventory(dirname(source)))) return "1.2.1";
+    if (matches(shipped121)) return "1.2.1-stable";
     if (matches(shipped120)) return "1.2.0-stable";
     if (matches(shipped115)) return "1.1.5";
     if (matches(shipped114)) return "1.1.4-stable";
