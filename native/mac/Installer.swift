@@ -180,7 +180,11 @@ final class Installer: NSObject, NSApplicationDelegate, NSWindowDelegate {
         NSApp.mainMenu = menu
         window.backgroundColor = SetupColor.paper
         let icon = NSImageView()
-        icon.image = NSApp.applicationIconImage
+        // The system icon lookup can block the main thread in IconServices on Intel Macs.
+        if let file = Bundle.main.object(forInfoDictionaryKey: "CFBundleIconFile") as? String,
+           let url = Bundle.main.resourceURL?.appendingPathComponent(file) {
+            icon.image = NSImage(contentsOf: url)
+        }
         icon.imageScaling = .scaleProportionallyUpOrDown
         put(icon,28,18,44,44)
         label("StreamWindows",81,15,360,21).font = .systemFont(ofSize:21,weight:.bold)
@@ -303,9 +307,7 @@ final class Installer: NSObject, NSApplicationDelegate, NSWindowDelegate {
         if !CommandLine.arguments.contains("--smoke-test") { scan() }
         else { targets = [""]; fill(discord, paths:targets, fallback:"Choose Discord.app…") }
         if CommandLine.arguments.contains("--smoke-test") {
-            guard let file = Bundle.main.object(forInfoDictionaryKey: "CFBundleIconFile") as? String,
-                  let url = Bundle.main.resourceURL?.appendingPathComponent(file),
-                  let icon = NSImage(contentsOf: url), icon.isValid else {
+            guard icon.image?.isValid == true else {
                 fatalError("Missing or invalid installer icon")
             }
             precondition(releaseMessage("v1.10.0")?.contains("available") == true)

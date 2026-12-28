@@ -999,6 +999,27 @@ for (const path of ["windows/Installer.cs", "mac/Installer.swift"]) {
     });
 }
 
+test("Mac installer icon loads from the bundled ICNS before either launch mode", () => {
+    const ui = readFileSync(new URL("mac/Installer.swift", import.meta.url), "utf8");
+    const startup = ui.slice(ui.indexOf("func applicationDidFinishLaunching"), ui.indexOf('"--smoke-test"'));
+    assert.ok(!ui.includes(".applicationIconImage"), "The system icon lookup can block startup in IconServices");
+    assert.match(startup, /Bundle\.main\.object\(forInfoDictionaryKey:\s*"CFBundleIconFile"\)/);
+    assert.match(startup, /\.image\s*=\s*NSImage\(contentsOf:/);
+
+    const plist = readFileSync(new URL("mac/Info.plist", import.meta.url), "utf8");
+    assert.match(plist, /CFBundleIconFile<\/key>\s*<string>StreamWindows\.icns<\/string>/);
+    const icon = readFileSync(new URL("icons/StreamWindows.icns", import.meta.url));
+    assert.equal(icon.toString("ascii", 0, 4), "icns");
+    assert.equal(icon.readUInt32BE(4), icon.length);
+});
+
+test("Mac installer icon smoke check validates the displayed image without reloading it", () => {
+    const ui = readFileSync(new URL("mac/Installer.swift", import.meta.url), "utf8");
+    const smoke = ui.slice(ui.indexOf('"--smoke-test"'), ui.indexOf("exit(0)"));
+    assert.ok(!smoke.includes("NSImage(contentsOf:"), "A separate load can mask an empty header");
+    assert.match(smoke, /guard\s+icon\.image\?\.isValid\s*==\s*true\s+else/);
+});
+
 test("v1.2.4 installer metadata, archive names and launchers match the plugin release", () => {
     const read = file => readFileSync(new URL("../" + file, import.meta.url), "utf8");
     for (const path of ["Setup.cmd", "Setup.command", "native/windows/Installer.cs", "native/mac/Installer.swift",
