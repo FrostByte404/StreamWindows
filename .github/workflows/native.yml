@@ -1,7 +1,7 @@
 name: Standalone installers
 on:
   push:
-    branches: [feature/standalone-installers, feature/v1.2.5]
+    branches: [feature/standalone-installers, feature/v1.2.6]
   workflow_dispatch:
 permissions:
   contents: read
@@ -156,7 +156,7 @@ jobs:
         run: |
           $ErrorActionPreference = 'Stop'
           $folder = New-Item -ItemType Directory -Path "$env:RUNNER_TEMP/Single application"
-          $exe = Copy-Item -PassThru dist/StreamWindows-1.2.5-Windows.exe $folder
+          $exe = Copy-Item -PassThru dist/StreamWindows-1.2.6-Windows.exe $folder
           $p = Start-Process $exe.FullName -WorkingDirectory $folder.FullName -ArgumentList '--smoke-test' -PassThru -Wait
           if ($p.ExitCode -ne 0) { throw "Embedded resource check failed" }
           $hash = (Get-FileHash -LiteralPath $exe.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
@@ -165,7 +165,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: StreamWindows-Windows
-          path: dist/StreamWindows-1.2.5-Windows.exe
+          path: dist/StreamWindows-1.2.6-Windows.exe
           if-no-files-found: error
   verify:
     name: Verify packaged downloads
@@ -181,7 +181,7 @@ jobs:
           EXPECTED_SHA256: ${{ needs.windows.outputs.sha256 }}
         run: |
           set -euo pipefail
-          file=StreamWindows-1.2.5-Windows.exe
+          file=StreamWindows-1.2.6-Windows.exe
           test -s "$file" && test ! -L "$file" || exit 1
           [[ "$EXPECTED_SHA256" =~ ^[0-9a-f]{64}$ ]]
           printf '%s  %s\n' "$EXPECTED_SHA256" "$file" | tee SHA256SUMS.txt

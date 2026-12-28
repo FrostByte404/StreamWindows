@@ -85,7 +85,7 @@ sealed partial class Installer {
             f.Show();
             f.discord.Items.Add(Path.Combine(Local,"Discord"));
             f.discord.SelectedIndex=0;
-            f.log.Text="SWPLAN|update|Equicord|Equicord|1.2.4-stable||detected";
+            f.log.Text="SWPLAN|update|Equicord|Equicord|1.2.5-stable||detected";
             f.ShowPlan();
             f.Changed();
             if(!Screen.FromControl(f).Equals(display)) throw new InvalidOperationException("Preview landed on another display.");
