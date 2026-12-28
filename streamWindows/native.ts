@@ -56,12 +56,18 @@ export function snapshot(event: IpcMainInvokeEvent, keys: string[]) {
     const parent = parentOf(event);
     observe(parent);
     if (keys.length) for (const [key, win] of match(parent, keys)) {
-        if (win) windows.push({ key, id: win.id, full: win.isFullScreen(), pinned: win.isAlwaysOnTop() });
+        if (!win) continue;
+        const rect = win.getBounds();
+        windows.push({
+            key, id: win.id, full: win.isFullScreen(), pinned: win.isAlwaysOnTop(), minimized: win.isMinimized(),
+            display: screen.getDisplayMatching(rect).id,
+            area: { left: rect.x, top: rect.y, width: rect.width, height: rect.height }
+        });
     }
     return {
         build: "SW_NATIVE_123_RELEASE",
-        displays: screen.getAllDisplays().map(({ id, workArea: a }) => ({
-            id, left: a.x, top: a.y, width: a.width, height: a.height
+        displays: screen.getAllDisplays().map(({ id, scaleFactor, workArea: a }) => ({
+            id, scaleFactor, left: a.x, top: a.y, width: a.width, height: a.height
         })),
         windows
     };

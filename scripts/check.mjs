@@ -12,8 +12,8 @@ const common = resolve(root, git("rev-parse", "--git-common-dir").toString().tri
 const tools = join(common, "streamwindows");
 const env = { ...process.env };
 const mode = process.argv[2];
-if (process.argv.length > 3 || ![undefined, "--plugin", "--call", "--appearance"].includes(mode))
-    throw Error("Usage: node scripts/check.mjs [--plugin | --call | --appearance]");
+if (process.argv.length > 3 || ![undefined, "--plugin", "--call", "--appearance", "--electron"].includes(mode))
+    throw Error("Usage: node scripts/check.mjs [--plugin | --call | --appearance | --electron]");
 if (Number(process.versions.node.split(".")[0]) < 24) throw Error("Use Node.js 24 or newer.");
 
 const domRoot = env.STREAMWINDOWS_DOM_ROOT || [join(root, "dist", "dom-tools"), root]
@@ -47,6 +47,7 @@ const fixtures = {
     RECENT: "27d8d27bfc8d7848edea8518982002b7beeb8ff1",
     STABLE: "4be2ea76feb1756194790ad02c5df8edde32b3f0",
     CURRENT: "34048ff40f30eb0fe051f039ff1fa3bbe1c1f071",
+    RELEASE123: "ef493a71523fe76cb9952f18fac4230db348430d",
     RELEASE122: "2596aebeca3ebba53f628655f3b7fe532e7d42c8",
     RELEASE121: "615732c5894d6dedba997c2275133f49de813a1f",
     RELEASE120: "3a6c88a2cd70327ee770f09bc4504ea8cfe78d28",
@@ -60,12 +61,13 @@ const fixtures = {
 };
 const scratch = mkdtempSync(join(tmpdir(), "streamwindows-check-"));
 try {
-    const files = [mode === "--call" ? "tests/call.test.mjs" : mode === "--appearance" ? "tests/appearance.mjs" : "test.mjs"];
+    const files = [mode === "--call" ? "tests/call.test.mjs" : mode === "--appearance" ? "tests/appearance.mjs"
+        : mode === "--electron" ? "tests/electron/check.mjs" : "test.mjs"];
     if (!mode) {
         for (const [name, commit] of Object.entries(fixtures)) {
             const dir = join(scratch, name);
             mkdirSync(dir);
-            const sources = ["TEST112B", "RELEASE112", "RELEASE113", "RELEASE114", "RELEASE115", "RELEASE120", "RELEASE121", "RELEASE122"].includes(name) ? git("cat-file", "blob", commit + ":plugin-files.txt").toString().trim().split(/\r?\n/)
+            const sources = ["TEST112B", "RELEASE112", "RELEASE113", "RELEASE114", "RELEASE115", "RELEASE120", "RELEASE121", "RELEASE122", "RELEASE123"].includes(name) ? git("cat-file", "blob", commit + ":plugin-files.txt").toString().trim().split(/\r?\n/)
                 : ["index.ts", "layout.ts", "style.css", "ui.tsx", ...(name === "RELEASE111" ? ["native.ts"] : [])];
             for (const file of sources) {
                 if (!/^[A-Za-z][\w-]*\.(tsx?|css)$/.test(file)) throw Error("Invalid fixture filename");

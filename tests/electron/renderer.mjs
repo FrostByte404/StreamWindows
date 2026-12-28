@@ -1,0 +1,51 @@
+import { monitors, positions, putSlot, scanDesktop } from "../../streamWindows/displays";
+import { template } from "../../streamWindows/layout";
+import { clearTimers, disableRuntime, startRuntime } from "../../streamWindows/runtime";
+import { bounds, tracked } from "../../streamWindows/windowState";
+
+const api = VencordNative.pluginHelpers.StreamWindows;
+const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
+const tiles = ["share", "camera"].map(kind => ({ key: "DISCORD_CALL_TILE_POPOUT_QA_" + kind, camera: kind === "camera" }));
+const keys = tiles.map(t => t.key);
+const windows = [];
+const noop = () => {};
+
+export async function open() {
+    startRuntime({ reconcile: noop, refreshWindows: noop, syncWindows: noop, renderLayers: noop, updatePolling: noop });
+    await api.snapshot([]);
+    window.popouts = new Map();
+    for (const tile of tiles) {
+        const w = window.open("about:blank", tile.key, "popup=yes,width=680,height=400,left=80,top=80");
+        window.popouts.set(tile.key, w);
+        tracked.set(tile.key, { tile, w, doc: w.document, syncFullscreen: noop, dispose: noop });
+        windows.push(w);
+    }
+    await wait(450);
+    return keys;
+}
+
+export async function split(primary, source) {
+    const { displays, windows: states } = await api.snapshot(keys);
+    const camera = states.find(s => s.key === keys[1]);
+    if (states.length !== 2 || !await api.move(camera.key, camera.id, source))
+        throw Error("Could not put the test camera on the source display");
+    await wait(380);
+    if (!await scanDesktop(true)) throw Error("No desktop snapshot");
+    const screen = monitors()[displays.findIndex(d => d.id === primary)];
+    const slots = template(screen, "Side by side");
+    const complete = [];
+    tiles.forEach((tile, i) => putSlot(tile, { screen, area: slots[i], pin: false, owner: "" }, true, {
+        current: () => true, recheck: () => { complete[i] = null; }, complete: ok => { complete[i] = ok; }
+    }));
+    const poll = setInterval(() => windows.forEach(w => positions.get(w)?.verify?.()), 100);
+    await wait(6200);
+    clearInterval(poll);
+    if (!await scanDesktop(true)) throw Error("No final desktop snapshot");
+    return { complete, measured: windows.map(bounds) };
+}
+
+export async function stop() {
+    await api.detach();
+    disableRuntime();
+    clearTimers();
+}

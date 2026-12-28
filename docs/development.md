@@ -88,13 +88,14 @@ For optional browser checks, install Playwright alongside the tools above by add
 node scripts/check.mjs --appearance
 ```
 
-The browser mounts the React layout editor to exercise native scrolling, slot changes and cleanup. It also renders snapshots from the simulated call and measures what fits in the manager and popouts. It checks keyboard controls, contrast and click targets on black and white video backgrounds. The call suite tests the React event handlers and changes to the model.
+The browser mounts the React layout editor to exercise native scrolling, slot changes and cleanup. It clicks the center of each custom slot before and after changing the selection. It also renders snapshots from the simulated call and measures what fits in the manager and popouts. It checks keyboard controls, contrast and click targets on black and white video backgrounds. The call suite tests the React event handlers and changes to the model.
 
 The command `node scripts/check.mjs --call` compiles the current renderer and Electron helper in memory. It fails if the test tools are missing. It looks for React and jsdom in `dist/dom-tools` and the repository root. Set `STREAMWINDOWS_DOM_ROOT` to use another directory. `STREAMWINDOWS_TEST_ROOT` still takes priority for esbuild.
 
 | [Windows checklist](../native/TESTING.md#windows-and-equicord-regression-checks) | What the harness checks |
 | --- | --- |
 | 1, 4, 6, 13 | Three shares, odd work areas, shared edges at 125% and 150%, negative origins, moves across three displays, disconnect and rescale, minimized cards, saved positions and delayed frames after a 4:3 resize |
+| 1, 4, 6, 13 | Replays of 175% and 200% moves to a 100% primary, stale screen data, covered windows, frameless bounds, repeated Apply and late size changes with snapping or Match video shape enabled |
 | 2, 3, 7, 10 | Grid, focused and fullscreen media replacements, repeated manager opens, idle and hover styles, floating controls, shortcut and context menu, delayed returns |
 | 5 | Native and in-window fullscreen, Escape, borderless F11, compact handle, local activation fallback and ownership on shutdown |
 | 8, 11–13 | Camera-only calls, separate camera and share automation, the five-second camera lookup grace period, call changes, independent pins and layout assignments, stale and rejected pin changes, exported pin flags, editing and saving slots with asynchronous scrolling, cancellation and explicit reopen |
@@ -106,6 +107,12 @@ To add a scenario, start with `await call(t, { shares: ["11", "12"], cameras: ["
 The fullscreen tests require zero native window listeners after shutdown, including when Electron’s fullscreen reply arrives late. They also check that externally started fullscreen stays active.
 
 The tests inspect DOM state, CSS, volume writes and window coordinates. Real playback, audible levels, hit testing, OS focus and fullscreen transitions, installed client integration and physical monitor seams still need [live checks](../native/TESTING.md#windows-and-equicord-regression-checks). Installer upgrades in step 9 run separately in the full suite.
+
+### Windows Electron placement check
+
+For a hardware check, set `STREAMWINDOWS_ELECTRON` to the absolute path of a standalone Electron executable. The regression run used Electron 41.2.1. Run `node scripts/check.mjs --electron` with the same esbuild setup as the call suite.
+
+This opens two hidden, silent test windows in a temporary profile. A local page supplies the Discord origin required by the helper. The test blocks external requests. It moves the camera from each connected display to the right half of the primary, then compares both native window rectangles with the plugin measurements and placement results after 6.2 seconds. It repeats the check with and without window frames. Use a 100% primary and 175% and 200% secondaries to reproduce the original mixed-DPI setup. With one display the test reapplies the split on that display.
 
 ## Test the plugin
 

@@ -62,12 +62,28 @@ test("layout editor survives native scrolling, slot changes and unmount", async 
     await click("Add custom slot");
     assert.deepEqual(errors, []);
     assert.equal(await selected.inputValue(), "1");
+    const slots = page.locator(".vc-sw-preview button");
+    async function checkCenters() {
+        await slots.first().scrollIntoViewIfNeeded();
+        const targets = await slots.evaluateAll(nodes => nodes.map(node => {
+            const { x, y, width, height } = node.getBoundingClientRect();
+            return nodes.indexOf(document.elementFromPoint(x + width / 2, y + height / 2)?.closest("button"));
+        }));
+        assert.deepEqual(targets, [0, 1], "Both slot centers must hit their own button");
+    }
+    await checkCenters();
+    await slots.first().click({ timeout: 3000 });
+    assert.equal(await selected.inputValue(), "0");
+    await checkCenters();
+    await slots.last().click({ timeout: 3000 });
+    assert.equal(await selected.inputValue(), "1");
     await selected.selectOption("0");
     await click("Remove slot");
     assert.equal(await selected.locator("option").count(), 1);
     await click("Cancel");
     await click("Design layout");
     await page.getByLabel("Template for display 1").selectOption("Side by side");
+    await checkCenters();
     await selected.selectOption("1");
     await click("Cancel");
     assert.ok(await page.getByText("Design layout", { exact: true }).isVisible());

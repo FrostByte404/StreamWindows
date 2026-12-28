@@ -468,6 +468,192 @@ function applyTwo(c) {
 }
 const layoutStatus = c => manager(c).querySelector("footer").textContent;
 
+// Replay the two native sizes recorded on the 175% and 200% desktops.
+// Only the first move off the source display can change the destination size.
+async function scaledSplit(t, scale, delay, clamped = false) {
+    const c = await sideBySide(t);
+    c.displays.splice(1, 2, display(71, 2560, 0, [2560, 1344], 2), display(72, -1463, 0, [2560, 1356], 1.75));
+    c.click("Find displays");
+    await c.advance(1000);
+    const win = c.pop(camera), moveTo = win.w.moveTo;
+    const { x: left, height } = c.displays.find(d => d.scaleFactor === scale).workArea;
+    const observed = { 2: { width: 632, height: 332 }, 1.75: { width: 725, height: 439 } };
+    const landed = { ...halves[1], ...(clamped ? { height } : observed[scale]) };
+    c.pop(screen).setBounds(halves[0]);
+    win.setBounds({ x: left + 64, y: 80, width: 680, height: 400 });
+    await c.advance(600);
+    win.resizes.length = 0;
+    let injected = false;
+    win.w.moveTo = (x, y) => {
+        const from = win.w.screen.availLeft;
+        moveTo(x, y);
+        if (injected || from !== left || x !== 1280 || y !== 0) return;
+        injected = true;
+        win.w.setTimeout(() => {
+            assert.deepEqual(win.getBounds(), halves[1]);
+            win.setBounds(landed);
+        }, delay);
+    };
+    applyTwo(c);
+    assert.ok(injected);
+    return { c, win, landed };
+}
+
+for (const scale of [1, 1.75, 2]) test("simulated call · split arriving from " + scale + "× uses the destination size", async t => {
+    const { c, win } = await scaledSplit(t, scale, 80);
+    await c.advance(6000);
+    assert.deepEqual(rectangles(c), halves);
+    assert.match(layoutStatus(c), /Applied Two/);
+    assert.equal(win.resizes.length, scale === 1 ? 1 : 2);
+});
+
+for (const scale of [1.75, 2]) test("simulated call · split releases the " + scale + "× source height clamp", async t => {
+    const { c, win } = await scaledSplit(t, scale, 80, true);
+    await c.advance(6000);
+    assert.deepEqual(rectangles(c), halves);
+    assert.equal(win.resizes.length, 2);
+    assert.match(layoutStatus(c), /Applied Two/);
+});
+
+for (const scale of [1.75, 2]) for (const delay of [1200, 1499, 1500, 1501, 1800, 2500]) {
+    test("simulated call · Apply after a " + scale + "× destination shrink at " + delay + " ms", async t => {
+        const { c, win, landed } = await scaledSplit(t, scale, delay);
+        await c.advance(6000);
+        assert.deepEqual(win.getBounds(), landed, "Do not chase a resize after the initial move settled");
+        assert.equal(win.resizes.length, 1);
+        assert.match(layoutStatus(c), /Could not place 1 of 2/);
+    });
+}
+
+test("simulated call · moving the camera cancels a pending destination resize", async t => {
+    const { c, win, landed } = await scaledSplit(t, 2, 80);
+    await c.advance(100);
+    win.w.moveTo(1100, 100);
+    await c.advance(6000);
+    assert.deepEqual(win.getBounds(), { ...landed, x: 1100, y: 100 });
+    assert.equal(win.resizes.length, 1);
+    assert.doesNotMatch(layoutStatus(c), /Applied Two/);
+});
+
+test("simulated call · a manual corner resize on arrival is not a DPI correction", async t => {
+    const { c, win } = await scaledSplit(t, 2, 80);
+    await c.advance(100);
+    const manual = { ...halves[1], width: 920, height: 780 };
+    win.setBounds(manual);
+    await c.advance(6000);
+    assert.deepEqual(win.getBounds(), manual);
+    assert.equal(win.resizes.length, 1);
+    assert.doesNotMatch(layoutStatus(c), /Applied Two/);
+});
+
+for (const option of ["aspect", "snap", "eco"]) test("simulated call · a late shrink withdraws success with " + option, async t => {
+    const { c } = await scaledSplit(t, 2, 2500);
+    c.settings({ [option]: true });
+    await c.advance(1800);
+    assert.match(layoutStatus(c), /Applied Two/);
+    await c.advance(4200);
+    assert.match(layoutStatus(c), /Could not place 1 of 2/);
+});
+
+for (const refresh of [true, false]) test("simulated call · wait for the 175% screen to update, refresh=" + refresh, async t => {
+    const { c, win, landed } = await scaledSplit(t, 1.75, 80);
+    await c.advance(100);
+    const left = c.displays[2].workArea;
+    // Electron sees the primary while the renderer still limits resizeTo
+    // to the old monitor's height.
+    for (const [name, value] of Object.entries({ availLeft: left.x, availWidth: left.width, availHeight: left.height }))
+        Object.defineProperty(win.w.screen, name, { configurable: true, value });
+    win.w.devicePixelRatio = 1.75;
+    await c.advance(1100);
+    assert.equal(win.resizes.length, 1);
+    if (refresh) win.setBounds(win.getBounds());
+    await c.advance(5000);
+    assert.deepEqual(win.getBounds(), refresh ? halves[1] : landed);
+    assert.equal(win.resizes.length, refresh ? 2 : 1);
+    assert.match(layoutStatus(c), refresh ? /Applied Two/ : /Could not place 1 of 2/);
+});
+
+// Frameless Windows popouts can report an invisible border in the renderer
+// even when the Electron rectangles meet exactly at the shared edge.
+test("simulated call · frameless splits verify and display the native bounds", async t => {
+    const c = await sideBySide(t);
+    for (const win of [c.pop(screen), c.pop(camera)]) {
+        const set = win.setBounds;
+        let rect = win.getBounds();
+        win.getBounds = () => rect;
+        win.setBounds = next => {
+            rect = next;
+            set(next);
+            win.w.screenX -= 8;
+            win.w.outerWidth += 16;
+            win.w.outerHeight += 8;
+        };
+        // moveTo reuses the renderer's outer dimensions unless resizeTo
+        // supplies a size in the same turn, even on a second Apply.
+        let sized;
+        const resize = win.w.resizeTo;
+        win.w.resizeTo = (width, height) => {
+            resize(width, height);
+            sized = { width, height };
+        };
+        win.w.moveTo = (x, y) => {
+            win.setBounds({ x, y, ...(sized ?? { width: win.w.outerWidth, height: win.w.outerHeight }) });
+            sized = undefined;
+        };
+        win.resizes.length = 0;
+    }
+    applyTwo(c);
+    await c.advance(6000);
+    assert.deepEqual(rectangles(c), halves);
+    assert.match(layoutStatus(c), /Applied Two/);
+    for (const id of [screen, camera]) {
+        assert.equal(c.pop(id).resizes.length, 1);
+        assert.equal(c.pop(id).w.outerWidth, 1296);
+        assert.match(c.card(id).textContent, /1280 × 1392/);
+    }
+    c.pop(camera).setBounds({ ...halves[1], x: -1920 });
+    c.click("Find displays");
+    await c.advance(1100);
+    applyTwo(c);
+    await c.advance(6000);
+    assert.deepEqual(rectangles(c), halves, "Reapplying must not add the invisible margins again");
+    assert.match(layoutStatus(c), /Applied Two/);
+});
+
+test("simulated call · a covered camera can move with stale renderer coordinates", async t => {
+    const c = await sideBySide(t, { right: true });
+    const win = c.pop(camera);
+    win.minimized = true; // The simulated document is hidden, but Electron says the window is open.
+    win.isMinimized = () => false;
+    win.doc.dispatchEvent(new win.w.Event("visibilitychange"));
+    await c.advance(1800);
+    assert.equal(win.doc.hidden, true);
+    assert.doesNotMatch(c.card(camera).textContent, /Minimized/);
+    assert.equal(c.card(camera).querySelector(".vc-sw-display").disabled, false);
+    let rect = win.getBounds();
+    win.getBounds = () => rect;
+    win.setBounds = next => { rect = next; };
+    win.w.moveTo = (x, y) => { if (rect.x < 2560) rect = { ...rect, x, y }; };
+    applyTwo(c);
+    await c.advance(6000);
+    assert.equal(win.w.screen.availLeft, 2560);
+    assert.deepEqual(rectangles(c), halves);
+    assert.match(layoutStatus(c), /Applied Two/);
+    assert.equal(c.card(camera).querySelector("select").selectedOptions[0].textContent, "Display 1");
+});
+
+for (const helper of [true, false]) test("simulated call · minimize protection without matching visibility, helper=" + helper, async t => {
+    const c = await call(t, { helper });
+    await popAll(c);
+    const win = c.pop(screen);
+    win.minimized = !helper;
+    win.isMinimized = () => helper;
+    win.doc.dispatchEvent(new win.w.Event("visibilitychange"));
+    await c.advance(2000);
+    assert.match(c.card(screen).textContent, /Minimized/);
+    assert.equal(c.card(screen).querySelector(".vc-sw-display").disabled, true);
+});
+
 function checkPin(c, id, pinned) {
     const win = c.pop(id);
     assert.equal(win.pinned, pinned, "Electron window");
@@ -544,6 +730,20 @@ test("simulated call · saved layout places both ordinary windows without a help
     await c.advance(2000);
     assert.deepEqual(rectangles(c), halves);
     assert.deepEqual(c.desk.moves, []);
+    assert.match(layoutStatus(c), /Applied Two/);
+});
+
+test("simulated call · a pin reply during a placement snapshot cannot turn a correct split into a failure", async t => {
+    const c = await sideBySide(t);
+    const snapshot = c.desk.helper.snapshot;
+    c.desk.helper.snapshot = async keys => {
+        const state = await snapshot(keys);
+        await new Promise(resolve => c.pop(camera).w.setTimeout(resolve, 45));
+        return state;
+    };
+    applyTwo(c);
+    await c.advance(5000);
+    assert.deepEqual(rectangles(c), halves);
     assert.match(layoutStatus(c), /Applied Two/);
 });
 
@@ -1369,6 +1569,31 @@ test("simulated call · a scroll promise is never treated as layout editor clean
     c.click("Save layout");
     assert.equal(c.report().layouts, 1);
     assert.match(manager(c).textContent, /Two windows.*2 windows/);
+});
+
+test("simulated call · custom slots fill free quarters on the selected display and reuse gaps", async t => {
+    const c = await call(t);
+    c.click("Find displays");
+    await c.advance(1100);
+    c.click("Layouts");
+    c.click("Design layout");
+    const previews = manager(c).querySelectorAll(".vc-sw-preview");
+    const positions = i => [...previews[i].querySelectorAll("button")].map(({ style }) =>
+        [Math.round(parseFloat(style.left)), Math.round(parseFloat(style.top))]);
+    const field = label => manager(c).querySelector('[aria-label="' + label + '"]');
+    for (let i = 0; i < 4; i++) c.click("Add custom slot");
+    assert.deepEqual(positions(0), [[0, 0], [50, 0], [0, 50], [50, 50]]);
+    c.click("Add custom slot");
+    assert.equal(field("Selected slot").options.length, 4);
+    assert.match(layoutStatus(c), /No room on this display/);
+    c.input(field("Selected slot"), "1");
+    c.click("Remove slot");
+    c.click("Add custom slot");
+    assert.deepEqual(positions(0).at(-1), [50, 0]);
+    c.input(field("Slot display"), "1");
+    c.click("Add custom slot");
+    assert.deepEqual(positions(1), [[50, 0], [0, 0]]);
+    assert.equal(positions(0).length, 3);
 });
 
 test("simulated call · selected layout slot identifies owner and display beside its controls", async t => {

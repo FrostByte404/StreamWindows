@@ -805,6 +805,18 @@ componentTest("React portals isolate each popout and preserve drag, pin and retu
     f.plugin.stop();
 });
 
+test("custom slots use a smaller free space when all four quarters intersect existing slots", async () => {
+    const f = fixture();
+    await settled();
+    const m = inside(f, "model");
+    const screen = { left: -1463, top: -100, width: 1463, height: 775 };
+    const left = { ...screen, width: 700 };
+    const right = { ...screen, left: -583, width: 583 };
+    assert.deepEqual({ ...m.customSlot(screen, [left, right]) }, { left: -763, top: -100, width: 180, height: 100 });
+    assert.equal(m.customSlot(screen, [{ ...left, width: 701 }, right]), undefined);
+    f.plugin.stop();
+});
+
 test("template boundaries cover an odd-sized display above and left of the primary", async () => {
     const f=fixture(); await settled();
     const m=inside(f,"model");
@@ -1840,7 +1852,10 @@ test("native helper authenticates the opener, rejects ambiguous or replaced chil
     const ctx = { BrowserWindow: { getAllWindows: () => windows }, setTimeout, clearTimeout,
         screen: { getAllDisplays: () => displays, getDisplayMatching: () => displays[2], getDisplayNearestPoint: () => displays[2] } };
     vm.runInNewContext(stripTypeScriptTypes(read("native.ts")).replace(/^import .*;$/gm, "").replace(/^export /gm, ""), ctx);
-    assert.deepEqual({...ctx.snapshot(event, [handle("11")]).windows[0]}, {key:handle("11"),id:34,full:false,pinned:false});
+    assert.deepEqual(structuredClone(ctx.snapshot(event, [handle("11")]).windows[0]), {
+        key: handle("11"), id: 34, full: false, pinned: false, minimized: false, display: 2,
+        area: { left: 0, top: 0, width: 800, height: 450 }
+    });
     assert.throws(() => ctx.pin({ ...event, senderFrame: {} }, handle("11"), 34, true));
     assert.throws(() => ctx.pin(event, handle("11"), 35, true));
     assert.throws(() => ctx.pin(event, handle("11"), 34, "true"));
