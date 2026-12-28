@@ -621,7 +621,21 @@ function useFramelessBounds(c, mode) {
 const painted = ({ x, y, width, height }) => ({ x: x - 1, y, width: width + 2, height: height + 1 });
 const threeCells = [[0, 0, 1280, 696], [1280, 0, 1280, 696], [0, 696, 2560, 696]];
 
-async function freshGroup(t, count, { autoTile = false, framed = false, wait = 6400 } = {}) {
+function delayFirstMeasurement(c, count, ms) {
+    const snapshot = c.desk.helper.snapshot;
+    let delayed = false;
+    c.desk.helper.snapshot = async keys => {
+        const state = await snapshot(keys);
+        if (!delayed && keys.length === count) {
+            delayed = true;
+            await new Promise(resolve => c.pop(screen).w.setTimeout(resolve, ms));
+        }
+        return state;
+    };
+    return () => assert.ok(delayed, "The first measurement must span the tiling timer");
+}
+
+async function freshGroup(t, count, { autoTile = false, framed = false, wait = 6400, scanDelay = 0 } = {}) {
     const shares = Array.from({ length: count }, (_, i) => String(11 + i));
     const c = await call(t, { shares });
     c.displays.splice(0, c.displays.length, display(70, 0, 0, [2560, 1392], 1));
@@ -637,8 +651,10 @@ async function freshGroup(t, count, { autoTile = false, framed = false, wait = 6
     };
     c.click("Find displays");
     await c.advance(950);
+    const checkDelay = scanDelay ? delayFirstMeasurement(c, count, scanDelay) : undefined;
     c.click("Pop out all");
     await c.advance(wait);
+    checkDelay?.();
     const windows = shares.map(id => c.pop(share(id)));
     const frames = () => windows.map(win => {
         const rect = win.getBounds();
@@ -651,6 +667,12 @@ async function freshGroup(t, count, { autoTile = false, framed = false, wait = 6
 for (const n of [2, 3]) test("simulated call · Electron 44 fresh group separates " + n + " popouts after the first native snapshot", async t => {
     const { frames } = await freshGroup(t, n);
     assert.equal(new Set(frames().map(([x, y]) => x + "," + y)).size, n);
+});
+
+for (const autoTile of [false, true]) test("simulated call · wait for the first grid measurement, Auto-tile=" + autoTile, async t => {
+    const { frames, windows } = await freshGroup(t, 3, { autoTile, scanDelay: 950 });
+    assert.deepEqual(frames(), threeCells);
+    assert.ok(windows.every(win => !win.resizes.length), "No provisional renderer resize");
 });
 
 test("simulated call · Electron 44 fresh group respects a drag before the first grid", async t => {
@@ -754,7 +776,7 @@ for (const [scale, x, width, height] of [[1.75, 1279, 732, 443], [1.75, 1269, 73
     });
 }
 
-async function loadingSplit(t, mode) {
+async function loadingSplit(t, mode, applyAfter = 300) {
     const c = await call(t, { cameras: [camera] });
     c.displays.splice(0, c.displays.length, display(70, 0, 0, [2560, 1392], 1));
     c.state.destination = c.displays[0];
@@ -776,7 +798,7 @@ async function loadingSplit(t, mode) {
     c.click("Save layout");
     c.click("Streams");
     c.click("Pop out all");
-    await c.advance(300);
+    await c.advance(applyAfter);
     applyTwo(c);
     await c.advance(600);
     return { c, mount() {
@@ -796,6 +818,19 @@ for (const mode of ["immediate", "delayed", "electron44"]) {
         if (mode === "electron44") assert.ok(pair.every(win => !win.resizes.length), "Measure before moving");
     });
 }
+
+for (const ms of [50, 300]) test("simulated call · the startup grid cannot overtake Apply at " + ms + " ms during the first desktop scan", async t => {
+    const { c, mount } = await loadingSplit(t, "electron44", ms);
+    const pair = [c.pop(screen), c.pop(camera)];
+    for (const win of pair) win.getContentBounds = win.getBounds;
+    const checkDelay = delayFirstMeasurement(c, 2, 350);
+    mount();
+    await c.advance(6500);
+    checkDelay();
+    assert.match(layoutStatus(c), /Applied Two/);
+    assert.deepEqual(rectangles(c).map(painted), halves);
+    assert.ok(pair.every(win => !win.resizes.length), "Only the requested native split should run");
+});
 
 test("simulated call · an expired Apply cannot move a late popout", async t => {
     const { c, mount } = await loadingSplit(t, "immediate");

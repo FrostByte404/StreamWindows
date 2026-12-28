@@ -3,7 +3,7 @@
 import * as DataStore from "@api/DataStore";
 
 import { health, trace } from "./diagnostics";
-import { activeDisplayList, delayedWindows, displaced, domOwned, expanded, focusView, fullScreen, monitors, movable, moves, moveToDisplay, pendingSizes, place, placements, placeTile, positions, putSlot, restoreWindow, scanDesktop, setPin } from "./displays";
+import { activeDisplayList, awaitingFirstMeasurement, delayedWindows, displaced, domOwned, expanded, focusView, fullScreen, monitors, movable, moves, moveToDisplay, pendingSizes, place, placements, placeTile, positions, putSlot, restoreWindow, scanDesktop, setPin } from "./displays";
 import { attachBorderless, fullscreen, releaseFullscreen } from "./fullscreen";
 import { type Area, focusAreas, grid, sameArea, slotOwner, type Tile, valid } from "./layout";
 import { account, currentAccount, generation, profile, ready, settings } from "./profiles";
@@ -12,6 +12,7 @@ import { voiceChannel, watched } from "./video";
 import { bounds, desktop, detached, dispatch, firstBounds, getWindow, initialized, liveDocument, nativeWindows, participant, pending, pinned, planned, poppedOut, rendererBounds, titleVisible, tracked, windowArea, workArea } from "./windowState";
 
 let layoutTimer: number | undefined;
+let tilingSerial = 0;
 
 // Every window shares one timer, including position history.
 export const historySaves = new Set<() => void>();
@@ -359,12 +360,26 @@ export function tileWindows(tiles: Tile[], quiet = false) {
     if (!moved && !quiet) notify("Open at least two non-fullscreen stream windows on one monitor.");
 }
 
+// A popout can mount before Electron reports its frame margins. Give the
+// first scan time to settle, with a bounded fallback if the helper stalls.
+function scheduleGrid(arrange: () => void, mounted = () => true) {
+    cancelTiling();
+    function check(remaining: number) {
+        layoutTimer = undefined;
+        const ready = mounted();
+        if (remaining && (!ready || awaitingFirstMeasurement()))
+            layoutTimer = later(() => check(remaining - 1), 200);
+        else if (ready) arrange();
+    }
+    layoutTimer = later(() => check(20), 500);
+}
+
 // Only a fresh batch gets an initial grid. Existing windows, personal
 // defaults, restored positions and explicit layout actions take precedence.
 export function initialGrid(tiles: Tile[]) {
-    const session = generation;
+    const session = generation, serial = tilingSerial;
     const opened = new Map<Tile, Window>();
-    function arrange(remaining: number) {
+    function arrange() {
         if (session !== generation || settings.store.autoTile || settings.store.remember || focusView) return;
         if (profile.options.profiles && tiles.some(t => profile.friends.some(s => s.owner === slotOwner(t)))) return;
         for (const [tile, w] of opened) {
@@ -374,28 +389,25 @@ export function initialGrid(tiles: Tile[]) {
             const original = firstBounds.get(w);
             if (original && !sameArea(original, rendererBounds(w))) return;
         }
-        if (tiles.some(t => tracked.get(t.key)?.w !== opened.get(t))) {
-            if (remaining) later(() => arrange(remaining - 1), 200);
-            return;
-        }
         tileWindows(tiles, true);
     }
     return (tile: Tile, w: Window) => {
         if (!firstBounds.has(w)) firstBounds.set(w, rendererBounds(w));
         opened.set(tile, w);
-        if (opened.size === tiles.length) later(() => arrange(20), 500);
+        // Apply can cancel the batch before the last window even opens.
+        if (opened.size === tiles.length && serial === tilingSerial)
+            scheduleGrid(arrange, () => tiles.every(t => tracked.get(t.key)?.w === opened.get(t)));
     };
 }
 export function queueTile() {
     if (!settings.store.autoTile || focusView) return;
-    cancelTiling();
-    layoutTimer = later(() => {
-        layoutTimer = undefined;
+    scheduleGrid(() => {
         if (settings.store.autoTile && !focusView) tileWindows(watched(), true);
-    }, 500);
+    });
 }
 
 export function cancelTiling() {
+    tilingSerial++;
     if (layoutTimer == null) return;
     window.clearTimeout(layoutTimer);
     timers.delete(layoutTimer);

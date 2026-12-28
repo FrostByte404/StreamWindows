@@ -21,6 +21,10 @@ export function activeDisplayList() {
     return !!desktopAreas || !!displays?.screens.length;
 }
 let scanning: { serial: number; session: number; entries: typeof tracked; promise: Promise<boolean>; } | undefined;
+export function awaitingFirstMeasurement() {
+    return scanning?.serial === scan && scanning.session === generation && !!desktop()?.split &&
+        [...scanning.entries.values()].some(({ w }) => !nativeWindows.has(w));
+}
 export function scanDesktop(force = false) {
     if (scanning && scanning.serial === scan && scanning.session === generation
         && scanning.entries.size === tracked.size && [...tracked].every(([key, entry]) => scanning!.entries.get(key) === entry))
