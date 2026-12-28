@@ -798,6 +798,21 @@ for(const name of ["Vencord","Equicord"])test(name+" checks the running loader e
 test("the installer manifest matches the exact plugin file set",()=>{
     assert.deepEqual([...pluginFiles].sort(),readdirSync(new URL("../streamWindows/",import.meta.url)).sort());
 });
+// Replay the original three-pixel border without requiring a Windows desktop in CI.
+test("installer previews exclude invisible window margins and opaque black edges", async () => {
+    const { checkFrame } = await import("./windows/preview.mjs");
+    const visible = [712, 466];
+    const edges = [0x77646464, 0x77646464, 0x88585858];
+    const black = 0xff000000;
+    assert.throws(() => checkFrame([716, 468], visible, [black, black, black]), /visible bounds/);
+    assert.throws(() => checkFrame(visible, visible, [NaN, ...edges.slice(1)]), /samples/);
+    for (let i = 0; i < edges.length; i++) {
+        assert.throws(() => checkFrame(visible, visible, edges.with(i, black)), /black edge/);
+    }
+    checkFrame(visible, visible, edges);
+    checkFrame([1068, 998], [1068, 998], edges);
+});
+
 // Native startup tests exercise the row contents and transitions on each OS.
 // Keep the status and action vocabulary consistent even on a single-host run.
 for (const path of ["windows/Installer.cs", "mac/Installer.swift"]) {

@@ -11,6 +11,12 @@ Installer v1.2.0 includes the matching plugin. The workflow checks startup for b
 - The native GitHub Actions workflow builds both platforms on `feature/standalone-installers` and `feature/v1.2.0`, or by manual dispatch once installed in the repository. It has read-only repository permissions. Only use installers from the successful run for the exact release source commit. Verify both client compatibility jobs and all three package checksums before publishing.
 - Run `node --test test.mjs native/test.mjs` under Node 24. Set STREAMWINDOWS_TEST_ROOT to a client source checkout containing esbuild for both optional plugin component tests. On Linux, run `python3 native/simulate.py` from the root for a simulated Mac launcher and worker run with stub tools, fake Discord files and an isolated home. No real Discord files are used.
 
+## Windows installer previews
+
+Run `node native/windows/preview.mjs` from the root on a Windows desktop with Node 24, .NET Framework 4.8 and Windows SDK 10.0.19041 or newer. The command generates `dist/previews/update-light.png` and `dist/previews/update-dark.png`. It builds a temporary copy of the form with a sample Equicord update and leaves the installed client and Windows theme alone.
+
+The preview uses Windows Graphics Capture on the offscreen form. It preserves the native title bar and rounded corners, checks the PNG dimensions against the visible window bounds, and rejects black strips along the sides or bottom. The SDK and capture code are only needed for previews.
+
 ## Installer icons
 
 The macOS bundle includes [StreamWindows.icns](icons/StreamWindows.icns) in Resources before code signing. Its launch check loads the file named in Info.plist. Both architectures share the same icon. The Windows compiler embeds [StreamWindows.ico](icons/StreamWindows.ico) in the EXE, and the installer uses that icon for its window. Neither package needs a separate icon download.
