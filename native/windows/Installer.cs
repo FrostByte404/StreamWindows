@@ -81,9 +81,8 @@ sealed class Installer : Form
     static Color Soft { get { return Tone(0xebedfd,0x35385c,SystemColors.Window); } }
     static Color Good { get { return Tone(0x087460,0x79e3c2,SystemColors.WindowText); } }
     static Color Mint { get { return Tone(0xe0f6ef,0x143e3b,SystemColors.Window); } }
-    static int Pixels(Graphics g,int n) { return (int)Math.Round(g.DpiX*n/96); }
-    static void Round(Graphics g,Rectangle r,int radius,Color fill,Color border) {
-        int d=Math.Min(Pixels(g,radius*2),Math.Min(r.Width,r.Height)-1);
+    void Round(Graphics g,Rectangle r,int radius,Color fill,Color border) {
+        int d=Math.Min(ScaleX(radius*2),Math.Min(r.Width,r.Height)-1);
         if(d<=0) return;
         using(var path=new GraphicsPath()) using(var brush=new SolidBrush(fill)) using(var pen=new Pen(border)) {
             path.AddArc(r.Left,r.Top,d,d,180,90);
@@ -103,10 +102,10 @@ sealed class Installer : Form
     static int Measure(Graphics g,string text,Font font) {
         return TextRenderer.MeasureText(g,text,font,new Size(16000,1000),TextFormatFlags.NoPadding|TextFormatFlags.SingleLine|TextFormatFlags.NoPrefix).Width;
     }
-    static void IconLine(Graphics g,string name,int x,int y,Color color) {
+    void IconLine(Graphics g,string name,int x,int y,Color color) {
         var state=g.Save();
         g.TranslateTransform(x,y);
-        g.ScaleTransform(g.DpiX/96f,g.DpiY/96f);
+        g.ScaleTransform(dpi/96f,dpi/96f);
         g.SmoothingMode=SmoothingMode.AntiAlias;
         using(var p=new Pen(color,1.65f) {StartCap=LineCap.Round,EndCap=LineCap.Round,LineJoin=LineJoin.Round}) {
             if(name=="refresh") {
@@ -130,6 +129,8 @@ sealed class Installer : Form
         g.Restore(state);
     }
     sealed class Command : Button {
+        readonly Installer form;
+        public Command(Installer form) { this.form=form; }
         public string Symbol="";
         public bool Primary,LeftAlign,Pending;
         protected override void OnPaint(PaintEventArgs e) {
@@ -137,20 +138,22 @@ sealed class Installer : Form
             var g=e.Graphics;
             bool hover=Enabled && ClientRectangle.Contains(PointToClient(MousePosition));
             g.Clear(BackColor);
-            if(Primary) Round(g,ClientRectangle,6,hover?Color.FromArgb(62,63,175):Indigo,Color.Transparent);
-            else if(Pending) Round(g,ClientRectangle,6,Surface,Rule);
-            else if(hover) Round(g,ClientRectangle,5,Soft,Color.Transparent);
-            int offset=Symbol==""?0:Pixels(g,20);
+            if(Primary) form.Round(g,ClientRectangle,6,hover?Color.FromArgb(62,63,175):Indigo,Color.Transparent);
+            else if(Pending) form.Round(g,ClientRectangle,6,Surface,Rule);
+            else if(hover) form.Round(g,ClientRectangle,5,Soft,Color.Transparent);
+            int offset=Symbol==""?0:form.ScaleX(20);
             int x=LeftAlign?0:(Width-Measure(g,Text,Font)-offset)/2;
             var ink=Enabled?ForeColor:Muted;
-            if(Symbol!="") IconLine(g,Symbol,Symbol=="open"?Width-x-offset/2:x+offset/2,Height/2,ink);
+            if(Symbol!="") form.IconLine(g,Symbol,Symbol=="open"?Width-x-offset/2:x+offset/2,Height/2,ink);
             if(Symbol!="open") x+=offset;
             TextRenderer.DrawText(g,Text,Font,new Rectangle(x,0,Width-x,Height),ink,LineStyle);
             if(Focused && ShowFocusCues) ControlPaint.DrawFocusRectangle(g,Rectangle.Inflate(ClientRectangle,-4,-4),ink,Primary?Indigo:BackColor);
         }
     }
     sealed class Picker : ComboBox {
-        public Picker() {
+        readonly Installer form;
+        public Picker(Installer form) {
+            this.form=form;
             if(Contrast) return;
             DrawMode=DrawMode.OwnerDrawFixed;
             FlatStyle=FlatStyle.Flat;
@@ -160,15 +163,15 @@ sealed class Installer : Form
             if(Contrast) { base.OnPaint(e);return; }
             var g=e.Graphics;
             g.Clear(Surface);
-            Round(g,ClientRectangle,5,Card,Focused || DroppedDown ? Accent : Rule);
-            int pad=Pixels(g,11);
+            form.Round(g,ClientRectangle,5,Card,Focused || DroppedDown ? Accent : Rule);
+            int pad=form.ScaleX(11);
             TextRenderer.DrawText(g,GetItemText(SelectedItem),Font,new Rectangle(pad,0,Width-4*pad,Height),Ink,LineStyle);
-            IconLine(g,"down",Width-Pixels(g,17),Height/2,Ink);
+            form.IconLine(g,"down",Width-form.ScaleX(17),Height/2,Ink);
         }
         protected override void OnDrawItem(DrawItemEventArgs e) {
             if(e.Index<0) return;
             e.DrawBackground();
-            var r=Rectangle.Inflate(e.Bounds,-Pixels(e.Graphics,8),0);
+            var r=Rectangle.Inflate(e.Bounds,-form.ScaleX(8),0);
             TextRenderer.DrawText(e.Graphics,GetItemText(Items[e.Index]),Font,r,e.ForeColor,LineStyle);
             e.DrawFocusRectangle();
         }
@@ -178,8 +181,9 @@ sealed class Installer : Form
         protected override void OnDropDownClosed(EventArgs e) {base.OnDropDownClosed(e);Invalidate();}
     }
     sealed class ValueLine : Label {
+        readonly Installer form;
+        public ValueLine(Installer form) { this.form=form; }
         public string Note="",Badge="";
-        public Font NoteFont,BadgeFont;
         bool good;
         public void Set(string value,string note="",string badge="",bool success=false) {
             Text=value; Note=note; Badge=badge; good=success;
@@ -188,9 +192,9 @@ sealed class Installer : Form
         }
         protected override void OnPaint(PaintEventArgs e) {
             var g=e.Graphics;
-            int gap=Pixels(g,8), x=0;
+            int gap=form.ScaleX(8), x=0;
             string extra=Badge!=""?Badge:Note;
-            Font small=Badge!=""?BadgeFont:NoteFont;
+            Font small=form.DisplayFont(Badge!=""?form.chipFont:form.noteFont);
             int w=extra==""?0:Measure(g,extra,small)+(Badge!=""?gap*2:0);
             if(Text!="") {
                 int available=Width-(w>0?w+gap:0);
@@ -198,10 +202,10 @@ sealed class Installer : Form
                 x=Math.Min(available,Measure(g,Text,Font))+gap;
             }
             if(w==0) return;
-            int h=Pixels(g,22);
+            int h=form.ScaleX(22);
             var box=new Rectangle(x,(Height-h)/2,w,h);
             if(Badge!="") {
-                Round(g,box,5,good?Mint:Soft,Color.Transparent);
+                form.Round(g,box,5,good?Mint:Soft,Color.Transparent);
                 box.Inflate(-gap,0);
             }
             TextRenderer.DrawText(g,extra,small,box,Badge==""?Muted:good?Good:Accent,LineStyle);
@@ -218,6 +222,10 @@ sealed class Installer : Form
     bool logIncomplete,permissionHelp;
     readonly Command start, working, locate, choose, rescan, details, openLog, git, showApp, showSource, copySource, reveal, updates, scanResult;
     readonly ToolTip paths=new ToolTip();
+    readonly PictureBox logo;
+    readonly Font bodyFont=new Font("Segoe UI",10.5f);
+    readonly Font adviceFont=new Font("Segoe UI",11.25f);
+    readonly Font logFont=new Font("Consolas",9.75f);
     readonly Font headline=new Font("Segoe UI",18.75f,FontStyle.Bold);
     readonly Font brand=new Font("Segoe UI",15.75f,FontStyle.Bold);
     readonly Font valueFont=new Font("Segoe UI Semibold",11.25f);
@@ -282,10 +290,10 @@ sealed class Installer : Form
             BackColor=y>=176 && y<354?Surface:Paper,ForeColor=Muted,Font=font??Font},x,y,w,h);
     }
     ValueLine Value(int x,int y,int width) {
-        return Add(new ValueLine{Font=valueFont,NoteFont=noteFont,BadgeFont=chipFont,BackColor=Surface,UseMnemonic=false},x,y,width,40);
+        return Add(new ValueLine(this){Font=valueFont,BackColor=Surface,UseMnemonic=false},x,y,width,40);
     }
     ComboBox SelectBox(string name,int y,int width,bool folder=false) {
-        var c=Add(new Picker {DropDownStyle=ComboBoxStyle.DropDownList,AccessibleName=name,
+        var c=Add(new Picker(this) {DropDownStyle=ComboBoxStyle.DropDownList,AccessibleName=name,
             Font=actionFont,ItemHeight=23,ForeColor=Ink,BackColor=Card,
             DropDownWidth=folder?620:width,FormattingEnabled=folder},173,y,width,31);
         if(folder) {
@@ -302,14 +310,14 @@ sealed class Installer : Form
             g.Clear(Surface);
             if(b.Checked) Round(g,b.ClientRectangle,4,Card,Rule);
             else if(b.Enabled && b.ClientRectangle.Contains(b.PointToClient(MousePosition))) Round(g,b.ClientRectangle,4,Soft,Color.Transparent);
-            TextRenderer.DrawText(g,title,b.Checked?actionFont:Font,b.ClientRectangle,b.Checked?Ink:Muted,LineStyle|TextFormatFlags.HorizontalCenter);
+            TextRenderer.DrawText(g,title,b.Checked?DisplayFont(actionFont):b.Font,b.ClientRectangle,b.Checked?Ink:Muted,LineStyle|TextFormatFlags.HorizontalCenter);
             if(b.Focused && ShowFocusCues) ControlPaint.DrawFocusRectangle(g,Rectangle.Inflate(b.ClientRectangle,-3,-3),Ink,Card);
         };
         inputs.Add(b);
         return b;
     }
     Command Btn(string name,int x,int y,int w,EventHandler click,bool disable=true,string symbol="") {
-        var b=Add(new Command {Text=name,FlatStyle=Contrast?FlatStyle.System:FlatStyle.Flat,BackColor=y>=176 && y<354?Surface:Paper,
+        var b=Add(new Command(this) {Text=name,FlatStyle=Contrast?FlatStyle.System:FlatStyle.Flat,BackColor=y>=176 && y<354?Surface:Paper,
             Font=actionFont,ForeColor=Accent,Symbol=symbol,UseVisualStyleBackColor=false},x,y,w,34);
         b.Click+=click;
         if(disable) inputs.Add(b);
@@ -322,10 +330,10 @@ sealed class Installer : Form
     [DllImport("dwmapi.dll")]
     static extern int DwmSetWindowAttribute(IntPtr hwnd,int attribute,ref int value,int bytes);
 
-    // Use the 40px artwork already in the EXE instead of enlarging the shell's 32px icon.
-    static Bitmap Logo() {
+    // Request the embedded artwork at the displayed size.
+    static Bitmap Logo(int size) {
         IntPtr icon;
-        if(SHDefExtractIcon(Application.ExecutablePath,0,0,out icon,IntPtr.Zero,40)==0 && icon!=IntPtr.Zero) {
+        if(SHDefExtractIcon(Application.ExecutablePath,0,0,out icon,IntPtr.Zero,(uint)size)==0 && icon!=IntPtr.Zero) {
             try { using(var image=System.Drawing.Icon.FromHandle(icon)) return image.ToBitmap(); }
             finally { DestroyIcon(icon); }
         }
@@ -341,6 +349,89 @@ sealed class Installer : Form
             DwmSetWindowAttribute(Handle,DWMWA_USE_IMMERSIVE_DARK_MODE,ref enabled,sizeof(int));
         }
     }
+    [DllImport("user32.dll")] static extern uint GetDpiForWindow(IntPtr hwnd);
+    [StructLayout(LayoutKind.Sequential)] struct DpiRect { public int left,top,right,bottom; }
+    int dpi=96;
+    bool marked,applyingDpi,dpiApplied;
+    readonly List<Action> scaleControls=new List<Action>();
+    Dictionary<Font,Font> displayFonts=new Dictionary<Font,Font>();
+    int ScaleX(int n) { return (int)Math.Round(n*dpi/96.0,MidpointRounding.AwayFromZero); }
+    Font DisplayFont(Font design) {
+        Font font;
+        if(!displayFonts.TryGetValue(design,out font)) {
+            // TextRenderer uses the system DPI for point-sized fonts. Supply the
+            // desired em height in device pixels, including on secondary displays.
+            int pixels=(int)Math.Round(design.SizeInPoints*dpi/72.0,MidpointRounding.AwayFromZero);
+            displayFonts.Add(design,font=new Font(design.FontFamily,pixels,design.Style,GraphicsUnit.Pixel));
+        }
+        return font;
+    }
+    // Rebuild from the original 96-DPI coordinates on every move. Scaling the
+    // last rounded bounds instead would shift controls on repeated round trips.
+    void RecordLayout(Control parent) {
+        foreach(Control c in parent.Controls) {
+            var r=c.Bounds;
+            var font=c.Font;
+            var picker=c as Picker;
+            int dropdown=picker==null?0:picker.DropDownWidth;
+            scaleControls.Add(delegate {
+                c.Font=DisplayFont(font);
+                if(picker!=null) {
+                    picker.ItemHeight=ScaleX(23);
+                    picker.DropDownWidth=ScaleX(dropdown);
+                }
+                c.SetBounds(ScaleX(r.Left),ScaleX(r.Top),ScaleX(r.Right)-ScaleX(r.Left),ScaleX(r.Bottom)-ScaleX(r.Top));
+            });
+            if(c is Panel) RecordLayout(c);
+        }
+    }
+    void ApplyDpi(int next,Rectangle? suggested=null) {
+        if(applyingDpi || next<=0 || (next==dpi && dpiApplied && !suggested.HasValue)) return;
+        applyingDpi=true;
+        SuspendLayout();
+        var previous=displayFonts;
+        displayFonts=new Dictionary<Font,Font>();
+        try {
+            dpi=next;
+            if(suggested.HasValue) Bounds=suggested.Value;
+            Font=DisplayFont(bodyFont);
+            foreach(var scale in scaleControls) scale();
+            if(logo.Image==null || logo.Image.Width!=logo.Width) {
+                var old=logo.Image;
+                logo.Image=Logo(logo.Width);
+                if(old!=null) old.Dispose();
+            }
+            PositionSummary();
+            PositionValues();
+            PositionStatus();
+            for(int i=0;i<stageCount;i++) PositionStage(i);
+            SizeToContent();
+            dpiApplied=true;
+        } finally {
+            ResumeLayout();
+            foreach(var font in previous.Values) font.Dispose();
+            applyingDpi=false;
+        }
+        Invalidate(true);
+    }
+    protected override void OnLoad(EventArgs e) {
+        int initial;
+        try { initial=(int)GetDpiForWindow(Handle); }
+        catch(EntryPointNotFoundException) { using(var g=CreateGraphics()) initial=(int)g.DpiX; }
+        ApplyDpi(initial);
+        if(StartPosition==FormStartPosition.CenterScreen) CenterToScreen();
+        base.OnLoad(e);
+    }
+    protected override void WndProc(ref Message m) {
+        const int WM_DPICHANGED=0x02e0;
+        if(m.Msg==WM_DPICHANGED && scaleControls.Count!=0 && !applyingDpi) {
+            var area=(DpiRect)Marshal.PtrToStructure(m.LParam,typeof(DpiRect));
+            ApplyDpi((int)m.WParam&0xffff,Rectangle.FromLTRB(area.left,area.top,area.right,area.bottom));
+            m.Result=IntPtr.Zero;
+            return;
+        }
+        base.WndProc(ref m);
+    }
     Installer(bool smoke) {
         try {
             object light=Microsoft.Win32.Registry.GetValue(
@@ -349,10 +440,10 @@ sealed class Installer : Form
         } catch(System.Security.SecurityException) { dark=false; }
         Text="StreamWindows Installer"; StartPosition=FormStartPosition.CenterScreen;
         FormBorderStyle=FormBorderStyle.FixedSingle; MaximizeBox=false;
-        Font=new Font("Segoe UI",10.5f); BackColor=Paper; DoubleBuffered=true;
-        AutoScaleDimensions=new SizeF(96,96); AutoScaleMode=AutoScaleMode.Dpi;
+        AutoScaleMode=AutoScaleMode.None;
+        Font=bodyFont; BackColor=Paper; DoubleBuffered=true;
         ClientSize=new Size(710,638);
-        var logo=Add(new PictureBox {Image=Logo(),SizeMode=PictureBoxSizeMode.Zoom},30,20,40,40);
+        logo=Add(new PictureBox {Image=Logo(40),SizeMode=PictureBoxSizeMode.Zoom},30,20,40,40);
         logo.Disposed+=delegate { if(logo.Image!=null) logo.Image.Dispose(); };
         TextLine("StreamWindows",78,15,360,28,brand).ForeColor=Ink;
         TextLine("Installer  ·  v1.2.0",79,42,330,21,noteFont);
@@ -365,7 +456,7 @@ sealed class Installer : Form
         status=TextLine("",24,99,656,37,headline);
         status.ForeColor=Ink;
         advice=TextLine("",27,137,655,39);
-        advice.Font=new Font("Segoe UI",11.25f);
+        advice.Font=adviceFont;
         advice.TextAlign=ContentAlignment.TopLeft;
 
         sheet=Add(new Panel{BackColor=Paper},30,176,650,178);
@@ -412,7 +503,7 @@ sealed class Installer : Form
         details.ForeColor=updates.ForeColor=Muted;
         start=Btn("Continue",492,385,188,Run);
         start.Height=40; start.Font=valueFont; start.Primary=true; start.ForeColor=Color.White;
-        working=Add(new Command{Pending=true,Font=valueFont,Enabled=false,BackColor=Paper,ForeColor=Muted},492,385,188,40);
+        working=Add(new Command(this){Pending=true,Font=valueFont,Enabled=false,BackColor=Paper,ForeColor=Muted},492,385,188,40);
         working.Visible=false;
         AcceptButton=start;
 
@@ -424,7 +515,7 @@ sealed class Installer : Form
         logFrame=Add(new Panel{BackColor=Paper},30,484,650,126);
         logFrame.Paint+=delegate(object sender,PaintEventArgs e){ Round(e.Graphics,logFrame.ClientRectangle,6,Surface,Rule); };
         log=Add(new TextBox{Multiline=true,ReadOnly=true,BorderStyle=BorderStyle.None,ScrollBars=ScrollBars.Vertical,BackColor=Surface,
-            ForeColor=Ink,Font=new Font("Consolas",9.75f),AccessibleName="Setup history",
+            ForeColor=Ink,Font=logFont,AccessibleName="Setup history",
             Text="Logs stay on this PC."},44,498,622,98);
         logFrame.SendToBack();
         Paint+=DrawFrame;
@@ -444,10 +535,13 @@ sealed class Installer : Form
         source.SelectionChangeCommitted+=delegate { ReviewTask(); };
         discord.SelectionChangeCommitted+=delegate { ReviewTask(); };
         Disposed+=delegate {
+            foreach(var font in displayFonts.Values) font.Dispose();
+            bodyFont.Dispose(); adviceFont.Dispose(); logFont.Dispose();
             paths.Dispose(); headline.Dispose(); valueFont.Dispose(); brand.Dispose();
             actionFont.Dispose(); noteFont.Dispose(); chipFont.Dispose();
         };
         FormClosing+=delegate(object sender,FormClosingEventArgs e) { if(busy) {e.Cancel=true; status.Text="Wait for the current operation to finish."; } };
+        RecordLayout(this);
         Sources(); DisplayMode(); Changed(); ShowDetails(false);
         if (!smoke) Shown+=delegate { Scan(); };
         else SmokeTest();
@@ -465,6 +559,23 @@ sealed class Installer : Form
                     throw new InvalidOperationException("Misplaced or double divider at row "+row);
             }
         }
+    }
+    void CheckDpiChanges() {
+        string savedLog=log.Text, savedSource=SourcePath, savedDiscord=DiscordPath;
+        var action=start.Bounds;
+        foreach(int next in new[]{120,144,168,192,120,96}) {
+            ApplyDpi(next);
+            if(status.Font.Unit!=GraphicsUnit.Pixel || status.Font.Size!=ScaleX(25) ||
+                advice.Font.Unit!=GraphicsUnit.Pixel || advice.Font.Size!=ScaleX(15) || log.Font.Size!=ScaleX(13))
+                throw new InvalidOperationException("Unscaled installer text at "+next+" DPI.");
+            if(start.Right!=sheet.Right || start.Bottom>ClientSize.Height || mod.Left!=values[0].Left ||
+                status.Right!=sheet.Right || status.Left!=ScaleX(65) || logo.Image.Width!=logo.Width)
+                throw new InvalidOperationException("Misaligned installer controls at "+next+" DPI.");
+            CheckSummaryLayout(177,371,440);
+            if(!expanded || log.Text!=savedLog || SourcePath!=savedSource || DiscordPath!=savedDiscord || start.Text!="Repair connection")
+                throw new InvalidOperationException("DPI change lost the current repair.");
+        }
+        if(start.Bounds!=action) throw new InvalidOperationException("DPI round trip moved the primary action.");
     }
     void SmokeTest() {
         if(!ReleaseMessage("v1.10.0").Contains("available") || !ReleaseMessage("v1.2.0").Contains("No newer"))
@@ -550,6 +661,7 @@ sealed class Installer : Form
             throw new InvalidOperationException("Repair summary missing.");
         if(!expanded || ClientSize.Height<=compact) throw new InvalidOperationException("History did not expand.");
         CheckSummaryLayout(177,371,440);
+        CheckDpiChanges();
         ShowDetails(false);
         CheckSummaryLayout(176,370,0);
         ShowDetails(true);
@@ -604,7 +716,6 @@ sealed class Installer : Form
         if(MessageBox.Show(this,path+"\n\nCopy the full path?",name+" path",MessageBoxButtons.YesNo,
             MessageBoxIcon.Information)==DialogResult.Yes) CopyPath(path);
     }
-    int ScaleX(int n) { return (int)Math.Round(n*ClientSize.Width/710.0); }
     // Expanded repair has one extra logical pixel above the summary. Keep the
     // card and both rules together, including retries that don't resize the form.
     int RepairOffset { get { return repairing && expanded && !busy ? 1 : 0; } }
@@ -628,11 +739,11 @@ sealed class Installer : Form
             }
         }
     }
-    static void DrawRows(Graphics g,Rectangle box,int rows) {
+    void DrawRows(Graphics g,Rectangle box,int rows) {
         Round(g,box,9,Surface,Rule);
         using(var pen=new Pen(Rule)) for(int i=1;i<rows;i++) {
             int y=box.Top+1+i*(box.Height-2)/rows;
-            g.DrawLine(pen,box.Left+Pixels(g,17),y,box.Right-Pixels(g,17),y);
+            g.DrawLine(pen,box.Left+ScaleX(17),y,box.Right-ScaleX(17),y);
         }
     }
     void DrawMark(object sender,PaintEventArgs e) {
@@ -692,12 +803,15 @@ sealed class Installer : Form
         if(!known) values[2].Set("Not selected");
         else if(SourcePath=="") values[2].Set("New "+mod.Text+" folder","Managed by StreamWindows");
         else values[2].Set(Path.GetFileName(SourcePath),"","Managed");
-        for(int i=0;i<3;i++) values[i].Width=ScaleX(i==2 || (repair?i==0:i==1)?390:490);
-        showApp.Top=values[repair?0:1].Top+(values[0].Height-showApp.Height)/2;
+        PositionValues();
         showApp.Visible=!ready && DiscordPath!="";
         showSource.Visible=known;
         paths.SetToolTip(clientValue,DiscordPath);
         paths.SetToolTip(showApp,DiscordPath); paths.SetToolTip(showSource,known ? SourceFolder : "");
+    }
+    void PositionValues() {
+        for(int i=0;i<3;i++) values[i].Width=ScaleX(i==2 || (repairing?i==0:i==1)?390:490);
+        showApp.Top=values[repairing?0:1].Top+(values[0].Height-showApp.Height)/2;
     }
     void ShowDetails(bool visible) {
         expanded=visible;
@@ -710,19 +824,29 @@ sealed class Installer : Form
         details.Symbol=visible?"up":"right";
         details.AccessibleDescription=visible?"Hide setup history":"Show setup history";
         details.Invalidate();
+        SizeToContent();
+    }
+    void SizeToContent() {
         int available=Screen.FromControl(this).WorkingArea.Height-(Height-ClientSize.Height);
         logFrame.Height=Math.Max(2*start.Height,Math.Min(ScaleX(126),available-logFrame.Top-ScaleX(28)));
         log.Height=logFrame.Height-2*(log.Top-logFrame.Top);
-        ClientSize=new Size(ClientSize.Width,visible?logFrame.Bottom+ScaleX(28):start.Bottom+ScaleX(14));
+        var client=new Size(ScaleX(710),expanded?logFrame.Bottom+ScaleX(28):ScaleX(439));
+        // Framework ClientSize uses system-DPI title bar metrics. Once the
+        // handle exists, keep the actual frame thickness on this monitor.
+        if(IsHandleCreated) Size=client+(Size-ClientSize);
+        else ClientSize=client;
         if(Visible && Bounds.Bottom>Screen.FromControl(this).WorkingArea.Bottom)
             Top=Math.Max(Screen.FromControl(this).WorkingArea.Top,Screen.FromControl(this).WorkingArea.Bottom-Height);
     }
+    void PositionStatus() {
+        status.Left=ScaleX(marked?65:24);
+        status.Width=sheet.Right-status.Left;
+    }
     void State(string title,bool warning=false,bool success=false) {
         warningMark=warning;
-        mark.Visible=warning || success;
+        mark.Visible=marked=warning || success;
         mark.Invalidate();
-        status.Left=ScaleX(warning || success ? 65 : 24);
-        status.Width=sheet.Right-status.Left;
+        PositionStatus();
         status.Text=title;
         status.AccessibleName=(warning?"Attention. ":success?"Success. ":"")+title;
     }
@@ -982,6 +1106,11 @@ sealed class Installer : Form
         progress.Visible=active && !probing;
         if(active && !probing) Phase("checks");
     }
+    void PositionStage(int i) {
+        int stride=(progress.Width+ScaleX(10))/stageCount;
+        int inset=i<currentStage?ScaleX(21):0;
+        stages[i].Left=i*stride+inset; stages[i].Width=stride-ScaleX(10)-inset;
+    }
     void Phase(string phase) {
         string title,active;
         switch(phase) {
@@ -1004,9 +1133,7 @@ sealed class Installer : Form
             var label=stages[i];
             label.Visible=i<stageCount;
             if(i>=stageCount) continue;
-            int stride=(progress.Width+ScaleX(10))/stageCount;
-            int inset=i<currentStage?ScaleX(21):0;
-            label.Left=i*stride+inset; label.Width=stride-ScaleX(10)-inset;
+            PositionStage(i);
             label.Text=i==currentStage?active:names[i];
             label.ForeColor=i<currentStage?Good:i==currentStage?Accent:Muted;
         }

@@ -19,6 +19,7 @@ export function compilePreview(exe, ...sources) {
     const refs = ["System.Windows.Forms", "System.Drawing", "System.Net.Http", "System.Web.Extensions",
         "System.Runtime", "System.Runtime.WindowsRuntime", "System.Runtime.InteropServices.WindowsRuntime"];
     execFileSync(join(framework, "csc.exe"), ["/nologo", "/codepage:65001", "/target:exe", "/optimize+", "/out:" + exe,
+        "/win32manifest:" + join(here, "Installer.manifest"),
         "/win32icon:" + join(here, "../icons/StreamWindows.ico"), "/reference:" + metadata,
         ...refs.map(ref => "/reference:" + join(framework, ref + ".dll")), ...sources, join(here, "WindowPreview.cs")
     ], { stdio: "inherit", windowsHide: true });
@@ -47,11 +48,15 @@ export function checkFrame(size, visible, edges) {
     assert.ok(!edges.includes(0xff000000), "The captured frame has an opaque black edge");
 }
 
+export function checkRaster(dpi, clientWidth, physicalWidth, titlePixels) {
+    assert.equal(physicalWidth, clientWidth, "Windows stretched the rendered form");
+    assert.equal(clientWidth, Math.round(710 * dpi / 96), "Incorrect client width for this monitor");
+    assert.equal(titlePixels, Math.round(25 * dpi / 96), "Incorrect heading font size for this monitor");
+}
+
 export function checkDividers(scale, update, repair, collapsed) {
-    const factor = scale / 100;
-    // At fractional DPI the compositor filters a logical line over neighboring pixels.
-    assert.ok(Math.abs(update - 370 * factor) <= (factor === 1 ? 0 : 2 * factor), "Misplaced update divider");
-    assert.ok(repair - update === Math.floor(factor) || repair - update === Math.ceil(factor), "Misplaced repair divider");
+    assert.equal(update, Math.round(370 * scale / 100), "Misplaced update divider");
+    assert.equal(repair, Math.round(371 * scale / 100), "Misplaced repair divider");
     assert.equal(collapsed, update, "Misplaced collapsed divider");
 }
 
@@ -70,7 +75,9 @@ function previews() {
         const scales = new Map();
         for (const row of report.trim().split(/\r?\n/)) {
             const [name, ...values] = row.split(" ");
-            const [scale, divider, width, height, ...edges] = values.map(Number);
+            const [dpi, clientWidth, physicalWidth, titlePixels, divider, width, height, ...edges] = values.map(Number);
+            const scale = Math.round(dpi * 100 / 96);
+            checkRaster(dpi, clientWidth, physicalWidth, titlePixels);
             assert.match(name, /^(update|repair|collapsed)-(light|dark)$/);
             const png = readFileSync(join(temp, name + "-" + scale + ".png"));
             checkFrame([png.readUInt32BE(16), png.readUInt32BE(20)], [width, height], edges);

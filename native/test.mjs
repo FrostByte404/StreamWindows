@@ -813,9 +813,27 @@ test("installer previews exclude invisible window margins and opaque black edges
     checkFrame([1068, 998], [1068, 998], edges);
 });
 
+test("the Windows EXE and preview opt into the same per-monitor DPI handling", () => {
+    const source = file => readFileSync(new URL("./windows/" + file, import.meta.url), "utf8");
+    assert.match(source("package.cmd"), /\/win32manifest:native\\windows\\Installer\.manifest/i);
+    assert.match(source("preview.mjs"), /\/win32manifest:.*Installer\.manifest/i);
+    assert.match(source("Installer.manifest"), /<dpiAwareness\b[^>]*>PerMonitorV2\b/);
+});
+
+test("Windows text renders at the monitor DPI without stretching the client bitmap", async () => {
+    const { checkRaster } = await import("./windows/preview.mjs");
+    for (const [dpi, width, titleHeight] of [[96, 710, 25], [120, 888, 31], [144, 1065, 38], [168, 1243, 44], [192, 1420, 50]]) {
+        checkRaster(dpi, width, width, titleHeight);
+        if (dpi === 96) continue;
+        assert.throws(() => checkRaster(dpi, 710, width, 25), /stretched/);
+        assert.throws(() => checkRaster(dpi, 710, 710, 25), /client width/);
+        assert.throws(() => checkRaster(dpi, width, width, 25), /font/);
+    }
+});
+
 test("the expanded repair divider moves one logical row and returns on collapse", async () => {
     const { checkDividers } = await import("./windows/preview.mjs");
-    for (const [scale, regular, repair] of [[100, 370, 371], [125, 465, 466], [200, 740, 742]]) {
+    for (const [scale, regular, repair] of [[100, 370, 371], [125, 463, 464], [150, 555, 557], [175, 648, 649], [200, 740, 742]]) {
         assert.throws(() => checkDividers(scale, regular, regular, regular), /repair divider/);
         assert.throws(() => checkDividers(scale, regular, repair, repair), /collapsed divider/);
         checkDividers(scale, regular, repair, regular);
