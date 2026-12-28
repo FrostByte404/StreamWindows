@@ -5,7 +5,7 @@
   <a href="#install-or-update">Install</a> ·
   <a href="docs/manager.md">Guide</a> ·
   <a href="docs/setup.md">Help</a> ·
-  <a href="https://github.com/FrostByte404/StreamWindows/releases/tag/v1.1.5">v1.1.5</a>
+  <a href="https://github.com/FrostByte404/StreamWindows/releases/tag/v1.2.0">v1.2.0</a>
 </p>
 
 **StreamWindows** is an independent plugin that opens Discord screen shares and live cameras in separate windows. Keep a friend’s camera above your game, tile several shares across monitors, or save a layout to use again next time.
@@ -24,24 +24,24 @@ Choose one installer for your computer. Each includes StreamWindows and can set 
 
 **Already building your client from source?** Use the [plugin-only repository](https://github.com/FrostByte404/StreamWindows-Plugin) with [Vencord](docs/setup.md#vencord-user-plugins) or [Equicord UserPluginInstaller](docs/setup.md#equicord-userplugininstaller). Install StreamWindows only once.
 
-| Download v1.1.5 | Requirements |
+| Download v1.2.0 | Requirements |
 | --- | --- |
-| **[↓ Windows (EXE)](https://github.com/FrostByte404/StreamWindows/releases/download/v1.1.5/StreamWindows-1.1.5-Windows.exe)** | Windows 10 or 11 with .NET Framework 4.8 |
-| **[↓ Mac · Apple silicon (ZIP)](https://github.com/FrostByte404/StreamWindows/releases/download/v1.1.5/StreamWindows-1.1.5-macOS-arm64.zip)** | macOS 12 or later with an Apple M-series chip |
-| **[↓ Mac · Intel (ZIP)](https://github.com/FrostByte404/StreamWindows/releases/download/v1.1.5/StreamWindows-1.1.5-macOS-x86_64.zip)** | macOS 12 or later with an Intel processor |
+| **[↓ Windows (EXE)](https://github.com/FrostByte404/StreamWindows/releases/download/v1.2.0/StreamWindows-1.2.0-Windows.exe)** | Windows 10 or 11 with .NET Framework 4.8 |
+| **[↓ Mac · Apple silicon (ZIP)](https://github.com/FrostByte404/StreamWindows/releases/download/v1.2.0/StreamWindows-1.2.0-macOS-arm64.zip)** | macOS 12 or later with an Apple M-series chip |
+| **[↓ Mac · Intel (ZIP)](https://github.com/FrostByte404/StreamWindows/releases/download/v1.2.0/StreamWindows-1.2.0-macOS-x86_64.zip)** | macOS 12 or later with an Intel processor |
 
-Unsure which Mac you have? Check **Apple menu → About This Mac**. [What’s new in v1.1.5](https://github.com/FrostByte404/StreamWindows/releases/tag/v1.1.5)
+Unsure which Mac you have? Check **Apple menu → About This Mac**. [What’s new in v1.2.0](https://github.com/FrostByte404/StreamWindows/releases/tag/v1.2.0)
 
 > [!IMPORTANT]
-> Setup downloads and builds your chosen client and can modify Discord’s app files. The Windows installer is unsigned. The Mac apps are ad hoc signed and unnotarized. [Verify your download](docs/setup.md#verify-your-download) using the [published SHA-256 checksums](https://github.com/FrostByte404/StreamWindows/releases/download/v1.1.5/SHA256SUMS.txt).
+> Setup downloads and builds your chosen client and can modify Discord’s app files. The Windows installer is unsigned. The Mac apps are ad hoc signed and unnotarized. [Verify your download](docs/setup.md#verify-your-download) using the [published SHA-256 checksums](https://github.com/FrostByte404/StreamWindows/releases/download/v1.2.0/SHA256SUMS.txt).
 
 ## Install or update
 
 You’ll need internet access. Open Discord desktop once and let it finish updating.
 
 1. **Open the installer.** On Windows, run the EXE. On Mac, unzip the download and open **StreamWindows Installer.app**. If Git is missing, choose **Get Git** on Windows or **Install Tools** on Mac, then reopen the installer.
-2. **Choose Standard** in the installer. Select the client you already use, or pick Vencord or Equicord for a new installation. Use one client per Discord installation.
-3. **Quit Discord completely** using **Quit Discord** in the Windows system tray or <kbd>⌘</kbd> + <kbd>Q</kbd> on Mac. Review the recommended action and folders, then confirm. Keep the installed client folder in place.
+2. **Choose Standard** in the installer. Select the client you already use, or pick Vencord or Equicord for a new installation. Use **Show path** to confirm the folders. Use one client per Discord installation.
+3. **Quit Discord completely** using **Quit Discord** in the Windows system tray or <kbd>⌘</kbd> + <kbd>Q</kbd> on Mac. If prompted, choose **Check again**. Review the recommended action and folders, then confirm. Keep the installed client folder in place.
 4. **Reopen Discord** and enable **StreamWindows** under **User Settings → Plugins** in your client.
 
 Already using StreamWindows? The same installer can [upgrade an existing installation](docs/setup.md#updating-streamwindows). If you manage your own client source, use [Advanced setup](docs/setup.md#which-folder-goes-where).
@@ -55,7 +55,7 @@ Join a call with someone else’s camera on, or start watching a screen share. M
 | Windows | <kbd>Ctrl</kbd> + <kbd>Alt</kbd> + <kbd>M</kbd> |
 | macOS | <kbd>Control</kbd> + <kbd>Command</kbd> + <kbd>M</kbd> |
 
-Choose **Pop out** on a video or **Pop out all** for the whole group. Use **Move to…** to choose a display and **Tile windows** to fit the windows together. **Return all** puts the videos back in the call.
+Choose **Pop out** on a video or **Pop out all** for the whole group. Use the display menu on a video card to move its window. Choose **Tile windows** to fit two or more windows on the same display. **Return all** puts the videos back in the call.
 
 ![Stream Manager with two screen shares open in separate windows and a camera still in the call](docs/streams.png)
 

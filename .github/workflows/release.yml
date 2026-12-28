@@ -1,10 +1,10 @@
-name: Publish StreamWindows v1.1.5
+name: Publish StreamWindows v1.2.0
 on:
   push:
     branches: [main]
-    paths: [releases/v1.1.5.md]
+    paths: [releases/v1.2.0.md]
 permissions: {}
-concurrency: release-v1-1-5
+concurrency: release-v1-2-0
 jobs:
   publish:
     if: github.repository == 'FrostByte404/StreamWindows'
@@ -24,21 +24,21 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          tag=v1.1.5
-          files=(StreamWindows-1.1.5-Windows.exe StreamWindows-1.1.5-macOS-arm64.zip StreamWindows-1.1.5-macOS-x86_64.zip)
+          tag=v1.2.0
+          files=(StreamWindows-1.2.0-Windows.exe StreamWindows-1.2.0-macOS-arm64.zip StreamWindows-1.2.0-macOS-x86_64.zip)
           cat > SHA256SUMS.txt <<'SUMS'
-          ac419adfbbed6f18ed4aab64ff0373d0957e38e8980c7580bbf1fbdd11891882  StreamWindows-1.1.5-macOS-arm64.zip
-          30fb23d5897358a7e06c5641e28f65cb0c6a503e8799f53605d23b65fb93ebee  StreamWindows-1.1.5-macOS-x86_64.zip
-          fd8fa89b98464d9e94feb57f1bffd83a7fc5ea6707148c275704b8096cbe259f  StreamWindows-1.1.5-Windows.exe
+          4d4706ce2535da2fc803cac3cfbcf49e5252c591d1b22a7da8e28a60f95d92e1  StreamWindows-1.2.0-macOS-arm64.zip
+          fd6a4c363268a6393497498a2364412c073a754f34a3aaf500696653ccab52c9  StreamWindows-1.2.0-macOS-x86_64.zip
+          d1754d1ae37c1c13d64daa927baff4bb15db2be238223aa32e071968f7b35536  StreamWindows-1.2.0-Windows.exe
           SUMS
           if gh release view "$tag" >/dev/null 2>&1; then
             echo "Checking the published assets against the pinned checksums."
           else
-            tested=aa52fbbc0089bbd40f0050b25b57ce6e7b144db2
-            run=52178963931
-            compatibility=52178963812
+            tested=272a6b6fbc0d9dfce1778e88430dbb242c417466
+            run=52205724737
+            compatibility=52205724789
             [[ "$(git rev-parse HEAD^)" == "$tested" ]]
-            git diff --exit-code "$tested" HEAD -- . ':(exclude)README.md' ':(exclude)docs/compatibility.md' ':(exclude)releases/v1.1.5.md' ':(exclude).github/workflows/release.yml'
+            git diff --exit-code "$tested" HEAD -- . ':(exclude)README.md' ':(exclude)docs/compatibility.md' ':(exclude)releases/v1.2.0.md' ':(exclude).github/workflows/release.yml'
             build=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run" --jq '[.head_sha,.conclusion,.head_branch,.name] | join("|")')
             [[ "$build" == "$tested|success|feature/standalone-installers|Standalone installers" ]]
             clients=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$compatibility" --jq '[.head_sha,.conclusion,.head_branch,.name] | join("|")')
@@ -46,13 +46,13 @@ jobs:
             for platform in Windows macOS-arm64 macOS-x86_64; do
               gh run download "$run" --name "StreamWindows-$platform" --dir packages
             done
-            cp releases/v1.1.5.md "$RUNNER_TEMP/notes.md"
+            cp releases/v1.2.0.md "$RUNNER_TEMP/notes.md"
             printf '\n[Build and launch checks](https://github.com/%s/actions/runs/%s)\n' "$GITHUB_REPOSITORY" "$run" >> "$RUNNER_TEMP/notes.md"
             cp SHA256SUMS.txt packages/
             cd packages
             for f in "${files[@]}"; do test -s "$f" && test ! -L "$f" || exit 1; done
             sha256sum --check --strict SHA256SUMS.txt
-            gh release create "$tag" --target "$GITHUB_SHA" --title "StreamWindows 1.1.5" \
+            gh release create "$tag" --target "$GITHUB_SHA" --title "StreamWindows 1.2.0" \
               --notes-file "$RUNNER_TEMP/notes.md" --latest "${files[@]}" SHA256SUMS.txt
             cd ..
           fi
