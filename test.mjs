@@ -1850,7 +1850,8 @@ test("native helper authenticates the opener, rejects ambiguous or replaced chil
     const displays = [0,1920,-1920].map((x,id) => ({ id, workArea: { x, y: 0, width: 1920, height: 1080 } }));
     const ctx = { BrowserWindow: { getAllWindows: () => windows }, setTimeout, clearTimeout,
         screen: { getAllDisplays: () => displays, getDisplayMatching: () => displays[2], getDisplayNearestPoint: () => displays[2] } };
-    vm.runInNewContext(stripTypeScriptTypes(read("native.ts")).replace(/^import .*;$/gm, "").replace(/^export /gm, ""), ctx);
+    for (const file of ["layout.ts", "native.ts"])
+        vm.runInNewContext(stripTypeScriptTypes(read(file)).replace(/^import .*;$/gm, "").replace(/^export /gm, ""), ctx);
     assert.deepEqual(structuredClone(ctx.snapshot(event, [handle("11")]).windows[0]), {
         key: handle("11"), id: 34, full: false, pinned: false, minimized: false, display: 2,
         area: { left: 0, top: 0, width: 800, height: 450 }
@@ -1876,6 +1877,25 @@ test("native helper authenticates the opener, rejects ambiguous or replaced chil
         assert.equal(ctx.split(event, handle("11"), 34, 2, side), true);
         assert.deepEqual({ ...rect }, { x: left + 1, y: -13, width: width - 2, height: 774 });
         assert.deepEqual({ ...ctx.snapshot(event, [handle("11")]).windows[0].area }, { left, top: -13, width, height: 775 });
+    }
+    const unchanged = rect;
+    for (const cell of [
+        null, { count: 1, index: 0 }, { count: 51, index: 0 }, { count: 3.5, index: 0 },
+        { count: 3, index: 3 }, { count: 3, index: -1 }, { count: 3, index: 0.5 },
+        { template: "__proto__", index: 0 }, { template: ["Four-grid"], index: 0 },
+        { template: "Four-grid", index: 4 }, { template: "Ultrawide", index: "1" }
+    ]) assert.equal(ctx.split(event, handle("11"), 34, 2, cell), false);
+    assert.equal(rect, unchanged);
+    // Adjacent cells share the rounded boundary even at negative origins.
+    for (const [cell, left, top, width, height] of [
+        [{ count: 3, index: 0 }, -1463, -13, 732, 388],
+        [{ count: 3, index: 1 }, -731, -13, 731, 388],
+        [{ count: 3, index: 2 }, -1463, 375, 1463, 387],
+        [{ template: "One large + two small", index: 2 }, -488, 375, 488, 387]
+    ]) {
+        assert.equal(ctx.split(event, handle("11"), 34, 2, cell), true);
+        assert.deepEqual({ ...rect }, { x: left + 1, y: top, width: width - 2, height: height - 1 });
+        assert.deepEqual({ ...ctx.snapshot(event, [handle("11")]).windows[0].area }, { left, top, width, height });
     }
     rect.x += 40;
     assert.equal(ctx.snapshot(event, [handle("11")]).windows[0].area.left, rect.x, "Manual moves release the split origin");

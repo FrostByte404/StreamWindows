@@ -617,6 +617,88 @@ function useFramelessBounds(c, mode) {
     for (const id of [screen, camera]) framelessWindow(c.pop(id), mode);
 }
 
+// DWM paints a one-pixel border outside the frameless client on three sides.
+const painted = ({ x, y, width, height }) => ({ x: x - 1, y, width: width + 2, height: height + 1 });
+const threeCells = [[0, 0, 1280, 696], [1280, 0, 1280, 696], [0, 696, 2560, 696]];
+
+async function freshGroup(t, count, { autoTile = false, framed = false, wait = 6400 } = {}) {
+    const shares = Array.from({ length: count }, (_, i) => String(11 + i));
+    const c = await call(t, { shares });
+    c.displays.splice(0, c.displays.length, display(70, 0, 0, [2560, 1392], 1));
+    c.state.destination = c.displays[0];
+    c.settings({ remember: false, autoTile, floating: true, aspect: false });
+    const open = c.desk.open;
+    if (!framed) c.desk.open = (...args) => {
+        const win = open(...args);
+        framelessWindow(win, "electron44");
+        win.getContentBounds = win.getBounds;
+        win.setBounds({ x: 80, y: 80, width: 680, height: 400 });
+        return win;
+    };
+    c.click("Find displays");
+    await c.advance(950);
+    c.click("Pop out all");
+    await c.advance(wait);
+    const windows = shares.map(id => c.pop(share(id)));
+    const frames = () => windows.map(win => {
+        const rect = win.getBounds();
+        const { x, y, width, height } = framed ? rect : painted(rect);
+        return [x, y, width, height];
+    });
+    return { c, windows, frames };
+}
+
+for (const n of [2, 3]) test("simulated call · Electron 44 fresh group separates " + n + " popouts after the first native snapshot", async t => {
+    const { frames } = await freshGroup(t, n);
+    assert.equal(new Set(frames().map(([x, y]) => x + "," + y)).size, n);
+});
+
+test("simulated call · Electron 44 fresh group respects a drag before the first grid", async t => {
+    const { c, windows } = await freshGroup(t, 2, { wait: 300 });
+    const moved = { ...windows[0].getBounds(), x: 430 };
+    windows[0].setBounds(moved);
+    await c.advance(6400);
+    assert.deepEqual(windows[0].getBounds(), moved);
+    assert.equal(windows[1].getBounds().x, 80);
+});
+
+test("simulated call · Electron 44 fresh group leaves framed grid cells at their native size", async t => {
+    const { frames } = await freshGroup(t, 3, { framed: true });
+    assert.deepEqual(frames(), threeCells);
+});
+
+for (const autoTile of [false, true]) test("simulated call · Electron 44 painted edges for " + (autoTile ? "Auto-tile" : "Tile windows"), async t => {
+    const { c, frames, windows } = await freshGroup(t, 3, { autoTile });
+    if (!autoTile) {
+        windows[0].setBounds({ x: 80, y: 80, width: 680, height: 400 });
+        await c.advance(1100);
+        c.click("Tile windows");
+        await c.advance(6500);
+    }
+    assert.deepEqual(frames(), threeCells);
+});
+
+for (const [mode, expected] of [
+    ["Side by side", [[0, 0, 1280, 1392], [1280, 0, 1280, 1392]]],
+    ["Vertical stack", [[0, 0, 2560, 696], [0, 696, 2560, 696]]],
+    ["Four-grid", [[0, 0, 1280, 696], [1280, 0, 1280, 696], [0, 696, 1280, 696], [1280, 696, 1280, 696]]],
+    ["One large + two small", [[0, 0, 1707, 1392], [1707, 0, 853, 696], [1707, 696, 853, 696]]],
+    ["Ultrawide", [[640, 0, 1280, 1392], [0, 0, 640, 1392], [1920, 0, 640, 1392]]]
+]) test("simulated call · Electron 44 painted edges for " + mode, async t => {
+    const { c, frames } = await freshGroup(t, expected.length);
+    c.click("Layouts");
+    c.click("Design layout");
+    c.input(manager(c).querySelector('[aria-label="Design name"]'), "Test");
+    c.input(manager(c).querySelector('[aria-label="Template for display 1"]'), mode);
+    c.click("Save layout");
+    c.click("Apply");
+    c.click("Streams");
+    await c.advance(6500);
+    const order = cells => cells.toSorted(([x, y], [u, v]) => y - v || x - u);
+    assert.deepEqual(order(frames()), order(expected), layoutStatus(c));
+    assert.match(layoutStatus(c), /Applied Test/);
+});
+
 test("simulated call · measured Electron 44 margins never cross the seam, including on reapply", async t => {
     const c = await sideBySide(t);
     useFramelessBounds(c, "electron44");
@@ -626,9 +708,6 @@ test("simulated call · measured Electron 44 margins never cross the seam, inclu
         win.getContentBounds = win.getBounds;
         win.setBounds(win.getBounds());
     }
-    // The Windows compositor paints a one-pixel border on the sides
-    // and bottom, outside Electron's frameless client rectangle.
-    const painted = ({ x, y, width, height }) => ({ x: x - 1, y, width: width + 2, height: height + 1 });
     c.click("Find displays");
     await c.advance(1100);
     const writes = [];

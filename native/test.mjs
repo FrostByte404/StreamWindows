@@ -25,7 +25,7 @@ const upgrades = {
     "1.1.5": process.env.STREAMWINDOWS_RELEASE115, "1.2.0-stable": process.env.STREAMWINDOWS_RELEASE120,
     "1.2.1-stable": process.env.STREAMWINDOWS_RELEASE121, "1.2.2-stable": process.env.STREAMWINDOWS_RELEASE122,
     "1.2.3-stable": process.env.STREAMWINDOWS_RELEASE123, "1.2.4-stable": process.env.STREAMWINDOWS_RELEASE124,
-    "1.2.5-stable": process.env.STREAMWINDOWS_RELEASE125
+    "1.2.5-stable": process.env.STREAMWINDOWS_RELEASE125, "1.2.6-stable": process.env.STREAMWINDOWS_RELEASE126
 };
 const fixtureFor = version => upgrades[version];
 const bundle = "data-sw-idle vc-stream-windows-grip vc-stream-windows-manager StreamWindows 1.2.6 SW_RENDERER_126_RELEASE";
@@ -161,7 +161,7 @@ function managedFixture(t,name) {
     const copy=(version="")=>{
         mkdirSync(plugin,{recursive:true});
         const modules = pluginFiles.filter(file => !["index.ts","ui.tsx","style.css","layout.ts","native.ts"].includes(file));
-        const modular = ["1.1.2-test2", "1.1.2-stable", "1.1.3", "1.1.4-stable", "1.1.5", "1.2.0-stable", "1.2.1-stable", "1.2.2-stable", "1.2.3-stable", "1.2.4-stable", "1.2.5-stable"].includes(version);
+        const modular = ["1.1.2-test2", "1.1.2-stable", "1.1.3", "1.1.4-stable", "1.1.5", "1.2.0-stable", "1.2.1-stable", "1.2.2-stable", "1.2.3-stable", "1.2.4-stable", "1.2.5-stable", "1.2.6-stable"].includes(version);
         const native = !version || version === "1.1.1" || modular;
         if (version) for (const file of modules) rmSync(join(plugin,file),{force:true});
         if (!native) rmSync(join(plugin,"native.ts"),{force:true});
@@ -1158,7 +1158,8 @@ for (const name of ["Vencord", "Equicord"]) {
         ["1.2.2", bundle122, "SW_NATIVE_122_RELEASE"],
         ["1.2.3", bundle123, "SW_NATIVE_123_RELEASE"],
         ["1.2.4", bundle124, "SW_NATIVE_124_RELEASE"],
-        ["1.2.5", bundle125, "SW_NATIVE_125_RELEASE"]
+        ["1.2.5", bundle125, "SW_NATIVE_125_RELEASE"],
+        ["1.2.6", bundle, "SW_NATIVE_126_RELEASE"]
     ]) {
         test(name + " upgrades and restores a published v" + version + " layout build", {skip: !fixtureFor(version + "-stable")}, t => {
             const f = updateFixture(t, name);

@@ -9,7 +9,7 @@ import { type Area, focusAreas, grid, sameArea, slotOwner, type Tile, valid } fr
 import { account, currentAccount, generation, profile, ready, settings } from "./profiles";
 import { enabled, invalidate, later, managerKey, notify, resetPulse, safely, scheduleSync, timers } from "./runtime";
 import { voiceChannel, watched } from "./video";
-import { bounds, desktop, detached, dispatch, firstBounds, getWindow, initialized, liveDocument, nativeWindows, participant, pending, pinned, planned, poppedOut, titleVisible, tracked, windowArea, workArea } from "./windowState";
+import { bounds, desktop, detached, dispatch, firstBounds, getWindow, initialized, liveDocument, nativeWindows, participant, pending, pinned, planned, poppedOut, rendererBounds, titleVisible, tracked, windowArea, workArea } from "./windowState";
 
 let layoutTimer: number | undefined;
 
@@ -17,7 +17,7 @@ let layoutTimer: number | undefined;
 export const historySaves = new Set<() => void>();
 function watchWindow(tile: Tile, w: Window) {
     const doc = w.document;
-    if (!firstBounds.has(w)) firstBounds.set(w, bounds(w));
+    if (!firstBounds.has(w)) firstBounds.set(w, rendererBounds(w));
     const removeBorderless = settings.store.borderless ? attachBorderless(w) : undefined;
     const db = "StreamWindows:v1:" + account;
     const custom = planned.get(tile.key);
@@ -311,7 +311,7 @@ export function open(tile: Tile, pin: boolean, opened?: (tile: Tile, w: Window) 
         dispatch("CHANNEL_RTC_POPOUT_PARTICIPANT", participant(tile));
         dispatch("CALL_TILE_POPOUT_WINDOW_OPEN", participant(tile));
         const w = opened && getWindow(tile);
-        if (w) firstBounds.set(w, bounds(w));
+        if (w) firstBounds.set(w, rendererBounds(w));
         later(() => verify(0), 150);
     } catch (error) {
         cancelOpening(tile);
@@ -353,7 +353,7 @@ export function tileWindows(tiles: Tile[], quiet = false) {
     let moved = 0;
     for (const { area, windows } of windowGroups(tiles.map(getWindow))) {
         tileCells(area, windows.length).forEach((cell, i) => {
-            if (placeTile(windows[i], cell, area)) moved++;
+            if (placeTile(windows[i], cell, area, undefined, { count: windows.length, index: i })) moved++;
         });
     }
     if (!moved && !quiet) notify("Open at least two non-fullscreen stream windows on one monitor.");
@@ -369,8 +369,10 @@ export function initialGrid(tiles: Tile[]) {
         if (profile.options.profiles && tiles.some(t => profile.friends.some(s => s.owner === slotOwner(t)))) return;
         for (const [tile, w] of opened) {
             if (getWindow(tile) !== w || placements.has(w)) return;
+            // A first native snapshot can exclude invisible Chromium margins.
+            // Compare renderer measurements on both sides of the drag guard.
             const original = firstBounds.get(w);
-            if (original && !sameArea(original, bounds(w))) return;
+            if (original && !sameArea(original, rendererBounds(w))) return;
         }
         if (tiles.some(t => tracked.get(t.key)?.w !== opened.get(t))) {
             if (remaining) later(() => arrange(remaining - 1), 200);
@@ -379,7 +381,7 @@ export function initialGrid(tiles: Tile[]) {
         tileWindows(tiles, true);
     }
     return (tile: Tile, w: Window) => {
-        if (!firstBounds.has(w)) firstBounds.set(w, bounds(w));
+        if (!firstBounds.has(w)) firstBounds.set(w, rendererBounds(w));
         opened.set(tile, w);
         if (opened.size === tiles.length) later(() => arrange(20), 500);
     };

@@ -148,6 +148,18 @@ const shipped125 = new Map([
     ["diagnostics.ts", "96cfa931437bc3ad31304680c103b594f98dfb1d32d9b90b80b1cab7b448dd3e"],
     ["controller.ts", "656e009ffdaa8f59f5cc1b1974113604bd606036c994b531405389037bbbbfd9"]
 ]);
+// Published v1.2.6 (d8c59a5), before the initial grid and template fixes.
+const shipped126 = new Map([
+    ...shipped125,
+    ["controller.ts", "80d58ad310cd771f89efd2a3658bfc2abe0eb395444950de088a114cda659b2b"],
+    ["diagnostics.ts", "ee2d256b1e82949a43b6f707b4d0774d637a5f84d150323ce9ee4f1e4649fb2e"],
+    ["displays.ts", "cb5ce24f9a8d33029835525e9c7643f582a182236a91f2abaefc40376ec235d3"],
+    ["index.ts", "4854ada62d39ca1d159b627607a7a881ba10dbd76acf0f1b8e97bd1b730612c6"],
+    ["native.ts", "e79ce76e432b2a287044c78798be1818265995c77cf590b14550fc5cd78451f3"],
+    ["ui.tsx", "c42b8e61695518fda1325aec6534afe3f07002fd4ae0fa7e62cc2e3e9ade5e7e"],
+    ["windowState.ts", "a501b2175bcfdd1995a202b490ba444505dbeb81d640c06cdc8b4ed1fd801c30"],
+    ["windows.ts", "c70387de9b0d95055e60d815dbf808a3cea8d61269c9417ee32f39d31c87d635"]
+]);
 const preview112b = new Map([
     ["index.ts", "b5fa602ee0569b3621f904fa2148f9171aca405037f7e5a4ff8ee1745dc0dcf5"],
     ["layout.ts", "a112e736fa86299400c501f1e5fc0bba5dc5a3d49e1d0fba0f04a1e3942e34f9"],
@@ -284,6 +296,7 @@ export function installedVersion(current) {
     if (matches(shipped07)) return "0.7.0";
     if (matches(shipped05)) return "0.5.0";
     if (matches(inventory(dirname(source)))) return "1.2.6";
+    if (matches(shipped126)) return "1.2.6-stable";
     if (matches(shipped125)) return "1.2.5-stable";
     if (matches(shipped124)) return "1.2.4-stable";
     if (matches(shipped123)) return "1.2.3-stable";
