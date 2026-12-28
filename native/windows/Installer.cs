@@ -452,6 +452,20 @@ sealed class Installer : Form
         if (!smoke) Shown+=delegate { Scan(); };
         else SmokeTest();
     }
+    void CheckSummaryLayout(int expectedTop,int action,int historyRow) {
+        if(sheet.Top!=ScaleX(expectedTop)) throw new InvalidOperationException("Summary is misplaced.");
+        using(var bitmap=new Bitmap(ClientSize.Width,ClientSize.Height))
+        using(var g=Graphics.FromImage(bitmap))
+        using(var paint=new PaintEventArgs(g,ClientRectangle)) {
+            DrawFrame(this,paint);
+            foreach(int row in new[]{action,historyRow}) {
+                if(row==0) continue;
+                int y=ScaleX(row), x=ClientSize.Width/2;
+                if(bitmap.GetPixel(x,y).ToArgb()!=Rule.ToArgb() || bitmap.GetPixel(x,y-1).A!=0 || bitmap.GetPixel(x,y+1).A!=0)
+                    throw new InvalidOperationException("Misplaced or double divider at row "+row);
+            }
+        }
+    }
     void SmokeTest() {
         if(!ReleaseMessage("v1.10.0").Contains("available") || !ReleaseMessage("v1.2.0").Contains("No newer"))
             throw new InvalidOperationException("Version comparison failed.");
@@ -513,6 +527,7 @@ sealed class Installer : Form
         ShowPlan(); Changed();
         if(start.Text!="Open Discord" || values[0].Badge!="Connected" || values[1].Text!="Ctrl + Alt + M" || keys[2].Text!="Source" || !advice.Text.Contains("Equicord") || expanded)
             throw new InvalidOperationException("Connected summary.");
+        CheckSummaryLayout(176,370,0);
         int compact=ClientSize.Height;
         log.Text="SWPLAN|git|Vencord||Unknown|Install Git for Windows.";
         ShowPlan(); Changed();
@@ -534,7 +549,13 @@ sealed class Installer : Form
         if(Steps()[1]!="Verify" || clientKey.Text!="Build" || keys[2].Text!="Source" || !repairing)
             throw new InvalidOperationException("Repair summary missing.");
         if(!expanded || ClientSize.Height<=compact) throw new InvalidOperationException("History did not expand.");
+        CheckSummaryLayout(177,371,440);
+        ShowDetails(false);
+        CheckSummaryLayout(176,370,0);
+        ShowDetails(true);
+        CheckSummaryLayout(177,371,440);
         Finished(20);
+        CheckSummaryLayout(176,370,439);
         if(start.Text!="Rebuild and repair") throw new InvalidOperationException("Wrong rebuild action.");
         ShowDetails(false);
         if(ClientSize.Height!=compact) throw new InvalidOperationException("History did not collapse.");
@@ -584,6 +605,15 @@ sealed class Installer : Form
             MessageBoxIcon.Information)==DialogResult.Yes) CopyPath(path);
     }
     int ScaleX(int n) { return (int)Math.Round(n*ClientSize.Width/710.0); }
+    // Expanded repair has one extra logical pixel above the summary. Keep the
+    // card and both rules together, including retries that don't resize the form.
+    int RepairOffset { get { return repairing && expanded && !busy ? 1 : 0; } }
+    void PositionSummary() {
+        int top=ScaleX(176+RepairOffset);
+        if(sheet.Top==top) return;
+        sheet.Top=top;
+        Invalidate();
+    }
     void DrawFrame(object sender,PaintEventArgs e) {
         var g=e.Graphics;
         if(!Contrast) {
@@ -592,7 +622,10 @@ sealed class Installer : Form
             Round(g,frame,7,Surface,Rule);
         }
         using(var pen=new Pen(Rule)) {
-            foreach(int y in new []{80,370,439}) g.DrawLine(pen,sheet.Left,ScaleX(y),sheet.Right,ScaleX(y));
+            foreach(int row in new []{80,370+RepairOffset,439+RepairOffset}) {
+                int y=ScaleX(row);
+                g.DrawLine(pen,sheet.Left,y,sheet.Right,y);
+            }
         }
     }
     static void DrawRows(Graphics g,Rectangle box,int rows) {
@@ -668,6 +701,7 @@ sealed class Installer : Form
     }
     void ShowDetails(bool visible) {
         expanded=visible;
+        PositionSummary();
         history.Visible=log.Visible=logFrame.Visible=visible;
         openLog.Visible=visible && logFile!=null;
         openLog.Enabled=logFile!=null;
@@ -719,6 +753,7 @@ sealed class Installer : Form
         Changed();
     }
     void Changed() {
+        PositionSummary();
         mod.Visible=!result;
         clientValue.Visible=result;
         detected.Visible=!Advanced && !result && identified;
@@ -935,6 +970,7 @@ sealed class Installer : Form
     }
     void SetBusy(bool active) {
         busy=active;
+        PositionSummary();
         foreach(var c in inputs) c.Enabled=!active;
         start.Visible=!active;
         working.Text=probing?"Checking…":"Working…";

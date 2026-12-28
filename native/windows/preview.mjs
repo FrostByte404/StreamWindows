@@ -47,8 +47,18 @@ export function checkFrame(size, visible, edges) {
     assert.ok(!edges.includes(0xff000000), "The captured frame has an opaque black edge");
 }
 
+export function checkDividers(scale, update, repair, collapsed) {
+    const factor = scale / 100;
+    // At fractional DPI the compositor filters a logical line over neighboring pixels.
+    assert.ok(Math.abs(update - 370 * factor) <= (factor === 1 ? 0 : 2 * factor), "Misplaced update divider");
+    assert.ok(repair - update === Math.floor(factor) || repair - update === Math.ceil(factor), "Misplaced repair divider");
+    assert.equal(collapsed, update, "Misplaced collapsed divider");
+}
+
 function previews() {
     if (process.platform !== "win32") throw Error("Run Windows installer previews on a Windows desktop.");
+    const args = process.argv.slice(2);
+    if (args.length && (args.length !== 1 || args[0] !== "--displays")) throw Error("Expected --displays or no arguments");
     const output = resolve(here, "../../dist/previews");
     const temp = mkdtempSync(join(tmpdir(), "StreamWindows preview "));
     try {
@@ -56,19 +66,33 @@ function previews() {
         const source = join(temp, "Installer.cs");
         writeFileSync(source, fixture());
         compilePreview(exe, source, join(here, "Preview.cs"));
-        const report = execFileSync(exe, { encoding: "utf8", windowsHide: true, timeout: 20000 });
-        const frames = ["update-light", "update-dark"].map(name => {
-            const row = report.split(/\r?\n/).find(line => line.startsWith(name + " "));
-            assert.ok(row, "Missing preview for " + name);
-            const [width, height, ...edges] = row.split(" ").slice(1).map(Number);
-            const png = readFileSync(join(temp, name + ".png"));
+        const report = execFileSync(exe, args, { encoding: "utf8", windowsHide: true, timeout: 60000 });
+        const scales = new Map();
+        for (const row of report.trim().split(/\r?\n/)) {
+            const [name, ...values] = row.split(" ");
+            const [scale, divider, width, height, ...edges] = values.map(Number);
+            assert.match(name, /^(update|repair|collapsed)-(light|dark)$/);
+            const png = readFileSync(join(temp, name + "-" + scale + ".png"));
             checkFrame([png.readUInt32BE(16), png.readUInt32BE(20)], [width, height], edges);
-            return [name, png];
-        });
-        assert.ok(!frames[0][1].equals(frames[1][1]), "Both themes rendered identically");
-        mkdirSync(output, { recursive: true });
-        for (const [name, png] of frames) writeFileSync(join(output, name + ".png"), png);
-        console.log("Verified light and dark Windows installer previews in dist/previews");
+            if (!scales.has(scale)) scales.set(scale, new Map());
+            scales.get(scale).set(name, { divider, png });
+        }
+        for (const [scale, frames] of scales) {
+            assert.equal(frames.size, 6, "Missing installer previews");
+            for (const state of ["update", "repair", "collapsed"]) {
+                assert.ok(!frames.get(state + "-light").png.equals(frames.get(state + "-dark").png),
+                    "Both themes rendered identically for " + state);
+            }
+            for (const theme of ["light", "dark"]) {
+                const rows = ["update", "repair", "collapsed"].map(state => frames.get(state + "-" + theme).divider);
+                checkDividers(scale, ...rows);
+                console.log(scale + "% " + theme + " divider rows " + rows.join(" → "));
+            }
+            const dir = args.length ? join(output, String(scale)) : output;
+            mkdirSync(dir, { recursive: true });
+            for (const [name, { png }] of frames) writeFileSync(join(dir, name + ".png"), png);
+        }
+        console.log("Verified both themes at " + [...scales.keys()].map(n => n + "%").join(" and "));
     } finally {
         rmSync(temp, { recursive: true, force: true });
     }

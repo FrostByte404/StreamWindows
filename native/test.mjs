@@ -813,6 +813,15 @@ test("installer previews exclude invisible window margins and opaque black edges
     checkFrame([1068, 998], [1068, 998], edges);
 });
 
+test("the expanded repair divider moves one logical row and returns on collapse", async () => {
+    const { checkDividers } = await import("./windows/preview.mjs");
+    for (const [scale, regular, repair] of [[100, 370, 371], [125, 465, 466], [200, 740, 742]]) {
+        assert.throws(() => checkDividers(scale, regular, regular, regular), /repair divider/);
+        assert.throws(() => checkDividers(scale, regular, repair, repair), /collapsed divider/);
+        checkDividers(scale, regular, repair, regular);
+    }
+});
+
 // Native startup tests exercise the row contents and transitions on each OS.
 // Keep the status and action vocabulary consistent even on a single-host run.
 for (const path of ["windows/Installer.cs", "mac/Installer.swift"]) {

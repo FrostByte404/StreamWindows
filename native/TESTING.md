@@ -13,7 +13,9 @@ Installer v1.2.0 includes the matching plugin. The workflow checks startup for b
 
 ## Windows installer previews
 
-Run `node native/windows/preview.mjs` from the root on a Windows desktop with Node 24, .NET Framework 4.8 and Windows SDK 10.0.19041 or newer. The command generates `dist/previews/update-light.png` and `dist/previews/update-dark.png`. It builds a temporary copy of the form with a sample Equicord update and leaves the installed client and Windows theme alone.
+Run `node native/windows/preview.mjs` from the root on a Windows desktop with Node 24, .NET Framework 4.8 and Windows SDK 10.0.19041 or newer. The command generates light and dark previews of the update, expanded repair and collapsed repair screens under `dist/previews/`. It builds a temporary copy of the form with a sample Equicord update and leaves the installed client and Windows theme alone.
+
+Run `node native/windows/preview.mjs --displays` to check the scales currently in use on connected monitors. Each distinct scale gets a folder such as `dist/previews/125/`. The command keeps Windows display settings unchanged. At 100% the action divider should move from client row 370 to 371 during expanded repair and return to 370 on collapse. At fractional scales, Windows can blend the line across adjacent physical rows, so the check compares the strongest rows in each capture.
 
 The preview uses Windows Graphics Capture on the offscreen form. It preserves the native title bar and rounded corners, checks the PNG dimensions against the visible window bounds, and rejects black strips along the sides or bottom. The SDK and capture code are only needed for previews.
 
