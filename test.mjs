@@ -1865,8 +1865,37 @@ test("native helper authenticates the opener, rejects ambiguous or replaced chil
     assert.throws(() => ctx.snapshot({ ...event, senderFrame: {} }, []));
     assert.equal(await ctx.move(event, handle("11"), 34, 2), true);
     assert.equal(rect.x, -1360);
+    assert.throws(() => ctx.split({ ...event, senderFrame: {} }, handle("11"), 34, 2, "left"));
+    assert.throws(() => ctx.split(event, handle("11"), 35, 2, "right"));
+    assert.equal(ctx.split(event, handle("11"), 34, 2, { x: 100 }), false);
+    assert.equal(ctx.split(event, handle("11"), 34, 88, "left"), false);
+    assert.equal(rect.x, -1360);
+    child.getContentBounds = child.getBounds;
+    displays[2].workArea = { x: -1463, y: -13, width: 1463, height: 775 };
+    for (const [side, left, width] of [["left", -1463, 732], ["right", -731, 731]]) {
+        assert.equal(ctx.split(event, handle("11"), 34, 2, side), true);
+        assert.deepEqual({ ...rect }, { x: left + 1, y: -13, width: width - 2, height: 774 });
+        assert.deepEqual({ ...ctx.snapshot(event, [handle("11")]).windows[0].area }, { left, top: -13, width, height: 775 });
+    }
+    rect.x += 40;
+    assert.equal(ctx.snapshot(event, [handle("11")]).windows[0].area.left, rect.x, "Manual moves release the split origin");
+    child.isMinimized = () => true;
+    assert.equal(ctx.split(event, handle("11"), 34, 2, "left"), false);
+    child.isMinimized = () => false;
+    // Windows can rescale the first setBounds synchronously on arrival.
+    // At 175% the content and frameless DIP widths differed by two.
+    displays[2].scaleFactor = 1.75;
+    displays[0].scaleFactor = 1;
+    ctx.screen.getDisplayMatching = r => displays[r.x < 0 ? 2 : 0];
+    child.getContentBounds = () => ({ ...rect, width: rect.width - 2, height: rect.height - 2 });
+    let calls = 0;
+    child.setBounds = area => { rect = ++calls === 1 ? { x: 963, y: 0, width: 538, height: 613 } : area; };
+    assert.equal(ctx.split(event, handle("11"), 34, 0, "right"), true);
+    assert.equal(calls, 2);
+    assert.deepEqual({ ...rect }, { x: 961, y: 0, width: 958, height: 1079 });
     await assert.rejects(ctx.fullscreen(event, handle("11"), 35, true));
     assert.deepEqual({...await ctx.fullscreen(event, handle("11"), 34, true)}, {full:true,changed:true});
+    assert.equal(ctx.split(event, handle("11"), 34, 2, "right"), false);
     assert.equal(listeners.size,0);
     assert.deepEqual({...await ctx.fullscreen(event, handle("11"), 34, true)}, {full:true,changed:false});
     assert.equal(sender.listenerCount("did-create-window"), 1);

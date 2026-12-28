@@ -144,7 +144,7 @@ export function desktop(clock, errors) {
         const doc = w.document;
         Object.defineProperties(doc.querySelector("video"), { videoWidth: { value: 1600 }, videoHeight: { value: 1200 } });
         Object.defineProperty(doc, "hidden", { get: () => win.minimized });
-        const win = Object.assign(new EventEmitter(), {
+        const win = new Proxy(Object.assign(new EventEmitter(), {
             id: ++nextId, w, doc, full: false, minimized: false, pinned: false, resizes: [], frameDelay: 0,
             webContents: { session: parent.session, opener: parent.mainFrame, isDestroyed: () => w.closed,
                 mainFrame: { name: key, origin: parent.mainFrame.origin } },
@@ -159,11 +159,19 @@ export function desktop(clock, errors) {
                 win.emit(full ? "enter-full-screen" : "leave-full-screen");
             },
             getBounds: () => ({ x: w.screenX, y: w.screenY, width: w.outerWidth, height: w.outerHeight }),
+            getContentBounds: () => ({ ...win.getBounds(), y: w.screenY + 32, height: w.innerHeight - 32 }),
             setBounds({ x, y, width, height }) {
                 w.screenX = x; w.screenY = y;
                 w.innerWidth = w.outerWidth = width;
                 w.innerHeight = w.outerHeight = height;
                 setScreen(w, electron.screen.getDisplayMatching(win.getBounds()));
+            }
+        }), {
+            // Electron marshals rectangles across the native boundary.
+            // A simulated window must not retain the helper VM's prototype.
+            get(target, name) {
+                const value = target[name];
+                return name === "setBounds" ? rect => value({ ...rect }) : value;
             }
         });
         win.setBounds({ x: destination.workArea.x + 40, y: destination.workArea.y + 40, width: 854, height: 480 });

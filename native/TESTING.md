@@ -47,7 +47,7 @@ The compiler embeds [StreamWindows.ico](icons/StreamWindows.ico) in the EXE. Che
 
 Run `node scripts/check.mjs --call` for the [offline call scenarios and coverage map](../docs/development.md#simulated-discord-calls). Record simulated and live results separately. Step 9 belongs to the installer suite.
 
-For an isolated window test, set `STREAMWINDOWS_ELECTRON` to the absolute path of an Electron executable and run `node scripts/check.mjs --electron` on Windows. Record the scale of each display. The test checks framed and frameless splits from each connected display without opening Discord.
+For an isolated window test, set `STREAMWINDOWS_ELECTRON` to the absolute path of a Windows x64 Electron executable and run `node scripts/check.mjs --electron`. Record the scale of each display. The test checks framed and frameless splits from each connected display without opening Discord. For frameless splits it checks the [visible edges reported by Windows](../docs/development.md#windows-electron-placement-check) separately from the Electron client rectangles.
 
 Record the client commit, Windows version, display scaling, stream count and enabled settings. Omit names, identifiers and private media. Use the installer from the working tree. An installation from `eb6b2df` should appear as `1.1.1-test` and offer an update.
 

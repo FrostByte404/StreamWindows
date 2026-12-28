@@ -16,6 +16,11 @@ for (const style of ["framed", "frameless"]) test("Electron · " + style + " spl
     t.after(() => rmSync(dir, { recursive: true, force: true, maxRetries: 5 }));
     const main = join(dir, "main.cjs");
     copyFileSync(join(import.meta.dirname, "preload.cjs"), join(dir, "preload.cjs"));
+    if (process.platform === "win32" && style === "frameless") {
+        const csc = join(process.env.WINDIR, "Microsoft.NET", "Framework64", "v4.0.30319", "csc.exe");
+        execFileSync(csc, ["/nologo", "/out:" + join(dir, "FrameBounds.exe"), join(import.meta.dirname, "FrameBounds.cs")],
+            { windowsHide: true });
+    }
     await build({
         entryPoints: ["tests/electron/main.cjs"], bundle: true, platform: "node",
         external: ["electron"], outfile: main
@@ -42,15 +47,21 @@ for (const style of ["framed", "frameless"]) test("Electron · " + style + " spl
     const half = Math.round(primary.width / 2);
     const cells = [{ ...primary, width: half }, { ...primary, left: primary.left + half, width: primary.width - half }];
     assert.ok(cases.length >= 2);
-    for (const { source, native, measured, complete } of cases) {
-        assert.deepEqual(native, cells, source + " native bounds");
+    for (const { source, native, painted, measured, complete } of cases) {
+        if (painted) assert.deepEqual(painted, cells, source + " Windows frame edges");
+        assert.deepEqual(native, cells.map(client), source + " native bounds");
         assert.deepEqual(measured, cells, source + " measured bounds");
         assert.deepEqual(complete, [true, true], source + " placement callbacks");
     }
     const smaller = { ...cells[1], width: cells[1].width - 96, height: cells[1].height - 96 };
     assert.deepEqual(shrink.initial, [true], "Apply must settle before the forced resize");
-    assert.deepEqual(shrink.native, smaller, "A late shrink must not be undone");
+    assert.deepEqual(shrink.native, client(smaller), "A late shrink must not be undone");
     assert.deepEqual(shrink.measured, smaller, "Read native bounds after the shrink");
     assert.deepEqual(shrink.changes, [true, "recheck", false], "Withdraw success exactly once");
     t.diagnostic(cases.map(c => c.source).join(", ") + " · late shrink verified");
+
+    function client(cell) {
+        if (process.platform !== "win32" || style !== "frameless") return cell;
+        return { ...cell, left: cell.left + 1, width: cell.width - 2, height: cell.height - 1 };
+    }
 });

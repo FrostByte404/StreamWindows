@@ -969,7 +969,7 @@ sealed class Installer : Form
         mod.Visible=!result;
         clientValue.Visible=result;
         detected.Visible=!Advanced && !result && identified;
-        updates.Visible=!busy && !repairing;
+        updates.Visible=!busy;
         scanResult.Visible=expanded && result && !busy && !waiting;
         if(waiting) start.Text="Check again";
         else if(Advanced) start.Text=NeedsSource?"Choose source…":NeedsDiscord?"Locate Discord…":task.Text+"…";
@@ -1187,7 +1187,7 @@ sealed class Installer : Form
         start.Visible=!active;
         working.Text=probing?"Checking…":"Working…";
         working.Visible=active;
-        updates.Visible=!active && !repairing;
+        updates.Visible=!active;
         rescan.Visible=!active && !result && !waiting && (Advanced || start.Text!="Rescan");
         scanResult.Visible=expanded && result && !active && !waiting;
         sheet.Visible=!active || probing;

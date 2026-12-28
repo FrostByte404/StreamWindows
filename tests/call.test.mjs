@@ -470,7 +470,7 @@ const layoutStatus = c => manager(c).querySelector("footer").textContent;
 
 // Replay the two native sizes recorded on the 175% and 200% desktops.
 // Only the first move off the source display can change the destination size.
-async function scaledSplit(t, scale, delay, clamped = false) {
+async function scaledSplit(t, scale, delay, clamped = false, arrival) {
     const c = await sideBySide(t);
     c.displays.splice(1, 2, display(71, 2560, 0, [2560, 1344], 2), display(72, -1463, 0, [2560, 1356], 1.75));
     c.click("Find displays");
@@ -478,7 +478,7 @@ async function scaledSplit(t, scale, delay, clamped = false) {
     const win = c.pop(camera), moveTo = win.w.moveTo;
     const { x: left, height } = c.displays.find(d => d.scaleFactor === scale).workArea;
     const observed = { 2: { width: 632, height: 332 }, 1.75: { width: 725, height: 439 } };
-    const landed = { ...halves[1], ...(clamped ? { height } : observed[scale]) };
+    const landed = { ...halves[1], ...(arrival ?? (clamped ? { height } : observed[scale])) };
     c.pop(screen).setBounds(halves[0]);
     win.setBounds({ x: left + 64, y: 80, width: 680, height: 400 });
     await c.advance(600);
@@ -575,33 +575,166 @@ for (const refresh of [true, false]) test("simulated call · wait for the 175% s
 
 // Frameless Windows popouts can report an invisible border in the renderer
 // even when the Electron rectangles meet exactly at the shared edge.
-function useFramelessBounds(c) {
-    for (const win of [c.pop(screen), c.pop(camera)]) {
-        const set = win.setBounds;
-        let rect = win.getBounds();
-        win.getBounds = () => rect;
-        win.setBounds = next => {
-            rect = next;
-            set(next);
+function framelessWindow(win, mode = "immediate") {
+    const set = win.setBounds;
+    let rect = win.getBounds(), sized;
+    win.getBounds = () => rect;
+    win.setBounds = next => {
+        rect = next;
+        set(next);
+        const margins = () => {
+            if (rect !== next) return;
             win.w.screenX -= 8;
             win.w.outerWidth += 16;
             win.w.outerHeight += 8;
         };
-        // moveTo reuses the renderer's outer dimensions unless resizeTo
-        // supplies a size in the same turn, even on a second Apply.
-        let sized;
-        const resize = win.w.resizeTo;
-        win.w.resizeTo = (width, height) => {
-            resize(width, height);
-            sized = { width, height };
-        };
-        win.w.moveTo = (x, y) => {
-            win.setBounds({ x, y, ...(sized ?? { width: win.w.outerWidth, height: win.w.outerHeight }) });
-            sized = undefined;
-        };
-        win.resizes.length = 0;
-    }
+        if (mode === "delayed") queueMicrotask(margins);
+        else margins();
+    };
+    const resize = win.w.resizeTo;
+    win.w.resizeTo = (width, height) => {
+        sized = { width, height };
+        if (mode === "electron44") {
+            win.resizes.push(sized);
+            Object.assign(win.w, { outerWidth: width, outerHeight: height });
+        } else resize(width, height);
+    };
+    win.w.moveTo = (x, y) => {
+        if (mode === "electron44") {
+            // The requested rectangle is visible synchronously. The outer
+            // size and right/bottom work-area clamp land on the next turn.
+            const width = Math.min(2560, sized ? sized.width + 16 : win.w.outerWidth);
+            const height = Math.min(1392, sized ? sized.height + 8 : win.w.outerHeight);
+            Object.assign(win.w, { screenX: x, screenY: y });
+            queueMicrotask(() => win.setBounds({ x: Math.min(x, 2560 - width), y: Math.min(y, 1392 - height), width, height }));
+        } else win.setBounds({ x, y, ...(sized ?? { width: win.w.outerWidth, height: win.w.outerHeight }) });
+        sized = undefined;
+    };
+    win.resizes.length = 0;
 }
+
+function useFramelessBounds(c, mode) {
+    for (const id of [screen, camera]) framelessWindow(c.pop(id), mode);
+}
+
+test("simulated call · measured Electron 44 margins never cross the seam, including on reapply", async t => {
+    const c = await sideBySide(t);
+    useFramelessBounds(c, "electron44");
+    const pair = [c.pop(screen), c.pop(camera)];
+    // Publish the same discrepancy as the Windows desktop before Apply.
+    for (const win of pair) {
+        win.getContentBounds = win.getBounds;
+        win.setBounds(win.getBounds());
+    }
+    // The Windows compositor paints a one-pixel border on the sides
+    // and bottom, outside Electron's frameless client rectangle.
+    const painted = ({ x, y, width, height }) => ({ x: x - 1, y, width: width + 2, height: height + 1 });
+    c.click("Find displays");
+    await c.advance(1100);
+    const writes = [];
+    for (const win of pair) {
+        const set = win.setBounds;
+        win.setBounds = rect => { writes.push(rect); set(rect); };
+    }
+    for (let i = 0; i < 2; i++) {
+        applyTwo(c);
+        await c.advance(6200);
+        assert.deepEqual(rectangles(c).map(painted), halves);
+        assert.match(layoutStatus(c), /Applied Two/);
+    }
+    assert.ok(writes.length >= 2);
+    for (const rect of writes) assert.deepEqual(painted(rect), halves[Number(rect.x > 1280)]);
+    assert.ok(pair.every(win => !win.resizes.length));
+    const right = pair[1].getBounds();
+    pair[1].setBounds({ ...right, width: right.width - 96, height: right.height - 96 });
+    await c.advance(2400);
+    assert.match(layoutStatus(c), /Could not place 1 of 2/);
+});
+
+test("simulated call · Electron 44 move forwards invisible margins without overlapping slots", async t => {
+    const c = await sideBySide(t);
+    useFramelessBounds(c, "electron44");
+    for (let i = 0; i < 2; i++) {
+        applyTwo(c);
+        await c.advance(6200);
+        assert.deepEqual(rectangles(c), halves);
+        assert.match(layoutStatus(c), /Applied Two/);
+    }
+    for (const id of [screen, camera]) assert.ok(c.pop(id).resizes.length <= 4, "At most one correction per Apply");
+});
+
+// Final rectangles from three visible Windows arrivals on Electron 44.
+// Inject them early, before the first verification. Later changes are user-owned.
+for (const [scale, x, width, height] of [[1.75, 1279, 732, 443], [1.75, 1269, 730, 442], [2, 1270, 636, 334]]) {
+    test("simulated call · shifted DPI arrival from " + scale + "× at x=" + x, async t => {
+        const { c, win } = await scaledSplit(t, scale, 80, false, { x, width, height });
+        await c.advance(6200);
+        assert.deepEqual(rectangles(c), halves);
+        assert.equal(win.resizes.length, 2);
+        assert.match(layoutStatus(c), /Applied Two/);
+    });
+}
+
+async function loadingSplit(t, mode) {
+    const c = await call(t, { cameras: [camera] });
+    c.displays.splice(0, c.displays.length, display(70, 0, 0, [2560, 1392], 1));
+    c.state.destination = c.displays[0];
+    c.settings({ remember: false, autoTile: false, floating: true });
+    const open = c.desk.open;
+    c.desk.open = (...args) => {
+        const win = open(...args);
+        win.doc.getElementById("app-mount").id = "loading";
+        framelessWindow(win, mode);
+        if (mode === "electron44") win.setBounds(win.getBounds());
+        return win;
+    };
+    c.click("Find displays");
+    await c.advance(1100);
+    c.click("Layouts");
+    c.click("Design layout");
+    c.input(manager(c).querySelector('[aria-label="Design name"]'), "Two");
+    c.input(manager(c).querySelector('[aria-label="Template for display 1"]'), "Side by side");
+    c.click("Save layout");
+    c.click("Streams");
+    c.click("Pop out all");
+    await c.advance(300);
+    applyTwo(c);
+    await c.advance(600);
+    return { c, mount() {
+        for (const id of [screen, camera]) c.pop(id).doc.getElementById("loading").id = "app-mount";
+    } };
+}
+
+for (const mode of ["immediate", "delayed", "electron44"]) {
+    test("simulated call · Apply before popout mount, " + mode + " frameless margins", async t => {
+        const { c, mount } = await loadingSplit(t, mode);
+        const pair = [c.pop(screen), c.pop(camera)];
+        mount();
+        await c.advance(6000);
+        assert.ok(pair.every(win => win.doc.querySelector(".vc-sw-layer")));
+        assert.deepEqual(rectangles(c), halves);
+        assert.match(layoutStatus(c), /Applied Two/);
+        if (mode === "electron44") assert.ok(pair.every(win => !win.resizes.length), "Measure before moving");
+    });
+}
+
+test("simulated call · an expired Apply cannot move a late popout", async t => {
+    const { c, mount } = await loadingSplit(t, "immediate");
+    await c.advance(5200);
+    assert.match(layoutStatus(c), /Could not place 2 of 2/);
+    const before = rectangles(c);
+    mount();
+    await c.advance(2200);
+    assert.deepEqual(rectangles(c), before);
+});
+
+test("simulated call · returning both loading windows cancels their pending Apply", async t => {
+    const { c } = await loadingSplit(t, "immediate");
+    c.click("Return all");
+    await c.advance(6100);
+    assert.equal(c.windows.size, 0);
+    assert.doesNotMatch(layoutStatus(c), /Applied Two|Could not place/);
+});
 
 test("simulated call · frameless splits verify and display the native bounds", async t => {
     const c = await sideBySide(t);

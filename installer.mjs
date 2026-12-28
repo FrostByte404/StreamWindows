@@ -138,6 +138,16 @@ const shipped124 = new Map([
     ["windowState.ts", "4708cb67560d4250329338ef3f82f53b8d0025d0800a4f951025660a49cd103f"],
     ["windows.ts", "0a772b65d3160d5b543e0c3e3ac4b1200f33cd629417ca203f04b603b78e4f46"]
 ]);
+// Published v1.2.5 (d676827), before the Electron 44 placement fixes.
+const shipped125 = new Map([
+    ...shipped124,
+    ["index.ts", "db713060efab30200ad7024e3e7d7b59d694e795e3fc52fddc4636c5af37678f"],
+    ["ui.tsx", "c7d25e54ecb104141bd1c1d282565bcf3988cdd77b3bdf33707e3ff35f88f53a"],
+    ["native.ts", "5e894b4047abd04ed758930021cb68b48091026cca8eb3ed314d2402359c630b"],
+    ["displays.ts", "465949fb2752377f9c5b51d00ab259e602f38e78728c5ac6289c0cef3f9172cb"],
+    ["diagnostics.ts", "96cfa931437bc3ad31304680c103b594f98dfb1d32d9b90b80b1cab7b448dd3e"],
+    ["controller.ts", "656e009ffdaa8f59f5cc1b1974113604bd606036c994b531405389037bbbbfd9"]
+]);
 const preview112b = new Map([
     ["index.ts", "b5fa602ee0569b3621f904fa2148f9171aca405037f7e5a4ff8ee1745dc0dcf5"],
     ["layout.ts", "a112e736fa86299400c501f1e5fc0bba5dc5a3d49e1d0fba0f04a1e3942e34f9"],
@@ -274,6 +284,7 @@ export function installedVersion(current) {
     if (matches(shipped07)) return "0.7.0";
     if (matches(shipped05)) return "0.5.0";
     if (matches(inventory(dirname(source)))) return "1.2.5";
+    if (matches(shipped125)) return "1.2.5-stable";
     if (matches(shipped124)) return "1.2.4-stable";
     if (matches(shipped123)) return "1.2.3-stable";
     if (matches(shipped122)) return "1.2.2-stable";

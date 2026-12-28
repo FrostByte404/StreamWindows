@@ -1,4 +1,5 @@
 const { app, BrowserWindow, ipcMain, screen, session } = require("electron");
+const { execFileSync } = require("node:child_process");
 const { readFileSync, writeFileSync } = require("node:fs");
 const { join } = require("node:path");
 const native = require("../../streamWindows/native.ts");
@@ -39,7 +40,7 @@ app.whenReady().then(async () => {
         }
         children.set(details.frameName, win);
     });
-    for (const method of ["snapshot", "move", "pin", "detach"]) ipcMain.handle(method, (event, ...args) => {
+    for (const method of ["snapshot", "move", "split", "pin", "detach"]) ipcMain.handle(method, (event, ...args) => {
         if (event.sender !== contents) throw Error("Unexpected IPC sender");
         return native[method](event, ...args);
     });
@@ -57,7 +58,9 @@ app.whenReady().then(async () => {
             if (win.isVisible() !== visible) throw Error("Unexpected test window visibility");
             return area(win.getBounds());
         });
-        cases.push({ source: (source.id === home.id ? "primary" : "secondary") + " " + source.scaleFactor + "×", native, ...result });
+        const painted = process.platform === "win32" && process.argv[2] === "frameless"
+            ? keys.map(key => frameBounds(children.get(key))) : undefined;
+        cases.push({ source: (source.id === home.id ? "primary" : "secondary") + " " + source.scaleFactor + "×", native, painted, ...result });
     }
     // Change only the native size after a successful Apply. On Windows the
     // renderer can include invisible margins in both its origin and size.
@@ -77,4 +80,11 @@ app.whenReady().then(async () => {
 
 function area({ x, y, width, height }) {
     return { left: x, top: y, width, height };
+}
+
+function frameBounds(win) {
+    const handle = win.getNativeWindowHandle().readBigUInt64LE().toString();
+    const output = execFileSync(join(__dirname, "FrameBounds.exe"), [handle], { windowsHide: true, timeout: 5000 });
+    const [x, y, width, height] = output.toString().trim().split(" ").map(Number);
+    return area(screen.screenToDipRect(win, { x, y, width, height }));
 }

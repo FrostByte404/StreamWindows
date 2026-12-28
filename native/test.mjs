@@ -24,7 +24,8 @@ const upgrades = {
     "1.1.3": process.env.STREAMWINDOWS_RELEASE113, "1.1.4-stable": process.env.STREAMWINDOWS_RELEASE114,
     "1.1.5": process.env.STREAMWINDOWS_RELEASE115, "1.2.0-stable": process.env.STREAMWINDOWS_RELEASE120,
     "1.2.1-stable": process.env.STREAMWINDOWS_RELEASE121, "1.2.2-stable": process.env.STREAMWINDOWS_RELEASE122,
-    "1.2.3-stable": process.env.STREAMWINDOWS_RELEASE123, "1.2.4-stable": process.env.STREAMWINDOWS_RELEASE124
+    "1.2.3-stable": process.env.STREAMWINDOWS_RELEASE123, "1.2.4-stable": process.env.STREAMWINDOWS_RELEASE124,
+    "1.2.5-stable": process.env.STREAMWINDOWS_RELEASE125
 };
 const fixtureFor = version => upgrades[version];
 const bundle = "data-sw-idle vc-stream-windows-grip vc-stream-windows-manager StreamWindows 1.2.5 SW_RENDERER_125_RELEASE";
@@ -159,7 +160,7 @@ function managedFixture(t,name) {
     const copy=(version="")=>{
         mkdirSync(plugin,{recursive:true});
         const modules = pluginFiles.filter(file => !["index.ts","ui.tsx","style.css","layout.ts","native.ts"].includes(file));
-        const modular = ["1.1.2-test2", "1.1.2-stable", "1.1.3", "1.1.4-stable", "1.1.5", "1.2.0-stable", "1.2.1-stable", "1.2.2-stable", "1.2.3-stable", "1.2.4-stable"].includes(version);
+        const modular = ["1.1.2-test2", "1.1.2-stable", "1.1.3", "1.1.4-stable", "1.1.5", "1.2.0-stable", "1.2.1-stable", "1.2.2-stable", "1.2.3-stable", "1.2.4-stable", "1.2.5-stable"].includes(version);
         const native = !version || version === "1.1.1" || modular;
         if (version) for (const file of modules) rmSync(join(plugin,file),{force:true});
         if (!native) rmSync(join(plugin,"native.ts"),{force:true});
@@ -820,6 +821,56 @@ test("the Windows EXE and preview opt into the same per-monitor DPI handling", (
 });
 
 if (process.platform === "win32") {
+    test("Repair keeps Check for updates visible and usable in both themes after a busy cycle", async t => {
+        const { compilePreview, installerFixture } = await import("./windows/preview.mjs");
+        const root = mkdtempSync(join(tmpdir(), "StreamWindows repair footer "));
+        t.after(() => rmSync(root, { recursive: true, force: true }));
+        const source = join(root, "Form.cs"), probe = join(root, "Footer.cs"), exe = join(root, "Footer.exe");
+        writeFileSync(source, installerFixture());
+        writeFileSync(probe, `
+            using System;
+            using System.Drawing;
+            using System.Windows.Forms;
+            sealed partial class Installer {
+                static int previewLight;
+                [STAThread] static void Main() {
+                    Application.EnableVisualStyles();
+                    Application.SetCompatibleTextRenderingDefault(false);
+                    Application.SetUnhandledExceptionMode(UnhandledExceptionMode.ThrowException);
+                    foreach(int theme in new[]{1,0}) {
+                        previewLight=theme;
+                        using(var f=new Installer(false)) {
+                            f.ShowInTaskbar=false;
+                            f.Opacity=0;
+                            f.MaximumSize=new Size(1280,672);
+                            f.Show(); // Visible on a child also depends on the form.
+                            f.Finished(21);
+                            foreach(int dpi in new[]{96,120,144,168,192,96}) {
+                                f.ApplyDpi(dpi);
+                                foreach(bool expanded in new[]{true,false}) {
+                                    f.ShowDetails(expanded);
+                                    f.Changed();
+                                    f.CheckFooter();
+                                    f.SetBusy(true);
+                                    if(f.updates.Visible) throw new Exception("Update check shown during work");
+                                    f.SetBusy(false);
+                                    f.CheckFooter();
+                                }
+                            }
+                        }
+                    }
+                }
+                void CheckFooter() {
+                    if(!updates.Visible || !updates.Enabled || !details.Visible || !start.Visible ||
+                        start.Text!="Repair connection" || !ClientRectangle.Contains(updates.Bounds) ||
+                        updates.Bounds.IntersectsWith(details.Bounds) || updates.Bounds.IntersectsWith(start.Bounds))
+                        throw new Exception("Repair footer unavailable at "+dpi+" DPI");
+                }
+            }`);
+        compilePreview(exe, source, probe);
+        execFileSync(exe, [], { cwd: root, windowsHide: true, timeout: 30000 });
+    });
+
     test("repeated DPI suggested bounds keep Windows installer fonts usable in both themes", async t => {
         const { compilePreview, installerFixture } = await import("./windows/preview.mjs");
         const root = mkdtempSync(join(tmpdir(), "StreamWindows DPI "));
@@ -1105,7 +1156,8 @@ for (const name of ["Vencord", "Equicord"]) {
         ["1.2.1", bundle121, "SW_NATIVE_121_RELEASE"],
         ["1.2.2", bundle122, "SW_NATIVE_122_RELEASE"],
         ["1.2.3", bundle123, "SW_NATIVE_123_RELEASE"],
-        ["1.2.4", bundle124, "SW_NATIVE_124_RELEASE"]
+        ["1.2.4", bundle124, "SW_NATIVE_124_RELEASE"],
+        ["1.2.5", bundle, "SW_NATIVE_125_RELEASE"]
     ]) {
         test(name + " upgrades and restores a published v" + version + " layout build", {skip: !fixtureFor(version + "-stable")}, t => {
             const f = updateFixture(t, name);

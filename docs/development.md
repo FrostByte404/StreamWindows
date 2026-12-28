@@ -106,9 +106,11 @@ The tests inspect DOM state, CSS, volume writes and window coordinates. Real pla
 
 ### Windows Electron placement check
 
-For a hardware check, set `STREAMWINDOWS_ELECTRON` to the absolute path of a standalone Electron executable. The regression run used Electron 41.2.1. Run `node scripts/check.mjs --electron` with the same esbuild setup as the call suite.
+For a hardware check, set `STREAMWINDOWS_ELECTRON` to the absolute path of a standalone Windows x64 Electron executable. Use 44.13.2 to reproduce the frameless overlap and 41.2.1 for comparison. Run `node scripts/check.mjs --electron` with the same esbuild setup as the call suite. The test compiles a small frame measurement tool with the Windows .NET Framework compiler.
 
 This opens two hidden, silent test windows in a temporary profile. A local page supplies the Discord origin required by the helper. The test blocks external requests. It moves the camera from each connected display to the right half of the primary, then compares both native window rectangles with the plugin measurements and placement results after 6.2 seconds. It repeats the check with and without window frames. Use a 100% primary and 175% and 200% secondaries to reproduce the original mixed-DPI setup. With one display the test reapplies the split on that display.
+
+For frameless windows the test also reads the visible frame bounds from Windows Desktop Window Manager. At 100% scaling Windows paints an extra pixel on the sides and bottom of each client rectangle. Two 1280 × 1392 slots therefore need 1278 × 1391 client rectangles. Both visible edges must meet at the same pixel.
 
 In each run, the test reapplies the right slot and waits 2.3 seconds. It reduces the window’s width and height by 96 pixels without moving its top-left corner. The manager must withdraw success once and leave the new size alone.
 
