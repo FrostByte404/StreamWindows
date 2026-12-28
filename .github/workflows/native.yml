@@ -139,16 +139,58 @@ jobs:
           STREAMWINDOWS_RECENT: .recent/streamWindows
           STREAMWINDOWS_PREVIOUS: .previous/streamWindows
           STREAMWINDOWS_LEGACY: .legacy/streamWindows
-      - name: Build app and check the downloaded layout
+      - name: Build, sign and verify the Mac installer
+        shell: bash
         run: |
           test "$(uname -m)" = "${{ matrix.arch }}"
-          bash native/mac/package.sh
+          # Trace the real package script. Sample only a long-running child
+          # of that script, or the extracted app during its own smoke test.
+          diagnose() {
+            node - "$@" <<'NODE'
+          const { spawn, spawnSync } = require("node:child_process");
+          const { readFileSync } = require("node:fs");
+          const [command, ...args] = process.argv.slice(2);
+          const child = spawn(command, args, { stdio: "inherit" });
+          let last, started, sampled;
+          const timer = setInterval(() => {
+            const pid = command === "bash"
+              ? spawnSync("pgrep", ["-P", String(child.pid)], { encoding: "utf8", timeout: 2000 }).stdout?.trim()
+              : String(child.pid);
+            if (pid !== last) {
+              last = pid;
+              started = Date.now();
+            }
+            if (!pid || !/^\d+$/.test(pid) || pid === sampled || Date.now() - started < 90000) return;
+            sampled = pid;
+            console.log("Still running after 90 seconds. Sampling process " + pid);
+            const file = process.env.RUNNER_TEMP + "/mac-sample-" + pid + ".txt";
+            const result = spawnSync("sample", [pid, "3", "10", "-file", file], {
+              timeout: 15000, killSignal: "SIGKILL", stdio: "inherit"
+            });
+            if (result.status !== 0) return console.warn("Process sample unavailable");
+            try {
+              const report = readFileSync(file, "utf8").split("Binary Images:")[0];
+              console.log(report.split("\n").slice(0, 160).join("\n").slice(0, 24000));
+            } catch {
+              console.warn("Process sample unavailable");
+            }
+          }, 5000);
+          child.once("exit", code => {
+            clearInterval(timer);
+            process.exitCode = code ?? 1;
+          });
+          NODE
+          }
+          diagnose bash -x native/mac/package.sh
+          set -x
           ditto -x -k dist/StreamWindows-1.2.4-macOS-${{ matrix.arch }}.zip "$RUNNER_TEMP/verify"
           app="$RUNNER_TEMP/verify/StreamWindows Installer.app"
           codesign --verify --strict "$app"
           binary="$app/Contents/MacOS/StreamWindows"
           test "$(lipo -archs "$binary")" = "${{ matrix.arch }}"
-          "$binary" --smoke-test
+          diagnose "$binary" --smoke-test
+          set +x
+          echo "Comparing bundled files with the candidate source"
           for file in Setup.command installer.mjs native/worker.mjs plugin-files.txt; do
             cmp "$file" "$app/Contents/Resources/$file"
           done
