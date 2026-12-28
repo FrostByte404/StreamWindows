@@ -22,7 +22,10 @@ jobs:
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
-          # Pin TESTED_SHA, NATIVE_RUN, CLIENT_RUN and WINDOWS_SHA256 here in the release commit.
+          TESTED_SHA: 'b61821fe5c4efa4c73fe2b27297a7b05f01f2280'
+          NATIVE_RUN: '52372892516'
+          CLIENT_RUN: '52372892419'
+          WINDOWS_SHA256: 'd6b3701241652ce0efc9a302ec561a978643a60047a75fdb386a7af28f3ce1e6'
         run: |
           set -euo pipefail
           tag=v1.2.4

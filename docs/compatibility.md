@@ -1,4 +1,4 @@
-# Updates and recovery in v1.2.3
+# Updates and recovery in v1.2.4
 
 ## Choose the right action
 
@@ -31,15 +31,15 @@ For Equicord builds using pnpm 12, setup verifies the exact pnpm version in `pac
 
 Starting with v1.2.4, the supported platform is Windows. The installer workflow checks the Windows EXE in isolation and verifies the downloaded file against the startup check’s SHA-256. Both client builds remain required.
 
-### Published v1.2.3 results
+### v1.2.4 results
 
-The [v1.2.3 compatibility run](https://github.com/FrostByte404/StreamWindows/actions/runs/52319026241) built both clients at their baselines and at the latest main revisions of [Vencord](https://github.com/Vendicated/Vencord/commit/39263b01c71bc93d0c31dab5df4d28dfc99f29aa) and [Equicord](https://github.com/Equicord/Equicord/commit/3da8577e4f10acaf1a170c0e4b2bcac9771b7f47). Each revision passed 222 tests, including TypeScript, with no skips.
+The [client compatibility run](https://github.com/FrostByte404/StreamWindows/actions/runs/52372892419) built both clients at the baselines above and at the upstream revisions of [Vencord](https://github.com/Vendicated/Vencord/commit/39263b01c71bc93d0c31dab5df4d28dfc99f29aa) and [Equicord](https://github.com/Equicord/Equicord/commit/3da8577e4f10acaf1a170c0e4b2bcac9771b7f47). Each revision passed 253 tests, including TypeScript, with no skips.
 
-The [installer run](https://github.com/FrostByte404/StreamWindows/actions/runs/52319026610) passed 337 tests on Windows and 335 each on Apple silicon and Intel Mac, with no skips. Both clients passed upgrade and restore tests with v1.2.2. The 74 simulated call tests covered moves from either secondary monitor, delayed window frames, manual adjustments and pinning a camera and share independently. The workflow launched all three installers and verified the packaged downloads. Both workflows tested [the same source commit](https://github.com/FrostByte404/StreamWindows/commit/3bd979bde10cb8b0a597eed91a44dcbde612de84).
+The [Windows installer run](https://github.com/FrostByte404/StreamWindows/actions/runs/52372892516) passed all 368 tests with no skips, including upgrade and restore checks for v1.2.3. The 104 simulated call tests covered mixed display scaling, delayed window resizing, covered popouts and custom layout slots. The EXE started without companion files. A separate job downloaded the EXE and confirmed its SHA-256 matched the file that passed startup. Both workflows tested [the same source commit](https://github.com/FrostByte404/StreamWindows/commit/b61821fe5c4efa4c73fe2b27297a7b05f01f2280).
 
 The Windows installer keeps the main actions visible while you scroll through setup and history. At 1280 × 672 and 200% scaling, Advanced, Rescan and Open full log fit without horizontal scrolling. The tests also check that you can reach every action on narrower displays, including 1024 × 672 and 800 × 600.
 
-The v1.2.3 installer checks that the desktop build includes both the Stream Manager and its matching Electron helper. Fully quit and reopen Discord after upgrading so it loads both parts. The helper lists connected displays and moves, pins and toggles fullscreen for call popouts.
+The v1.2.4 installer checks that the desktop build includes both the Stream Manager and its matching Electron helper. Fully quit and reopen Discord after upgrading so it loads both parts. The helper lists connected displays and moves, pins and toggles fullscreen for call popouts.
 
 The plugin checks for required stream, account and window functions at startup and pauses stream actions when it detects an incompatibility. Diagnostics list affected functions without raw Discord errors. Independent audio still depends on Discord exposing a usable connection for a stream. Test a real voice call after updating, including opening and returning a stream, moving windows, and changing stream volume.
 
