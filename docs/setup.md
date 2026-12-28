@@ -62,54 +62,49 @@ Use **UserPlugins** to review and apply future updates. The plugin repository ch
 
 ## Verify your download
 
-Before opening the installer, open [SHA256SUMS.txt](https://github.com/FrostByte404/StreamWindows/releases/download/v1.1.5/SHA256SUMS.txt) for v1.1.5. Find the line for your exact file. These commands assume the installer is in **Downloads** with its original name.
+Before opening the installer, open [SHA256SUMS.txt](https://github.com/FrostByte404/StreamWindows/releases/download/v1.2.0/SHA256SUMS.txt) for v1.2.0. Find the line for your exact file. These commands assume the installer is in **Downloads** with its original name.
 
 **Windows** · Open PowerShell and run
 
 ```powershell
-Get-FileHash -Algorithm SHA256 -LiteralPath "$HOME\Downloads\StreamWindows-1.1.5-Windows.exe" | Select-Object -ExpandProperty Hash
+Get-FileHash -Algorithm SHA256 -LiteralPath "$HOME\Downloads\StreamWindows-1.2.0-Windows.exe" | Select-Object -ExpandProperty Hash
 ```
 
 **macOS** · Open Terminal and run the command for your Mac before unzipping the download.
 
 ```sh
 # Apple silicon
-shasum -a 256 ~/Downloads/StreamWindows-1.1.5-macOS-arm64.zip
+shasum -a 256 ~/Downloads/StreamWindows-1.2.0-macOS-arm64.zip
 
 # Intel
-shasum -a 256 ~/Downloads/StreamWindows-1.1.5-macOS-x86_64.zip
+shasum -a 256 ~/Downloads/StreamWindows-1.2.0-macOS-x86_64.zip
 ```
 
-Compare all 64 characters of the result with the value next to the same filename. Uppercase and lowercase letters are equivalent. If the values differ, leave the installer closed and download it again from the [release page](https://github.com/FrostByte404/StreamWindows/releases/tag/v1.1.5).
+Compare all 64 characters of the result with the value next to the same filename. Uppercase and lowercase letters are equivalent. If the values differ, leave the installer closed and download it again from the [release page](https://github.com/FrostByte404/StreamWindows/releases/tag/v1.2.0).
 
 ## Updating StreamWindows
 
-Choose **Check for updates** in either installer to query GitHub for the latest stable version. You can also [open Releases](https://github.com/FrostByte404/StreamWindows/releases/latest) directly. Download the matching installer. In **Standard**, unchanged v0.5.0, v0.7.0, v0.8.0, v0.9.0, v1.0.0, v1.1.0, v1.1.1, v1.1.2, v1.1.3 and v1.1.4 builds can be upgraded in place. The v1.1.5 installer also recognizes unchanged v1.1.1 Windows previews through Test Build 6 and both v1.1.2 test builds, along with the first v1.1.2 release candidate. If setup detects edited source files, keep those edits and choose a separate source folder under **Advanced**.
+Choose **Check for updates** in either installer to look up the latest stable release on GitHub. You can also [open Releases](https://github.com/FrostByte404/StreamWindows/releases/latest) directly. Download the installer for your platform and [verify its checksum](#verify-your-download).
 
-## Using the v1.2.0 source build
+**Standard** can upgrade unchanged builds of v0.5.0, v0.7.0, v0.8.0, v0.9.0, v1.0.0, v1.1.0, v1.1.1, v1.1.2, v1.1.3, v1.1.4 and v1.1.5 in place. The v1.2.0 installer also recognizes unchanged v1.1.1 Windows previews through Test Build 6, both v1.1.2 test builds and the first v1.1.2 release candidate. If setup detects edited source files, keep those edits and choose a separate source folder under **Advanced**.
 
-The [download verification commands](#verify-your-download) above are for the published v1.1.5 files. The v1.2.0 source build recognizes an unchanged v1.1.5 installation and earlier supported releases. It verifies the renderer and desktop helper together.
-
-- **Standard** compares the installed plugin with the copy included in the installer. **Detected** means the scan identified the client in the Discord loader. Use **Show path** to check or copy a folder. **Check for updates** is a separate GitHub lookup.
-- When Discord is running, choose **Quit Discord** in the Windows tray or press Command-Q in Discord on Mac. **Check again** checks the same selection. Review the paths and confirm separately to start setup.
-- **Choose source…** opens Advanced for the detected client when more than one build matches. **Locate Discord…** opens the installation picker. For **Repair connection**, **Remove plugin**, client updates and both restore actions, choose an existing source first.
-- **Build only** hides the Discord location. It can still change a connected checkout. Quit Discord before rebuilding the copy it uses. Switch back to **Standard** for a fresh check.
-- Setup names the current operation. Wait for the result before reopening Discord. **Details** shows the exact detected build and opens automatically after a failed operation. Use **Open full log** on Windows or **Show full log** on Mac for the last setup log. Review private paths before sharing logs.
-- **Repair connection** reuses a verified v1.2.0 build. If verification failed, use **Rebuild and repair**. **Restore 0.3.0** requires an unchanged v1.2.0 installation and a verified backup.
-- Once connected, choose **Open Discord** and enable StreamWindows under **Settings → Vencord or Equicord → Plugins**. The default manager shortcut is **Ctrl+Alt+M** on Windows or **Control+Command+M** on Mac.
-
-## Standard setup in v1.1.5
+## Standard setup in v1.2.0
 
 New managed copies start with a fixed client revision. [Update and recovery guide](compatibility.md)
 
 The installer opens in **Standard**. It checks Git, Node.js, npm, and the detected Discord application. When the tools are available it also inspects managed client folders, verifies the source and build, and checks whether Discord loads the right client. Opening the installer won’t download dependencies, run a client build or modify Discord.
 
-1. Check the selected client and Discord channel. Choose Vencord or Equicord if this is your first installation. On Windows, Standard also detects Equicord when Discord uses an unpacked loader. If Discord is missing, launch it once and click **Rescan**.
+1. Check the client and Discord channel. **Detected** means setup identified the client in the Discord loader. Windows also recognizes an unpacked Equicord loader. For a first install, choose Vencord or Equicord. If Discord is missing, launch it once and click **Rescan**.
 2. If prompted, use **Install Tools** on Mac or **Get Git** on Windows. If Node.js is missing, **Prepare and install** downloads a verified runtime after confirmation, then checks the selected source.
-3. Quit Discord completely before applying changes. Use the recommended action and review the paths. Changes to the selected build between checks can require another scan.
-4. **Open Discord** and enable StreamWindows under your client’s **Plugins**. After a Discord update, open the installer again. **Repair connection** reuses a complete 1.1.5 build. A missing or incomplete build needs a rebuild.
+3. Compare the installed plugin with the version included in the installer. Use **Show path** to check or copy a folder. If several builds match, **Choose source…** opens **Advanced** for the detected client. **Locate Discord…** opens the installation picker.
+4. Quit Discord completely before applying changes. Choose **Quit Discord** in the Windows tray or press Command-Q in Discord on Mac. **Check again** rechecks the same selection. Review the paths and confirm separately to start setup. Changes to the selected build can require another scan.
+5. Wait for setup to verify the plugin and its desktop helper. Choose **Open Discord** and enable StreamWindows under **Settings → Vencord or Equicord → Plugins**. Open Stream Manager with **Ctrl+Alt+M** on Windows or **Control+Command+M** on Mac.
 
-Use **Advanced** for a custom source, multiple matching builds, manual Discord selection, removal or rollback. After a failed setup, check the suggested next step above the progress bar. Review logs for private paths before sharing them.
+**Details** shows the detected build and opens automatically after a failed operation. Choose **Open full log** on Windows or **Show full log** on Mac. Review private paths before sharing logs.
+
+After a Discord update, **Repair connection** reuses a verified v1.2.0 build. If verification failed, choose **Rebuild and repair**. In **Advanced**, select an existing source first for repair, removal, client updates or either restore action.
+
+**Build only** hides the Discord location. It can still change a connected checkout. Quit Discord before rebuilding the copy it uses. Switch back to **Standard** for a fresh check.
 
 ## Which folder goes where?
 
@@ -145,7 +140,7 @@ Quit Discord first. In Advanced, select the same client and source folder you us
 | **Remove plugin** | Removes recognized StreamWindows files and rebuilds. Keeps the client and other plugins installed. |
 | **Update client** | Review the latest upstream revision and build a new managed copy with the bundled StreamWindows plugin. Quit Discord first. |
 | **Restore previous** | Recover the complete saved build from before an **Update client** operation without downloading or rebuilding the client. |
-| **Restore 0.3.0** | Rebuilds from a verified 0.3.0 plugin backup for the same client. Requires an unchanged 1.1.5 plugin. The client version and Discord settings stay in place. |
+| **Restore 0.3.0** | Rebuilds from a verified 0.3.0 plugin backup for the same client. Requires an unchanged 1.2.0 plugin. The client version and Discord settings stay in place. |
 
 If another modification is detected, use its own installer to remove it before reconnecting. If setup refuses to overwrite edited plugin files, keep a copy of your changes and use a separate trusted checkout.
 
