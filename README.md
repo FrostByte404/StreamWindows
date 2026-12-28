@@ -5,7 +5,7 @@
   <a href="#install-or-update">Install</a> ·
   <a href="docs/manager.md">Guide</a> ·
   <a href="docs/setup.md">Help</a> ·
-  <a href="https://github.com/FrostByte404/StreamWindows/releases/tag/v1.2.4">v1.2.4</a>
+  <a href="https://github.com/FrostByte404/StreamWindows/releases/tag/v1.2.5">v1.2.5</a>
 </p>
 
 **StreamWindows** is an independent plugin that opens Discord screen shares and live cameras in separate windows. Keep a friend’s camera above your game, tile several shares across monitors, or save a layout to use again next time.
@@ -24,14 +24,14 @@ Works with [Vencord](https://github.com/Vendicated/Vencord) and [Equicord](https
 
 **Already building your client from source?** Use the [plugin-only repository](https://github.com/FrostByte404/StreamWindows-Plugin) with [Vencord](docs/setup.md#vencord-user-plugins) or [Equicord UserPluginInstaller](docs/setup.md#equicord-userplugininstaller). Install StreamWindows only once.
 
-| Download v1.2.4 | Requirements |
+| Download v1.2.5 | Requirements |
 | --- | --- |
-| **[↓ Windows (EXE)](https://github.com/FrostByte404/StreamWindows/releases/download/v1.2.4/StreamWindows-1.2.4-Windows.exe)** | Windows 10 or 11 with .NET Framework 4.8 |
+| **[↓ Windows (EXE)](https://github.com/FrostByte404/StreamWindows/releases/download/v1.2.5/StreamWindows-1.2.5-Windows.exe)** | Windows 10 or 11 with .NET Framework 4.8 |
 
-[What’s new in v1.2.4](https://github.com/FrostByte404/StreamWindows/releases/tag/v1.2.4)
+[What’s new in v1.2.5](https://github.com/FrostByte404/StreamWindows/releases/tag/v1.2.5)
 
 > [!IMPORTANT]
-> Setup downloads and builds your chosen client and can modify Discord’s app files. The Windows installer is unsigned. [Verify your download](docs/setup.md#verify-your-download) using the [published SHA-256 checksum](https://github.com/FrostByte404/StreamWindows/releases/download/v1.2.4/SHA256SUMS.txt).
+> Setup downloads and builds your chosen client and can modify Discord’s app files. The Windows installer is unsigned. [Verify your download](docs/setup.md#verify-your-download) using the [published SHA-256 checksum](https://github.com/FrostByte404/StreamWindows/releases/download/v1.2.5/SHA256SUMS.txt).
 
 ## Install or update
 
