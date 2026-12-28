@@ -38,7 +38,7 @@ for (const style of ["framed", "frameless"]) test("Electron · " + style + " spl
         }]
     });
     execFileSync(electron, [main, style], { cwd: dir, timeout: 120000, windowsHide: true });
-    const { primary, cases } = JSON.parse(readFileSync(join(dir, "results.json"), "utf8"));
+    const { primary, cases, shrink } = JSON.parse(readFileSync(join(dir, "results.json"), "utf8"));
     const half = Math.round(primary.width / 2);
     const cells = [{ ...primary, width: half }, { ...primary, left: primary.left + half, width: primary.width - half }];
     assert.ok(cases.length >= 2);
@@ -47,5 +47,10 @@ for (const style of ["framed", "frameless"]) test("Electron · " + style + " spl
         assert.deepEqual(measured, cells, source + " measured bounds");
         assert.deepEqual(complete, [true, true], source + " placement callbacks");
     }
-    t.diagnostic(cases.map(c => c.source).join(", "));
+    const smaller = { ...cells[1], width: cells[1].width - 96, height: cells[1].height - 96 };
+    assert.deepEqual(shrink.initial, [true], "Apply must settle before the forced resize");
+    assert.deepEqual(shrink.native, smaller, "A late shrink must not be undone");
+    assert.deepEqual(shrink.measured, smaller, "Read native bounds after the shrink");
+    assert.deepEqual(shrink.changes, [true, "recheck", false], "Withdraw success exactly once");
+    t.diagnostic(cases.map(c => c.source).join(", ") + " · late shrink verified");
 });

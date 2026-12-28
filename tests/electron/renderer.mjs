@@ -44,6 +44,31 @@ export async function split(primary, source) {
     return { complete, measured: windows.map(bounds) };
 }
 
+const changes = [];
+export async function watchShrink(primary) {
+    const { displays } = await api.snapshot(keys);
+    const screen = monitors()[displays.findIndex(d => d.id === primary)];
+    const area = template(screen, "Side by side")[1];
+    putSlot(tiles[1], { screen, area, pin: false, owner: "" }, true, {
+        current: () => true, recheck: () => changes.push("recheck"), complete: ok => changes.push(ok)
+    });
+    await wait(2300);
+    return changes;
+}
+
+export async function afterShrink() {
+    const camera = windows[1];
+    const poll = setInterval(() => {
+        // The manager publishes before the asynchronous desktop scan returns.
+        void scanDesktop();
+        positions.get(camera)?.verify?.();
+    }, 100);
+    await wait(1800);
+    clearInterval(poll);
+    if (!await scanDesktop(true)) throw Error("No post-resize desktop snapshot");
+    return { changes, measured: bounds(camera) };
+}
+
 export async function stop() {
     await api.detach();
     disableRuntime();

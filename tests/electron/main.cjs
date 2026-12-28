@@ -2,6 +2,7 @@ const { app, BrowserWindow, ipcMain, screen, session } = require("electron");
 const { readFileSync, writeFileSync } = require("node:fs");
 const { join } = require("node:path");
 const native = require("../../streamWindows/native.ts");
+const visible = process.env.STREAMWINDOWS_ELECTRON_VISIBLE === "1";
 
 app.setPath("userData", __dirname);
 app.setPath("sessionData", __dirname);
@@ -26,11 +27,16 @@ app.whenReady().then(async () => {
         if (url !== "about:blank" || !/^DISCORD_CALL_TILE_POPOUT_QA_(camera|share)$/.test(frameName))
             return { action: "deny" };
         return { action: "allow", overrideBrowserWindowOptions: {
-            show: false, frame: process.argv[2] === "framed", width: 680, height: 400, webPreferences: prefs
+            show: false, frame: process.argv[2] === "framed", width: 680, height: 400,
+            backgroundColor: "#263042", webPreferences: prefs
         } };
     });
     contents.on("did-create-window", (win, details) => {
         win.removeMenu();
+        if (visible) {
+            win.setTitle("StreamWindows · Silent placement test");
+            win.showInactive();
+        }
         children.set(details.frameName, win);
     });
     for (const method of ["snapshot", "move", "pin", "detach"]) ipcMain.handle(method, (event, ...args) => {
@@ -48,13 +54,21 @@ app.whenReady().then(async () => {
         const result = await contents.executeJavaScript(`probe.split(${home.id}, ${source.id})`);
         const native = keys.map(key => {
             const win = children.get(key);
-            if (win.isVisible()) throw Error("A test window became visible");
+            if (win.isVisible() !== visible) throw Error("Unexpected test window visibility");
             return area(win.getBounds());
         });
         cases.push({ source: (source.id === home.id ? "primary" : "secondary") + " " + source.scaleFactor + "×", native, ...result });
     }
+    // Change only the native size after a successful Apply. On Windows the
+    // renderer can include invisible margins in both its origin and size.
+    const camera = children.get(keys[1]);
+    const initial = await contents.executeJavaScript(`probe.watchShrink(${home.id})`);
+    const rect = camera.getBounds();
+    camera.setBounds({ ...rect, width: rect.width - 96, height: rect.height - 96 });
+    const result = await contents.executeJavaScript("probe.afterShrink()");
+    const shrink = { initial, ...result, native: area(camera.getBounds()) };
     await contents.executeJavaScript("probe.stop()");
-    writeFileSync(join(__dirname, "results.json"), JSON.stringify({ primary: area(home.workArea), cases }));
+    writeFileSync(join(__dirname, "results.json"), JSON.stringify({ primary: area(home.workArea), cases, shrink }));
     app.exit(0);
 }).catch(error => {
     console.error(error);

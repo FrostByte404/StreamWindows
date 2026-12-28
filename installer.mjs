@@ -122,6 +122,22 @@ const shipped123 = new Map([
     ["windowState.ts", "dfb83b4dabf0fb60ec93e329a0c5ca9b3754c33399b29ae350f2ec5f6538de26"],
     ["windows.ts", "9f9e6d96d65444541fab47cd207e5556dbccfa9a46bd0daf3915f963d0c8b5d2"]
 ]);
+// Published v1.2.4 (cc42d74), before the late-shrink and layout feedback fixes.
+const shipped124 = new Map([
+    ...shipped123,
+    ["controller.ts", "9aa0196be37f8e895c2bac936f7440b9402b947135470a29de3459a7ffb6379b"],
+    ["diagnostics.ts", "30f5f412f24a1717e6dae6e7196673f4f5c3ddfb25e524b1faa94c0358aa666b"],
+    ["displays.ts", "f575ec312a20c74de4c7c7c6d9ccdf5fcafe63e3d650032c1776c0a95d1b658f"],
+    ["fullscreen.ts", "6af3a21e072a97a3b8c156a594f3e02237e0fc4809b71661d30721d4b25535d8"],
+    ["index.ts", "e58cad296851b750754306ed836e6ff43d71d3da4e132977a52e324fffb6b2d7"],
+    ["layout.ts", "4614b390202ee017e1de5c73f1120d15414382e778bc0205cbad4ba311b0413c"],
+    ["native.ts", "f79bb258e4298dc8b19ccbc054881daf3faf7383a2191131b93ceb4df5032d11"],
+    ["profiles.ts", "225577c48693a5321bc28ebb4170eade48439874a97976df1e6d7c798bdbe10c"],
+    ["shortcuts.ts", "448c2d73366698d1bdb99dcb4c9da1658f587f5192b753c9501157797331e371"],
+    ["ui.tsx", "87af0b9c7146402684089e4aa1580e1f191ea22c1c2ea7b3828a164ffa6574ff"],
+    ["windowState.ts", "4708cb67560d4250329338ef3f82f53b8d0025d0800a4f951025660a49cd103f"],
+    ["windows.ts", "0a772b65d3160d5b543e0c3e3ac4b1200f33cd629417ca203f04b603b78e4f46"]
+]);
 const preview112b = new Map([
     ["index.ts", "b5fa602ee0569b3621f904fa2148f9171aca405037f7e5a4ff8ee1745dc0dcf5"],
     ["layout.ts", "a112e736fa86299400c501f1e5fc0bba5dc5a3d49e1d0fba0f04a1e3942e34f9"],
@@ -258,6 +274,7 @@ export function installedVersion(current) {
     if (matches(shipped07)) return "0.7.0";
     if (matches(shipped05)) return "0.5.0";
     if (matches(inventory(dirname(source)))) return "1.2.4";
+    if (matches(shipped124)) return "1.2.4-stable";
     if (matches(shipped123)) return "1.2.3-stable";
     if (matches(shipped122)) return "1.2.2-stable";
     if (matches(shipped121)) return "1.2.1-stable";

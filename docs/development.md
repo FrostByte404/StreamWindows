@@ -95,6 +95,7 @@ The command `node scripts/check.mjs --call` compiles the current renderer and El
 | 5 | Native and in-window fullscreen, Escape, borderless F11, compact handle, local activation fallback and ownership on shutdown |
 | 8, 11–13 | Camera-only calls, separate camera and share automation, the five-second camera lookup grace period, call changes, independent pins and layout assignments, stale and rejected pin changes, exported pin flags, editing and saving slots with asynchronous scrolling, cancellation and explicit reopen |
 | 11 | Applying Side by side to open and newly opened windows, blocked and delayed edge clamps on either secondary display, desktop helper refusal, delayed outer frames with varying content insets, verification before success and manual overrides |
+| 11 | Late shrinks in either order, frameless margins, updated failure counts, newer feedback and clearing stale layout warnings and confirmations |
 | 3, 8, 14 | Discord amplitude, connection percentages and gain at 1%, 2%, 44%, 100% and 137%, both sliders, stale reads, manual changes, solo, mute, restore, reconnect and voice isolation |
 
 To add a scenario, start with `await call(t, { shares: ["11", "12"], cameras: ["11"] })` in [call.test.mjs](../tests/call.test.mjs). The manager starts open. Use `c.click("Pop out all")` and `await c.advance(1800)` to run the pending store events and React updates. Inspect `c.pop(share("11"))` and `c.pop("11")` for the same fictional participant’s share and camera. [call.mjs](../tests/call.mjs) supplies the in-memory stores and audio connections. [desktop.mjs](../tests/desktop.mjs) supplies the clock, documents, Electron windows and displays.
@@ -108,6 +109,10 @@ The tests inspect DOM state, CSS, volume writes and window coordinates. Real pla
 For a hardware check, set `STREAMWINDOWS_ELECTRON` to the absolute path of a standalone Electron executable. The regression run used Electron 41.2.1. Run `node scripts/check.mjs --electron` with the same esbuild setup as the call suite.
 
 This opens two hidden, silent test windows in a temporary profile. A local page supplies the Discord origin required by the helper. The test blocks external requests. It moves the camera from each connected display to the right half of the primary, then compares both native window rectangles with the plugin measurements and placement results after 6.2 seconds. It repeats the check with and without window frames. Use a 100% primary and 175% and 200% secondaries to reproduce the original mixed-DPI setup. With one display the test reapplies the split on that display.
+
+In each run, the test reapplies the right slot and waits 2.3 seconds. It reduces the window’s width and height by 96 pixels without moving its top-left corner. The manager must withdraw success once and leave the new size alone.
+
+To exercise the visible frameless margins on Windows, set `STREAMWINDOWS_ELECTRON_VISIBLE=1` for the same command. Two silent windows will briefly cover part of the desktop. They close automatically. Leave this variable unset for hidden checks.
 
 ## Test the plugin
 

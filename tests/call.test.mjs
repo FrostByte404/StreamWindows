@@ -575,8 +575,7 @@ for (const refresh of [true, false]) test("simulated call · wait for the 175% s
 
 // Frameless Windows popouts can report an invisible border in the renderer
 // even when the Electron rectangles meet exactly at the shared edge.
-test("simulated call · frameless splits verify and display the native bounds", async t => {
-    const c = await sideBySide(t);
+function useFramelessBounds(c) {
     for (const win of [c.pop(screen), c.pop(camera)]) {
         const set = win.setBounds;
         let rect = win.getBounds();
@@ -602,6 +601,11 @@ test("simulated call · frameless splits verify and display the native bounds", 
         };
         win.resizes.length = 0;
     }
+}
+
+test("simulated call · frameless splits verify and display the native bounds", async t => {
+    const c = await sideBySide(t);
+    useFramelessBounds(c);
     applyTwo(c);
     await c.advance(6000);
     assert.deepEqual(rectangles(c), halves);
@@ -618,6 +622,56 @@ test("simulated call · frameless splits verify and display the native bounds", 
     await c.advance(6000);
     assert.deepEqual(rectangles(c), halves, "Reapplying must not add the invisible margins again");
     assert.match(layoutStatus(c), /Applied Two/);
+});
+
+for (const [style, index] of [["framed", 1], ["frameless", 1], ["frameless", 0]]) {
+    test("simulated call · late shrink at the same native origin, " + style + " slot " + (index + 1), async t => {
+        const c = await sideBySide(t);
+        if (style === "frameless") useFramelessBounds(c);
+        applyTwo(c);
+        await c.advance(2300);
+        assert.deepEqual(rectangles(c), halves);
+        assert.match(layoutStatus(c), /Applied Two/);
+        const win = c.pop(index ? camera : screen);
+        const smaller = { ...halves[index], width: 1184, height: 1296 };
+        const attempts = win.resizes.length;
+        win.setBounds(smaller);
+        await c.advance(3900);
+        assert.deepEqual(win.getBounds(), smaller);
+        assert.equal(win.resizes.length, attempts, "A late shrink cannot trigger another resize");
+        assert.match(layoutStatus(c), /Could not place 1 of 2/);
+    });
+}
+
+for (const first of [0, 1]) test("simulated call · count both late shrinks starting with slot " + (first + 1), async t => {
+    const c = await sideBySide(t);
+    const pair = [c.pop(screen), c.pop(camera)];
+    const smaller = halves.map(rect => ({ ...rect, width: 960, height: 740 }));
+    applyTwo(c);
+    await c.advance(1900);
+    assert.match(layoutStatus(c), /Applied Two/);
+    pair[first].setBounds(smaller[first]);
+    await c.advance(1400);
+    assert.match(layoutStatus(c), /Could not place 1 of 2/);
+    pair[1 - first].setBounds(smaller[1 - first]);
+    await c.advance(2700);
+    assert.deepEqual(rectangles(c), smaller);
+    assert.match(layoutStatus(c), /Could not place 2 of 2/);
+});
+
+test("simulated call · a late failure count leaves newer feedback alone", async t => {
+    const c = await sideBySide(t);
+    applyTwo(c);
+    await c.advance(1900);
+    c.pop(screen).setBounds({ ...halves[0], width: 960 });
+    await c.advance(1200);
+    assert.match(layoutStatus(c), /Could not place 1 of 2/);
+    c.click("Find displays");
+    await c.advance(300);
+    assert.match(layoutStatus(c), /Detected 3 desktop displays/);
+    c.pop(camera).setBounds({ ...halves[1], height: 740 });
+    await c.advance(2600);
+    assert.match(layoutStatus(c), /Detected 3 desktop displays/);
 });
 
 test("simulated call · a covered camera can move with stale renderer coordinates", async t => {
@@ -1594,6 +1648,74 @@ test("simulated call · custom slots fill free quarters on the selected display 
     c.click("Add custom slot");
     assert.deepEqual(positions(1), [[50, 0], [0, 0]]);
     assert.equal(positions(0).length, 3);
+});
+
+async function fullDraft(t) {
+    const c = await call(t);
+    c.click("Find displays");
+    await c.advance(1100);
+    c.click("Layouts");
+    c.click("Design layout");
+    for (let i = 0; i < 5; i++) c.click("Add custom slot");
+    assert.match(layoutStatus(c), /No room on this display/);
+    return c;
+}
+
+test("simulated call · freeing a quarter retires the full display warning", async t => {
+    const c = await fullDraft(t);
+    const count = () => manager(c).querySelectorAll(".vc-sw-preview button").length;
+    c.input(manager(c).querySelector('[aria-label="Selected slot"]'), "0");
+    c.click("Remove slot");
+    assert.equal(count(), 3);
+    assert.doesNotMatch(layoutStatus(c), /No room/);
+    c.click("Add custom slot");
+    assert.equal(count(), 4);
+    c.click("Cancel");
+    c.click("Streams");
+    await c.advance(1000);
+    assert.doesNotMatch(layoutStatus(c), /No room/);
+});
+
+for (const action of ["Cancel", "Streams", "Remove slot"]) {
+    test("simulated call · dismiss the slot warning on " + action, async t => {
+        const c = await fullDraft(t);
+        c.click(action);
+        assert.doesNotMatch(layoutStatus(c), /No room/);
+        if (action === "Streams") {
+            c.click("Layouts");
+            assert.equal(manager(c).querySelectorAll(".vc-sw-preview button").length, 4);
+            assert.doesNotMatch(layoutStatus(c), /No room/);
+        }
+    });
+}
+
+test("simulated call · editing slots leaves newer display feedback visible", async t => {
+    const c = await fullDraft(t);
+    c.click("Find displays");
+    await c.advance(1100);
+    c.click("Remove slot");
+    c.click("Cancel");
+    assert.match(layoutStatus(c), /Detected \d+ desktop displays/);
+});
+
+test("simulated call · deleting the last layout replaces its save confirmation", async t => {
+    const c = await call(t);
+    c.click("Layouts");
+    c.click("Design layout");
+    c.input(manager(c).querySelector('[aria-label="Design name"]'), "Split");
+    c.input(manager(c).querySelector('[aria-label="Template for display 1"]'), "Side by side");
+    c.click("Save layout");
+    assert.match(layoutStatus(c), /Layout saved/);
+    assert.equal(c.report().layouts, 1);
+    c.click("Delete");
+    c.click("Cancel");
+    assert.equal(c.report().layouts, 1);
+    assert.doesNotMatch(layoutStatus(c), /deleted/);
+    c.click("Delete");
+    c.click("Delete layout");
+    await c.advance(1000);
+    assert.equal(c.report().layouts, 0);
+    assert.equal(layoutStatus(c), "Layout deleted.");
 });
 
 test("simulated call · selected layout slot identifies owner and display beside its controls", async t => {

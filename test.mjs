@@ -2875,6 +2875,22 @@ managerTest("layout drafts survive switching pages and are discarded by Cancel",
     });
 });
 
+managerTest("resizing a full layout clears its warning and makes the new gap usable", async()=>{
+    await withManager(false,({click,document,sync,window})=>{
+        click("Layouts"); click("Design layout");
+        for(let i=0;i<5;i++) click("Add custom slot");
+        const footer=document.querySelector("#vc-stream-windows-manager footer");
+        assert.match(footer.textContent,/No room/);
+        const width=document.querySelectorAll(".vc-sw-dimensions input")[2];
+        width.value=String(Math.floor(width.valueAsNumber/2));
+        sync(()=>width.dispatchEvent(new window.FocusEvent("focusout",{bubbles:true})));
+        assert.doesNotMatch(footer.textContent,/No room/);
+        click("Add custom slot");
+        assert.equal(document.querySelector('[aria-label="Selected slot"]').options.length,5);
+        assert.doesNotMatch(footer.textContent,/No room/);
+    });
+});
+
 test("portable display order follows the editor even when the second display was designed first",async()=>{
     const f=fixture(); await settled(); f.flush();
     const m=inside(f,"model");
