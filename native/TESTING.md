@@ -20,7 +20,10 @@ Check Finder and the Dock on macOS, and Explorer, the title bar and the taskbar 
 ## Interface regression checks
 
 - Start with two client folders and check **Choose source…** opens the right client in Advanced. Cancel the picker and verify no changes. Try a missing Discord folder, missing Git and a generic scan failure. Each offers one relevant action.
-- Check **Connected** shows **Open Discord** with no quit reminder. Check that **Details** contains the exact build string. A failed repair should reveal the log. Switch between Repair, Build only and Restore and check the primary button, path controls and explanation.
+- In light and dark appearances, compare a new install, upgrade and connected client. Check the installed and bundled versions, channel, **Show path** and exact build in **Details**. Only a recognized Discord loader should show **Detected**. Verify that **Open Discord** names the right settings path and labels the default manager shortcut.
+- Leave Discord open, then quit and choose **Check again**. Check that the same client and installation stay selected. No install should start without a separate confirmation. A separate **Build only** checkout should still work.
+- In Advanced, start with no source. Check Repair, Remove, Update client and both restore actions ask for a source first. Install and Build only must still allow a new copy. Keyboard-select two long paths, including same-named folders under different parents. Compare the visible names, copied paths and confirmation. Cancel and verify no changes.
+- Check Install, Build only, Repair and Restore show the current operation without a step count. Repair skips building. Build only and Restore skip connecting. A worker exit of 21 should preserve the verified build and open **Details** for a connection retry. Exit 20 should offer a rebuild. Only show tool or permission help for the corresponding problem.
 - Run `node scripts/check.mjs --appearance` with the [browser dependencies](../docs/development.md#simulated-discord-calls) for layout, keyboard, contrast and click-through checks.
 
 ## Manual checks on both systems

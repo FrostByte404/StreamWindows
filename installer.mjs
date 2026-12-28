@@ -452,14 +452,17 @@ export function verifyRenderer(name, dist, action = "install") {
     if (!valid) throw Error("Unexpected StreamWindows version in " + renderer + " or " + patcher);
 }
 
-export function buildDesktop(project, action) {
+export function buildDesktop(project, action, progress = () => {}) {
     const env = buildEnvironment(project);
     const pnpm = (...args) => packageTool("pnpm", args, project.root, env);
+    progress("dependencies");
     console.log("Installing dependencies from the lockfile…");
     replaceAndBuild(project, () => {
         pnpm("install", "--frozen-lockfile");
+        progress("build");
         console.log("Building " + project.name + "…");
         pnpm("build");
+        progress("verify");
     }, undefined, action === "rollback", action === "remove");
 }
 

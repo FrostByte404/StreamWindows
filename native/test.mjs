@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { cpSync, renameSync, readdirSync, realpathSync, mkdirSync, mkdtempSync, writeFileSync, readFileSync, existsSync, rmSync, copyFileSync, linkSync, symlinkSync } from "node:fs";
-import { join, dirname } from "node:path";
+import { join, dirname, delimiter } from "node:path";
 import { tmpdir } from "node:os";
 import { fileURLToPath } from "node:url";
 import { checkRunning, reviewClient, updateClient, restoreClient, apply, targetAt, plan, recoveryHint } from "./worker.mjs";
@@ -215,9 +215,9 @@ importers:
         if (argv[0] === "build") f.build();
         return { status: 0 };
     });
-    function run() {
+    function run(progress) {
         syncBuiltinESMExports();
-        try { buildDesktop(project, "build"); }
+        try { buildDesktop(project, "build", progress); }
         finally {
             stub.mock.restore();
             syncBuiltinESMExports();
@@ -227,6 +227,17 @@ importers:
     }
     return { calls, plugin: f.plugin, run };
 }
+
+test("installer phases describe the build and stop before verification on failure", t => {
+    for (const fail of [false, true]) {
+        const f = pnpmFixture(t, "Equicord", "12.28.0", fail);
+        const phases = [];
+        const run = () => f.run(phase => phases.push(phase));
+        if (fail) assert.throws(run, /install --frozen-lockfile failed/);
+        else run();
+        assert.deepEqual(phases, fail ? ["dependencies"] : ["dependencies", "build", "verify"]);
+    }
+});
 
 test("pnpm uses Equicord's verified pin when the lockfile still records the previous pnpm", t => {
     const f = pnpmFixture(t, "Equicord", "12.28.0");
@@ -262,6 +273,8 @@ for(const name of ["Vencord","Equicord"]) for(const windows of [false,true]) {
         f.point(f.loader);
         assert.equal(f.check().action,"ready");
         assert.equal(f.check().version,"1.2.0");
+        assert.equal(f.check().detected, true);
+        assert.equal(plan({ ...f.config, SW_CLIENT:name, SW_DETECT:"0" }, dirname(f.root), windows).detected, false);
         rmSync(f.renderer); assert.equal(f.check().action,"rebuild");
         if (name==="Equicord") {
             f.config.SW_DETECT="0";
@@ -325,6 +338,7 @@ for (const name of ["Vencord", "Equicord"]) test("source recovery keeps the dete
     const probe = () => execFileSync(process.execPath, [fileURLToPath(new URL("./worker.mjs", import.meta.url))],
         { env, encoding: "utf8", timeout: 30000 }).trim().split("|");
     assert.deepEqual(probe().slice(0, 3), ["SWPLAN", "ready", name]);
+    assert.equal(probe()[6], "detected");
     const blocked = reason => {
         const fields = probe();
         assert.match(fields[5], reason);
@@ -341,6 +355,30 @@ for (const name of ["Vencord", "Equicord"]) test("source recovery keeps the dete
     assert.equal(readFileSync(f.file, "utf8"), loader);
 });
 
+test("a denied write offers permission help without changing the Discord files", t => {
+    const f = fixture(t, "Vencord", process.platform === "win32");
+    const home = join(f.root, "Test User");
+    mkdirSync(home);
+    // Simulate the permission check on an otherwise valid fake Discord app.
+    const denied = join(home, "deny.cjs");
+    writeFileSync(denied, `const fs = require("node:fs"), access = fs.accessSync;
+        fs.accessSync = (path, mode) => {
+            if (path === ${JSON.stringify(f.resources)} && mode === fs.constants.W_OK)
+                throw Object.assign(Error("Access denied"), { code:"EACCES" });
+            return access(path, mode);
+        };
+        require("node:module").syncBuiltinESMExports();`);
+    const result = childProcess.spawnSync(process.execPath, ["--require", denied, fileURLToPath(new URL("./worker.mjs", import.meta.url))], {
+        env:{ ...process.env, HOME:home, LOCALAPPDATA:home, SW_ACTION:"probe", SW_REVIEW:"0",
+            SW_CLIENT:"Vencord", SW_DETECT:"0", SW_DISCORD:f.location },
+        encoding:"utf8", timeout:30000
+    });
+    assert.equal(result.status, 0, result.stderr);
+    assert.equal(result.stderr.trim(), "SWHELP|permission");
+    assert.match(result.stdout, /SWPLAN\|blocked\|Vencord\|\|Unknown\|.*\|rescan/);
+    assert.equal(readFileSync(f.file, "utf8"), "original");
+});
+
 test("a missing Discord installation offers location recovery on either platform", t => {
     for (const windows of [true, false]) {
         const f = fixture(t, "Vencord", windows);
@@ -349,16 +387,28 @@ test("a missing Discord installation offers location recovery on either platform
     }
 });
 
+// Probes and connection repairs only need npm's version. Use the running Node
+// and a local version check so a Node-only test host never downloads a runtime.
+function desktopEnv(f, action) {
+    const home = join(dirname(f.location), "Test User");
+    mkdirSync(home);
+    if (process.platform === "win32") {
+        writeFileSync(join(home, "npm.cmd"), '@if not "%~1"=="--version" exit /b 1\r\n@echo 11.0.0\r\n@exit /b 0\r\n');
+    } else {
+        writeFileSync(join(home, "npm"), '#!/bin/sh\n[ "$1" = --version ] || exit 1\necho 11.0.0\n', { mode: 0o755 });
+    }
+    return { ...process.env, PATH:[home, dirname(process.execPath), process.env.PATH].join(delimiter),
+        HOME:home, LOCALAPPDATA:home, SW_CLIENT:"Vencord", SW_RUNNING:"[]", SW_REVIEW:"0",
+        SW_ACTION:action, SW_DETECT:"1", SW_DISCORD:f.location, SW_SOURCE:action === "probe" ? "" : f.root };
+}
+
 // Exercise the real shell/batch entry point on the native build hosts. Use
 // isolated data directories and a fake, unmodified Discord installation.
 if (["win32","darwin"].includes(process.platform)) {
     test("desktop launcher returns a read-only setup recommendation", t => {
         const windows=process.platform==="win32";
         const f=fixture(t,"Vencord",windows);
-        const home=join(f.root,"Test User");
-        mkdirSync(home);
-        const env={...process.env,HOME:home,LOCALAPPDATA:home,SW_CLIENT:"Vencord",
-            SW_ACTION:"probe",SW_DETECT:"1",SW_DISCORD:f.location,SW_SOURCE:""};
+        const env = desktopEnv(f, "probe"), home = env.HOME;
         const cmd=windows ? process.env.ComSpec : "/bin/bash";
         const args=windows ? ["/d","/c","Setup.cmd","--desktop"] : ["Setup.command","--desktop"];
         const probe=()=>execFileSync(cmd,args,{cwd:fileURLToPath(new URL("../",import.meta.url)),env,encoding:"utf8",timeout:30000});
@@ -426,6 +476,17 @@ function updateFixture(t, name) {
     const update = overrides => updateClient(f.root,name,from,revision,{...options,...overrides});
     return {...f,update,parent,from,revision,options,other};
 }
+
+test("installer phases distinguish a client switch from an offline restore", t => {
+    const f = updateFixture(t, "Equicord");
+    const phases = [];
+    const progress = phase => phases.push(phase);
+    f.update({ progress });
+    assert.deepEqual(phases, ["download", "switch"]);
+    phases.length = 0;
+    restoreClient(f.root, "Equicord", f.parent, progress);
+    assert.deepEqual(phases, ["restore"]);
+});
 
 for (const name of ["Vencord","Equicord"]) {
     test(name+" previews a revision, builds alongside the existing client and restores offline", t => {
@@ -960,20 +1021,49 @@ for (const name of ["Vencord","Equicord"]) {
 }
 
 if (["win32","darwin"].includes(process.platform)) {
+    test("desktop launcher retries a verified managed build without rebuilding or changing targets", t => {
+        const windows = process.platform === "win32";
+        const f = managedFixture(t, "Equicord", windows);
+        f.copy(); f.build();
+        const env = desktopEnv(f, "auto");
+        const source = join(dataFolder(process.platform, env.HOME, env.HOME), "clients", "Equicord-beta");
+        cpSync(f.root, source, { recursive:true });
+        Object.assign(env, { SW_CLIENT:"Equicord", SW_PLAN:"link", SW_SOURCE:source, SW_DETECT:"0" });
+        const target = join(source, "dist", "desktop");
+        const renderer = join(target, "renderer.js");
+        const original = readFileSync(renderer);
+        const wrapper = join(source, "scripts/runInstaller.mjs");
+        const run = () => childProcess.spawnSync(windows ? process.env.ComSpec : "/bin/bash",
+            windows ? ["/d","/c","Setup.cmd","--desktop"] : ["Setup.command","--desktop"],
+            { cwd:fileURLToPath(new URL("../",import.meta.url)), env, encoding:"utf8", timeout:30000 });
+        writeFileSync(wrapper, "process.exitCode=1;");
+        const stopped = run();
+        assert.equal(stopped.status, 21, stopped.stderr);
+        assert.equal(readFileSync(f.file, "utf8"), "original");
+        const loader = "require(" + JSON.stringify(target) + ")";
+        writeFileSync(wrapper, `import { writeFileSync } from "node:fs";
+            writeFileSync(${JSON.stringify(f.backup)}, "original");
+            writeFileSync(${JSON.stringify(f.file)}, ${JSON.stringify(loader)});`);
+        const retry = run();
+        assert.equal(retry.status, 0, retry.stderr);
+        assert.deepEqual([...retry.stdout.matchAll(/^SWPHASE\|(\w+)\s*$/gm)].map(m => m[1]), ["checks","verify","connect"]);
+        assert.equal(targetAt(f.location, "Equicord", windows).loader, target);
+        assert.deepEqual(readFileSync(renderer), original);
+    });
+
     test("desktop launcher propagates rebuild and repair outcomes without changing Discord",t=>{
         const windows=process.platform==="win32";
         const f=managedFixture(t,"Vencord",windows);
         f.copy();
-        const home=join(f.root,"Test User");
-        mkdirSync(home);
-        const env={...process.env,HOME:home,LOCALAPPDATA:home,SW_CLIENT:"Vencord",SW_RUNNING:"[]",
-            SW_ACTION:"link",SW_DISCORD:f.location,SW_SOURCE:f.root};
+        const env = desktopEnv(f, "link");
         const cmd=windows ? process.env.ComSpec : "/bin/bash";
         const args=windows ? ["/d","/c","Setup.cmd","--desktop"] : ["Setup.command","--desktop"];
         const run=()=>execFileSync(cmd,args,{cwd:fileURLToPath(new URL("../",import.meta.url)),env,
             stdio:"pipe",encoding:"utf8",timeout:30000});
+        const phases = text => [...text.matchAll(/^SWPHASE\|(\w+)\s*$/gm)].map(m => m[1]);
         assert.throws(run,err=>{
             assert.equal(err.status,20);
+            assert.deepEqual(phases(err.stdout), ["checks", "verify"]);
             assert.match(err.stderr,/Rebuild required/);
             assert.doesNotMatch(err.stderr,/Repair connection/);
             return true;
@@ -982,9 +1072,13 @@ if (["win32","darwin"].includes(process.platform)) {
         writeFileSync(join(f.root,"scripts/runInstaller.mjs"),"process.exitCode=1;");
         assert.throws(run,err=>{
             assert.equal(err.status,21);
+            assert.deepEqual(phases(err.stdout), ["checks", "verify", "connect"]);
             assert.match(err.stderr,/Repair connection/);
+            assert.doesNotMatch(err.stderr,/SWHELP\|permission/);
             return true;
         });
         assert.equal(readFileSync(f.file,"utf8"),"original");
+        f.point(f.loader);
+        assert.deepEqual(phases(run()), ["checks", "verify", "connect"]);
     });
 }

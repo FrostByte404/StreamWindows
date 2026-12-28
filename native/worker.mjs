@@ -107,11 +107,13 @@ class SetupFailure extends Error {
         this.exitCode = exitCode;
     }
 }
-export function apply(project, target, run = spawnSync, windows = win) {
+export function apply(project, target, run = spawnSync, windows = win, progress = () => {}) {
+    progress("verify");
     try { verifyRenderer(project.name, project.dist); }
     catch (e) {
         throw new SetupFailure(20, "Rebuild required. " + e.message + ". Choose Install or update to rebuild and reconnect.", e);
     }
+    progress("connect");
     try { connectVerified(project, target, run, windows); }
     catch (e) {
         throw new SetupFailure(21, "Connection failed. " + e.message + (denied(e) ? " " + permissionHint : "") +
@@ -158,11 +160,6 @@ function readyBuild(project) {
         return true;
     } catch { return false; }
 }
-function checkWrite(target) {
-    // macOS may still request App Management permission during an actual rename.
-    try { accessSync(target.resources, constants.W_OK); }
-    catch { throw Error(permissionHint); }
-}
 export function plan(config, parent = dirname(managed("Vencord")), windows = win) {
     let name = config.SW_CLIENT;
     if (!Object.hasOwn(clients, name)) throw Error("Choose Vencord or Equicord.");
@@ -190,7 +187,7 @@ export function plan(config, parent = dirname(managed("Vencord")), windows = win
     const found = existsSync(root);
     if (found && (!matching.length || !same(realpathSync(root), root, windows)))
         throw sourceProblem("The managed folder is incomplete or linked. Choose a trusted source.");
-    if (!current) checkWrite(target);
+    if (!current) accessSync(target.resources, constants.W_OK);
     let project = null;
     if (found) {
         try { project = inspect(root, name); }
@@ -202,7 +199,10 @@ export function plan(config, parent = dirname(managed("Vencord")), windows = win
         }
     }
     const version = project ? installedVersion(project.installed) : "None";
-    const result = (action, message) => ({ action, name, source: found ? basename(root) : "", version, message });
+    const result = (action, message) => ({
+        action, name, source: found ? basename(root) : "", version, message,
+        detected: config.SW_DETECT === "1" && target.kind === name
+    });
     if (project && readyBuild(project)) {
         if (current) return result("ready", "Open Discord and enable StreamWindows in Plugins.");
         return result("link", "The build is ready. Reconnect it to Discord without rebuilding.");
@@ -210,7 +210,7 @@ export function plan(config, parent = dirname(managed("Vencord")), windows = win
     if (project) accessSync(project.root, constants.W_OK);
     if (version === "1.2.0") return result("rebuild", "The build is missing or incomplete. Rebuild it, then reconnect.");
     if (version !== "None") return result("update", "Back up and update the existing plugin. Your settings stay in place.");
-    return result("install", found ? "Add StreamWindows to the selected build." : "Set up a new managed copy of " + name + " and connect it to Discord.");
+    return result("install", found ? "Add StreamWindows to the selected build." : "Setup will download " + name + ", build it and connect it to Discord.");
 }
 function probe(config) {
     try {
@@ -219,9 +219,12 @@ function probe(config) {
             console.log(["SWCLIENT", review.current, review.revision, review.tested ? "tested" : "unverified"].join("|"));
             return;
         }
-        const { action, name, source, version, message } = plan(config);
-        console.log(["SWPLAN", action, name, source, version, message].join("|"));
+        const { action, name, source, version, message, detected } = plan(config);
+        const fields = ["SWPLAN", action, name, source, version, message];
+        if (detected) fields.push("detected");
+        console.log(fields.join("|"));
     } catch (error) {
+        if (denied(error)) console.error("SWHELP|permission");
         const message = denied(error) ? permissionHint : error.message;
         const recovery = ["source", "discord"].includes(error.recovery) ? error.recovery : "rescan";
         console.log(["SWPLAN", "blocked", error.client ?? config.SW_CLIENT, "", "Unknown", message.replace(/[\r\n|]/g, " "), recovery].join("|"));
@@ -324,6 +327,7 @@ function swapClient(root, replacement, saved, verify, move = renameSync) {
 
 export function updateClient(folder, name, from, revision, options = {}) {
     const parent = options.parent ?? join(base, "clients");
+    const { progress = () => {} } = options;
     const root = managedRoot(folder, name, parent);
     const before = snapshotClient(root, name);
     if (before.revision !== from || !/^[0-9a-f]{40}$/.test(revision))
@@ -334,6 +338,7 @@ export function updateClient(folder, name, from, revision, options = {}) {
     }
     const storage = mkdtempSync(join(parent, ".sw-" + basename(root) + "-" + Date.now() + "-"));
     const next = join(storage, "candidate"), saved = join(storage, "previous");
+    progress("download");
     console.log("Staging update in " + storage);
     (options.checkout ?? checkoutClient)(name, next, revision);
     const project = inspect(next, name);
@@ -344,19 +349,21 @@ export function updateClient(folder, name, from, revision, options = {}) {
         cpSync(join(extras, item), join(next, "src", "userplugins", item),
             { recursive: true, force: false, errorOnExist: true });
     }
-    (options.build ?? buildDesktop)(project, "build");
+    (options.build ?? buildDesktop)(project, "build", progress);
     verifyRenderer(name, project.dist);
     const after = snapshotClient(next, name);
     if (after.revision !== revision || after.plugin !== "1.2.0") throw Error("Staged build verification failed.");
     checkUnchanged(root, name, before);
     writeFileSync(join(storage, "snapshot.json"), JSON.stringify(before), { flag: "wx", mode: 0o600 });
+    progress("switch");
     console.log("Verifying the new client and retaining the previous build…");
     swapClient(root, next, saved, () => checkUnchanged(root, name, after), options.move);
     console.log("Previous client: " + saved);
     console.log(name + " updated to " + revision.slice(0, 10) + ". Restart Discord to try it.");
 }
 
-export function restoreClient(folder, name, parent = join(base, "clients")) {
+export function restoreClient(folder, name, parent = join(base, "clients"), progress = () => {}) {
+    progress("restore");
     const root = managedRoot(folder, name, parent);
     const prefix = ".sw-" + basename(root) + "-";
     const storage = readdirSync(parent).filter(item => item.startsWith(prefix)
@@ -422,10 +429,13 @@ export function main(config = process.env) {
     if (!Object.hasOwn(clients, name) || !["auto","install","link","build","remove","rollback","client","restore"].includes(action))
         throw Error("Choose a client and a task in StreamWindows Installer.");
     if (!["darwin", "win32"].includes(process.platform)) throw Error("Use Windows or macOS.");
+    // Phase markers describe work in progress. Only the worker exit code confirms a result.
+    const progress = phase => console.log("SWPHASE|" + phase);
+    progress("checks");
     console.log("Checking the selected installation…");
     checkRunning(config);
-    if (action === "restore") return restoreClient(requested, name);
-    if (action === "client") return updateClient(requested, name, config.SW_FROM, config.SW_REVISION);
+    if (action === "restore") return restoreClient(requested, name, undefined, progress);
+    if (action === "client") return updateClient(requested, name, config.SW_FROM, config.SW_REVISION, { progress });
     if (action === "auto") {
         // Recheck after confirmation. Never silently turn repair into a rebuild.
         const next = plan({ ...config, SW_DETECT:"0" });
@@ -447,18 +457,19 @@ export function main(config = process.env) {
     if (target && (!target.loader || !same(target.loader, expected({name,dist:join(folder,"dist")})))) {
         // This is an advisory check only. The OS may still defer its privacy
         // decision until the client installer attempts an actual change.
-        checkWrite(target);
+        accessSync(target.resources, constants.W_OK);
     }
+    if (fresh) progress("download");
     const root = fresh ? clone(name) : realpathSync(folder);
     console.log("Selected source: " + root);
     const project = inspect(root, name);
     if (action !== "link") {
         console.log("Checking the package manager…");
-        buildDesktop(project, action);
+        buildDesktop(project, action, progress);
     }
     if (connect) {
         console.log("Verifying the Discord connection…");
-        apply(project, target);
+        apply(project, target, undefined, win, progress);
     }
     const done = {
         install: "Connected. Reopen Discord and enable StreamWindows in Plugins.",
@@ -482,6 +493,7 @@ if (process.argv[1] && pathToFileURL(resolve(process.argv[1])).href === import.m
             if (SW_DISCORD && ["auto", "link", "install"].includes(SW_ACTION)) disconnect = acquireLock(SW_DISCORD);
             main();
         } catch (e) {
+            if (denied(e) || (e.cause && denied(e.cause))) console.error("SWHELP|permission");
             console.error("Next step: " + recoveryHint(e));
             console.error("Setup stopped. " + e.message + (denied(e) ? " " + permissionHint : ""));
             process.exitCode = e instanceof SetupFailure ? e.exitCode : 1;

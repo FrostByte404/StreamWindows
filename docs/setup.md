@@ -90,10 +90,13 @@ Choose **Check for updates** in either installer to query GitHub for the latest 
 
 The [download verification commands](#verify-your-download) above are for the published v1.1.5 files. The v1.2.0 source build recognizes an unchanged v1.1.5 installation and earlier supported releases. It verifies the renderer and desktop helper together.
 
-- **Choose source…** opens Advanced for the detected client when more than one build matches. **Locate Discord…** opens the installation picker. Check the paths in the confirmation before continuing.
-- **Details** shows the exact detected build and setup history. It opens automatically after a failed operation. Use **Open full log** on Windows or **Show full log** on Mac for the last setup log. Review private paths before sharing logs.
-- **Build only** disables the Discord location and **Locate…**. It can still change a connected checkout. Quit Discord before rebuilding the copy it uses. Switch back to **Standard** for a fresh check.
-- **Repair connection** requires a verified v1.2.0 build. **Restore 0.3.0** requires an unchanged v1.2.0 installation and a verified backup.
+- **Standard** compares the installed plugin with the copy included in the installer. **Detected** means the scan identified the client in the Discord loader. Use **Show path** to check or copy a folder. **Check for updates** is a separate GitHub lookup.
+- When Discord is running, choose **Quit Discord** in the Windows tray or press Command-Q in Discord on Mac. **Check again** checks the same selection. Review the paths and confirm separately to start setup.
+- **Choose source…** opens Advanced for the detected client when more than one build matches. **Locate Discord…** opens the installation picker. For **Repair connection**, **Remove plugin**, client updates and both restore actions, choose an existing source first.
+- **Build only** hides the Discord location. It can still change a connected checkout. Quit Discord before rebuilding the copy it uses. Switch back to **Standard** for a fresh check.
+- Setup names the current operation. Wait for the result before reopening Discord. **Details** shows the exact detected build and opens automatically after a failed operation. Use **Open full log** on Windows or **Show full log** on Mac for the last setup log. Review private paths before sharing logs.
+- **Repair connection** reuses a verified v1.2.0 build. If verification failed, use **Rebuild and repair**. **Restore 0.3.0** requires an unchanged v1.2.0 installation and a verified backup.
+- Once connected, choose **Open Discord** and enable StreamWindows under **Settings → Vencord or Equicord → Plugins**. The default manager shortcut is **Ctrl+Alt+M** on Windows or **Control+Command+M** on Mac.
 
 ## Standard setup in v1.1.5
 

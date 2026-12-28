@@ -94,6 +94,7 @@ if not exist "%SW_ZIP%" goto download
 call :verify
 if not errorlevel 1 goto extract
 :download
+if /i "%SW_MODE%"=="desktop" echo SWPHASE^|runtime
 echo Fetching the Windows %SW_ARCH% archive from nodejs.org ...
 "%SystemRoot%\System32\curl.exe" --fail --location --proto "=https" --proto-redir "=https" --retry 2 --connect-timeout 20 --max-time 300 --output "%SW_ZIP%" "https://nodejs.org/download/release/v%SW_NODE%/%SW_FOLDER%.zip"
 if errorlevel 1 goto nodeerror

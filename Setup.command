@@ -73,6 +73,7 @@ if ! node_ok; then
     [ ! -e "$cache/$folder" ] || fail "The portable Node directory is incomplete. Move it aside and try again: $cache/$folder"
     mkdir -p "$cache"
     stage=$(mktemp -d "$cache/.node-XXXXXXXX")
+    if [ "$mode" = desktop ]; then echo "SWPHASE|runtime"; fi
     echo "Downloading Node.js $version for $arch from nodejs.org..."
     curl --fail --location --proto '=https' --proto-redir '=https' --retry 2 --connect-timeout 20 --max-time 300 \
         --output "$stage/node.tar.gz" "https://nodejs.org/dist/v$version/$folder.tar.gz"
