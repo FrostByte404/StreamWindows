@@ -101,7 +101,7 @@ Each job verifies the renderer and desktop patcher. The simulation bundles that 
 
 Each client runs twice with fresh profiles. The [report checks](../tests/hosted/contract.mjs) require matching call counts and scenario lists, all four frame styles and complete desktop checks. The Electron scenario covers video rendering, snapping, manager priority, Tile, fullscreen and cleanup. It must detect an intentionally exposed seam, a covered manager and a missing share. An unreadable desktop fails the job.
 
-When investigating volume or snapping, also run [the simulated calls](#simulated-discord-calls). The Electron mix scenario starts the shares at equal levels. Its camera check stops before the next move of the share. The deterministic cases cover different starting levels and follow-up movement after detachment.
+The Electron mix scenario starts three shares at 44%, 100% and 137%. It checks each level before Solo, during Solo and after **Restore mix**. The Electron camera check stops before the next move of the share. Run [the simulated calls](#simulated-discord-calls) to check that a detached camera stays put when the share moves again.
 
 Treat this as source-level integration. The built client bundles are verified separately. Keep the [live checklist](../native/TESTING.md) for Discord API changes, actual subscriptions, codec and device behavior, physical drags and mixed-DPI displays.
 
