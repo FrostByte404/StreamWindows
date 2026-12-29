@@ -1,4 +1,6 @@
 const { app, BrowserWindow, ipcMain, screen, session } = require("electron");
+const assert = require("node:assert/strict");
+const { setTimeout: wait } = require("node:timers/promises");
 const { execFileSync } = require("node:child_process");
 const { readFileSync, writeFileSync } = require("node:fs");
 const { join } = require("node:path");
@@ -70,6 +72,52 @@ app.whenReady().then(async () => {
     camera.setBounds({ ...rect, width: rect.width - 96, height: rect.height - 96 });
     const result = await contents.executeJavaScript("probe.afterShrink()");
     const shrink = { initial, ...result, native: area(camera.getBounds()) };
+    // Exercise real window parenting and follow events. Only the manual
+    // gesture boundary is simulated. Never move the user's mouse.
+    const stream = children.get(keys[0]);
+    const pinned = camera.isAlwaysOnTop();
+    const originalParent = camera.getParentWindow();
+    stream.setBounds({ x: home.workArea.x + 20, y: home.workArea.y + 20, width: 900, height: 600 });
+    await contents.executeJavaScript("probe.enableSnapping()");
+    const corner = () => {
+        const { x, y, width, height } = stream.getBounds();
+        return { x: x + width - 260, y: y + height - 160, width: 260, height: 160 };
+    };
+    async function until(ready, message) {
+        for (let i = 0; i < 60; i++) {
+            if (ready()) return;
+            await wait(25);
+        }
+        assert.ok(ready(), message);
+    }
+    const attached = (tolerance = 0) => {
+        const actual = camera.getBounds();
+        return camera.getParentWindow() === stream &&
+            Object.entries(corner()).every(([field, value]) => Math.abs(actual[field] - value) <= tolerance);
+    };
+    async function snap() {
+        const near = { ...corner(), x: corner().x - 6 };
+        camera.emit("will-move", {}, near);
+        camera.setBounds(near);
+        camera.emit("moved");
+        await until(attached, "Camera did not attach to the stream");
+    }
+    await snap();
+    stream.setBounds({ ...stream.getBounds(), x: home.workArea.x + 100, width: 830, height: 520 });
+    await until(attached, "Camera lost its corner after move and resize");
+    for (const { workArea } of [...others, home]) {
+        stream.setBounds({ x: workArea.x + 30, y: workArea.y + 30, width: 820, height: 510 });
+        await until(() => attached(1), "Camera lost its corner across displays");
+    }
+    await contents.executeJavaScript("probe.stop()");
+    assert.ok(camera.getParentWindow() === originalParent);
+    assert.equal(camera.isAlwaysOnTop(), pinned);
+    await contents.executeJavaScript("probe.enableSnapping()");
+    await snap();
+    stream.close();
+    await until(() => stream.isDestroyed(), "The share did not close");
+    assert.ok(!camera.isDestroyed(), "Closing the share also closed the camera");
+    assert.ok(camera.getParentWindow() === originalParent);
     await contents.executeJavaScript("probe.stop()");
     writeFileSync(join(__dirname, "results.json"), JSON.stringify({ primary: area(home.workArea), cases, shrink }));
     app.exit(0);

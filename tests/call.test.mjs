@@ -716,7 +716,7 @@ for (const delay of [650, 4450]) test("simulated call · Tile windows includes a
     assert.deepEqual(painted(c.pop(share("13")).getBounds()), { x: 0, y: 696, width: 2560, height: 696 });
 });
 
-for (const delay of [650, 4450]) test("simulated call · returning one window during Tile leaves the remaining pair recoverable at " + delay + " ms", async t => {
+async function startPendingTile(t, delay, beforeReturn = 140) {
     const { c } = await freshGroup(t, 2, { wait: 310, scanDelay: 1200 });
     c.watch("13");
     await c.advance(170);
@@ -724,9 +724,20 @@ for (const delay of [650, 4450]) test("simulated call · returning one window du
     c.click("Pop out", c.card(share("13")));
     await c.advance(80);
     c.click("Tile windows");
-    await c.advance(140);
+    await c.advance(beforeReturn);
+    return c;
+}
+
+async function returnDuringTile(t, delay, closeDelay = 0) {
+    const c = await startPendingTile(t, delay);
     const returned = c.pop(share("12"));
+    c.state.closeDelay = closeDelay;
     c.click("Return", c.card(share("12")));
+    return { c, returned };
+}
+
+for (const delay of [650, 4450]) test("simulated call · returning one window during Tile arranges the remaining pair on the first request at " + delay + " ms", async t => {
+    const { c, returned } = await returnDuringTile(t, delay);
     await c.advance(8500);
     assert.equal(c.pop(share("12")), undefined);
     assert.ok(returned.isDestroyed());
@@ -737,12 +748,98 @@ for (const delay of [650, 4450]) test("simulated call · returning one window du
     const pair = [
         { x: 0, y: 0, width: 1280, height: 1392 }, { x: 1280, y: 0, width: 1280, height: 1392 }
     ];
-    if (JSON.stringify(frames()) !== JSON.stringify(pair) && !/cancel|skipped|try.*again/i.test(layoutStatus(c)))
-        t.diagnostic("The initial Tile request stopped without explaining why. Checking recovery with a second request.");
+    assert.deepEqual(frames(), pair, "The original Tile must finish without a second click");
+    assert.doesNotMatch([layoutStatus(c), ...c.state.notifications].join(" "), /cancel|skipped|try.*again/i);
     c.click("Tile windows");
     await c.advance(6500);
     assert.equal(c.windows.size, 2);
     assert.deepEqual(frames(), pair);
+});
+
+for (const closeDelay of [40, 400, 1400]) test("simulated call · Tile tolerates a Return taking " + closeDelay + " ms", async t => {
+    const { c, returned } = await returnDuringTile(t, 4450, closeDelay);
+    await c.advance(8500);
+    assert.ok(returned.isDestroyed());
+    assert.deepEqual(["11", "13"].map(id => painted(c.pop(share(id)).getBounds()).width), [1280, 1280]);
+    assert.deepEqual(c.state.notifications, []);
+});
+
+test("simulated call · Return all cancels the rest of a pending Tile after a single Return", async t => {
+    const { c } = await returnDuringTile(t, 4450);
+    await c.advance(250);
+    c.click("Return all");
+    await c.advance(9000);
+    counts(c, { windows: 0, opening: 0, inlineButtons: 3 });
+    assert.equal(c.windows.size, 0);
+    assert.deepEqual(c.state.notifications, []);
+});
+
+test("simulated call · a Return already in progress cannot occupy a slot in a new Tile", async t => {
+    const { c } = await freshGroup(t, 3);
+    const returned = c.pop(share("12")), before = returned.getBounds();
+    c.state.closeDelay = 400;
+    c.click("Return", c.card(share("12")));
+    c.click("Tile windows");
+    await c.advance(3000);
+    assert.ok(returned.isDestroyed());
+    assert.deepEqual(returned.getBounds(), before);
+    assert.deepEqual(["11", "13"].map(id => painted(c.pop(share(id)).getBounds()).x), [0, 1280]);
+    assert.deepEqual(c.state.notifications, []);
+});
+
+// The middle case cancels just five milliseconds before arrival. The late
+// window can be closed and removed between two measurement checks.
+for (const [delay, beforeReturn] of [[650, 140], [790, 705], [4450, 140]]) test("simulated call · cancelling the opening member of Tile at " + delay + " ms", async t => {
+    const c = await startPendingTile(t, delay, beforeReturn);
+    c.click("Cancel", c.card(share("13")));
+    await c.advance(8500);
+    counts(c, { windows: 2, opening: 0 });
+    assert.equal(c.pop(share("13")), undefined);
+    assert.deepEqual(["11", "12"].map(id => painted(c.pop(share(id)).getBounds())), [
+        { x: 0, y: 0, width: 1280, height: 1392 }, { x: 1280, y: 0, width: 1280, height: 1392 }
+    ]);
+    assert.deepEqual(c.state.notifications, []);
+});
+
+test("simulated call · the original Tile ignores a replacement opened before its next poll", async t => {
+    const c = await startPendingTile(t, 4450);
+    c.click("Cancel", c.card(share("13")));
+    await c.advance(25);
+    c.state.openDelay = 0;
+    c.click("Pop out", c.card(share("13")));
+    await c.advance(0);
+    const replacement = c.pop(share("13")), before = replacement.getBounds();
+    await c.advance(8500);
+    assert.deepEqual(replacement.getBounds(), before);
+    assert.deepEqual(["11", "12"].map(id => painted(c.pop(share(id)).getBounds()).height), [1392, 1392]);
+    assert.deepEqual(c.state.notifications, []);
+});
+
+test("simulated call · the original Tile ignores a reopened window with the same key", async t => {
+    const { c, returned } = await returnDuringTile(t, 4450);
+    await c.advance(350);
+    c.state.openDelay = 0;
+    c.click("Pop out", c.card(share("12")));
+    await c.advance(500);
+    const replacement = c.pop(share("12"));
+    assert.notEqual(replacement, returned);
+    const original = replacement.getBounds();
+    await c.advance(8500);
+    assert.deepEqual(replacement.getBounds(), original);
+    assert.deepEqual(["11", "13"].map(id => painted(c.pop(share(id)).getBounds()).width), [1280, 1280]);
+});
+
+test("simulated call · a newer Apply wins over Tile after a single Return", async t => {
+    const { c } = await returnDuringTile(t, 4450);
+    await c.advance(350);
+    c.states.delete("12");
+    c.change();
+    await c.advance(150);
+    applyTemplate(c, "Vertical stack");
+    await c.advance(9000);
+    assert.match(layoutStatus(c), /Applied Test/);
+    assert.deepEqual(["11", "13"].map(id => painted(c.pop(share(id)).getBounds()).height), [696, 696]);
+    assert.equal(c.windows.size, 2);
 });
 
 test("simulated call · Tile shortcut before any arrival preserves the startup grid", async t => {
@@ -1628,6 +1725,294 @@ for (const eco of [false, true]) test("simulated call · 4:3 manual resize settl
             await c.advance();
         }
     }
+});
+
+async function cameraPair(t) {
+    const c = await call(t, { cameras: [camera] });
+    c.settings({ snap: true, autoTile: false });
+    await popAll(c);
+    const stream = c.pop(screen), cam = c.pop(camera);
+    stream.setBounds({ x: 240, y: 160, width: 1200, height: 800 });
+    cam.setBounds({ x: 1610, y: 400, width: 320, height: 180 });
+    await c.advance(2500);
+    return { c, stream, cam };
+}
+
+for (const side of ["left", "right"]) for (const edge of ["top", "bottom"])
+    test("simulated call · dragging a camera to the " + edge + " " + side + " corner follows just that stream", async t => {
+        const { c, stream, cam } = await cameraPair(t);
+        const corner = () => {
+            const { x, y, width, height } = stream.getBounds();
+            return { x: x + (side === "left" ? 0 : width - 320), y: y + (edge === "top" ? 0 : height - 180), width: 320, height: 180 };
+        };
+        const { x, y } = corner();
+        cam.dragTo(x + 12, y - 9);
+        assert.ok(cam.getParentWindow() === stream, "The camera must stay above its stream");
+        assert.deepEqual(cam.getBounds(), corner());
+        assert.equal(cam.pinned, false, "Snapping must not pin the camera above other apps");
+        stream.setBounds({ x: 130, y: 210, width: 1100, height: 700 });
+        await c.advance(2000);
+        assert.deepEqual(cam.getBounds(), corner());
+        cam.dragTo(1800, 150);
+        assert.ok(cam.getParentWindow() === null);
+        const detached = cam.getBounds();
+        stream.w.moveTo(300, 200);
+        await c.advance(1500);
+        assert.deepEqual(cam.getBounds(), detached);
+        assert.deepEqual(stream.eventNames(), []);
+    });
+
+test("simulated call · camera snapping requires a drag near both edges, respects Pin and releases on Return", async t => {
+    const { c, stream, cam } = await cameraPair(t);
+    cam.w.moveTo(240, 160);
+    await c.advance(1500);
+    assert.ok(cam.getParentWindow() === null, "Programmatic placement is not a drag");
+    cam.dragTo(240, 173);
+    assert.ok(cam.getParentWindow() === null);
+    c.click("Pin", c.card(camera));
+    await c.advance();
+    cam.dragTo(245, 164);
+    assert.ok(cam.getParentWindow() === stream);
+    assert.equal(cam.pinned, true);
+    c.click("Return", c.card(screen));
+    await c.advance(1400);
+    assert.ok(cam.getParentWindow() === null);
+    assert.ok(!cam.isDestroyed() && cam.pinned);
+    assert.deepEqual(stream.eventNames(), []);
+    assert.deepEqual(cam.eventNames(), []);
+});
+
+test("simulated call · camera snapping follows a newly opened share and ignores unavailable popouts", async t => {
+    const { c, stream, cam } = await cameraPair(t);
+    c.watch("12");
+    await c.advance();
+    c.click("Pop out", c.card(share("12")));
+    await c.advance(2200);
+    const next = c.pop(share("12"));
+    next.setBounds({ x: 1300, y: 300, width: 1000, height: 700 });
+    stream.minimized = true;
+    cam.dragTo(240, 160);
+    assert.ok(cam.getParentWindow() === null);
+    next.setFullScreen(true);
+    cam.dragTo(1304, 304);
+    assert.ok(cam.getParentWindow() === null);
+    next.setFullScreen(false);
+    cam.dragTo(1305, 303);
+    assert.ok(cam.getParentWindow() === next, "A later share should become a snap target");
+    stream.setBounds({ x: 0, y: 70, width: 1000, height: 700 });
+    assert.equal(cam.getBounds().x, 1300);
+    c.settings({ autoTile: true });
+    await c.advance(1600);
+    assert.ok(cam.getParentWindow() === null);
+});
+
+test("simulated call · camera snapping rechecks ownership at drop and releases listeners on renderer loss", async t => {
+    const { c, stream, cam } = await cameraPair(t);
+    const frame = stream.webContents.mainFrame, origin = frame.origin;
+    frame.origin = "https://example.invalid";
+    cam.dragTo(240, 160);
+    assert.ok(cam.getParentWindow() === null);
+    frame.origin = origin;
+    cam.dragTo(242, 161);
+    assert.ok(cam.getParentWindow() === stream);
+    const before = cam.getBounds();
+    cam.webContents.mainFrame.origin = "https://example.invalid";
+    stream.w.moveTo(160, 300);
+    assert.deepEqual(cam.getBounds(), before);
+    assert.ok(cam.getParentWindow() === null);
+    cam.webContents.mainFrame.origin = origin;
+    cam.dragTo(158, 301);
+    assert.ok(cam.getParentWindow() === stream);
+    c.desk.parent.emit("render-process-gone");
+    assert.ok(cam.getParentWindow() === null);
+    assert.deepEqual(stream.eventNames(), []);
+    assert.deepEqual(cam.eventNames(), []);
+});
+
+test("simulated call · a restored webcam catches up to its stream without moving while minimized", async t => {
+    const { c, stream, cam } = await cameraPair(t);
+    cam.dragTo(1123, 783);
+    const original = cam.getBounds();
+    cam.minimized = true;
+    cam.emit("minimize");
+    stream.setBounds({ x: 100, y: 100, width: 1000, height: 700 });
+    await c.advance(2000);
+    assert.deepEqual(cam.getBounds(), original);
+    cam.restore();
+    cam.emit("restore");
+    await c.advance(2000);
+    assert.deepEqual(cam.getBounds(), { x: 780, y: 620, width: 320, height: 180 });
+});
+
+test("simulated call · resizing or returning the camera releases its share without moving it", async t => {
+    const { c, stream, cam } = await cameraPair(t);
+    const original = stream.getBounds();
+    cam.dragTo(241, 162);
+    assert.ok(cam.getParentWindow() === stream);
+    cam.setBounds({ ...cam.getBounds(), width: 300, height: 170 });
+    assert.ok(cam.getParentWindow() === null);
+    assert.deepEqual(stream.eventNames(), []);
+    cam.dragTo(243, 162);
+    assert.ok(cam.getParentWindow() === stream);
+    c.click("Return", c.card(camera));
+    await c.advance(1600);
+    assert.ok(cam.isDestroyed());
+    assert.deepEqual(cam.eventNames(), []);
+    assert.deepEqual(stream.eventNames(), []);
+    assert.deepEqual(stream.getBounds(), original);
+});
+
+test("simulated call · camera snapping respects native minimum sizes on a smaller stream", async t => {
+    const { stream, cam } = await cameraPair(t);
+    stream.setBounds({ x: 240, y: 160, width: 700, height: 400 });
+    cam.getMinimumSize = () => [320, 180];
+    cam.dragTo(242, 163);
+    assert.ok(cam.getParentWindow() === stream);
+    assert.deepEqual(cam.getBounds(), { x: 240, y: 160, width: 320, height: 180 });
+});
+
+test("simulated call · malformed camera lists leave desktop snapshots usable without attaching anything", async t => {
+    const { c, cam } = await cameraPair(t);
+    for (const invalid of [null, "x", [1], ["other-window"]]) {
+        const result = await c.desk.helper.snapshot([...c.windows.keys()], invalid);
+        assert.equal(result.windows.length, 2);
+        cam.dragTo(246, 165);
+        assert.ok(cam.getParentWindow() === null);
+    }
+});
+
+test("simulated call · a snapped webcam keeps its aspect and detaches for focus mode", async t => {
+    const { c, cam, stream } = await cameraPair(t);
+    c.settings({ aspect: true });
+    cam.setBounds({ x: 1600, y: 300, width: 800, height: 450 });
+    await c.advance(2800);
+    cam.dragTo(245, 162);
+    await c.advance(3200);
+    assert.ok(cam.getParentWindow() === stream, "Shape correction must leave a snapped camera alone");
+    assert.deepEqual(cam.getBounds(), { x: 240, y: 160, width: 480, height: 270 });
+    c.click("Focus mode", c.card(screen));
+    await c.advance(100);
+    assert.ok(cam.getParentWindow() === null);
+    cam.dragTo(stream.getBounds().x, stream.getBounds().y);
+    assert.ok(cam.getParentWindow() === null);
+});
+
+test("simulated call · disabling snapping supersedes a pending desktop scan", async t => {
+    const { c, cam, stream } = await cameraPair(t);
+    const snapshot = c.desk.helper.snapshot;
+    let pending;
+    c.desk.helper.snapshot = async (...args) => {
+        const state = await snapshot(...args);
+        if (!pending) await new Promise(resolve => { pending = resolve; });
+        return state;
+    };
+    await c.advance(1300);
+    assert.ok(pending);
+    cam.dragTo(247, 161);
+    assert.ok(cam.getParentWindow() === stream);
+    c.settings({ snap: false });
+    await c.advance(50);
+    assert.ok(cam.getParentWindow() === null);
+    pending();
+    await c.advance(1200);
+    cam.dragTo(248, 165);
+    assert.ok(cam.getParentWindow() === null);
+});
+
+test("simulated call · a Discord navigation releases camera ownership immediately", async t => {
+    const { c, cam, stream } = await cameraPair(t);
+    cam.dragTo(240, 168);
+    assert.ok(cam.getParentWindow() === stream);
+    c.desk.parent.emit("did-navigate");
+    assert.ok(cam.getParentWindow() === null);
+    assert.deepEqual(cam.eventNames(), []);
+    assert.deepEqual(stream.eventNames(), []);
+});
+
+test("simulated call · camera snapping releases for Tile, disabled snapping and shutdown", async t => {
+    const { c, stream, cam } = await cameraPair(t);
+    cam.dragTo(248, 165);
+    assert.ok(cam.getParentWindow() === stream);
+    c.click("Tile windows");
+    await c.advance(5000);
+    assert.ok(cam.getParentWindow() === null);
+    assert.equal(cam.getBounds().width, stream.getBounds().width);
+    cam.dragTo(5, 5);
+    assert.ok(cam.getParentWindow() === stream);
+    assert.ok(cam.getBounds().width <= stream.getBounds().width / 2, "A full-size camera must leave the stream visible");
+    c.settings({ snap: false });
+    await c.advance(1600);
+    cam.dragTo(6, 6);
+    assert.ok(cam.getParentWindow() === null);
+    c.settings({ snap: true });
+    await c.advance(1600);
+    cam.dragTo(8, 8);
+    assert.ok(cam.getParentWindow() === stream);
+    c.stop();
+    assert.ok(cam.getParentWindow() === null);
+    assert.equal(cam.pinned, false);
+});
+
+for (const floating of [false, true]) test("simulated call · borderless drag handle hides 1500 ms after the last movement, floating=" + floating, async t => {
+    const c = await call(t, { cameras: [camera] });
+    c.settings({ floating, borderless: true, compactBar: true });
+    await popAll(c);
+    const win = c.pop(screen), other = c.pop(camera);
+    const grip = w => w.doc.getElementById("vc-stream-windows-grip");
+    const move = () => c.pointer(win.doc.querySelector("video"), "pointermove", { clientX: 90, clientY: 80 });
+    await c.advance(3000);
+    styled(grip(win), false);
+    move();
+    styled(grip(win), true);
+    styled(grip(other), false);
+    await c.advance(1400);
+    move();
+    await c.advance(1499);
+    styled(grip(win), true);
+    await c.advance(1);
+    styled(grip(win), false);
+    styled(launcher(win.doc), true);
+    if (floating) {
+        c.pointer(win.doc.body, "pointermove", { clientX: win.w.innerWidth / 2, clientY: win.w.innerHeight - 1 });
+        await c.advance(1500);
+        styled(grip(win), false);
+        assert.equal(bar(win).dataset.visible, "true", "The bottom controls use their own hover state");
+    }
+    move();
+    styled(grip(win), true);
+    c.settings({ borderless: false });
+    await c.advance();
+    assert.equal(grip(win), null);
+    c.settings({ borderless: true });
+    await c.advance();
+    styled(grip(win), true);
+    c.click("Return", c.card(screen));
+    await c.advance();
+    assert.equal(grip(win), null);
+    c.pointer(other.doc.body, "pointermove");
+    c.stop(); // The harness checks for live timers, portals and listeners at shutdown.
+});
+
+test("simulated call · borderless drag handle stays available while native movement absorbs pointer events", async t => {
+    const c = await call(t);
+    c.settings({ borderless: true, compactBar: true, floating: false });
+    await popAll(c);
+    const win = c.pop(screen);
+    const grip = win.doc.getElementById("vc-stream-windows-grip");
+    c.pointer(win.doc.body, "pointermove");
+    for (let i = 0; i < 2; i++) {
+        await c.advance(1499);
+        win.w.moveTo(win.w.screenX + 30, win.w.screenY);
+        await c.advance(1);
+        styled(grip, true);
+    }
+    await c.advance(1500);
+    styled(grip, false);
+    c.pointer(win.doc.body, "pointermove");
+    await c.advance(50);
+    win.w.moveTo(win.w.screenX + 20, win.w.screenY);
+    await c.advance(1600);
+    styled(grip, false);
 });
 
 for (const borderless of [false, true]) test("simulated call · fullscreen ownership, re-entry and Escape, borderless=" + borderless, async t => {

@@ -69,6 +69,10 @@ export async function afterShrink() {
     return { changes, measured: bounds(camera) };
 }
 
+export async function enableSnapping() {
+    await api.snapshot(keys, [keys[1]]);
+}
+
 export async function stop() {
     await api.detach();
     disableRuntime();

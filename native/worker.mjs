@@ -147,7 +147,7 @@ function candidates(parent) {
     });
 }
 function readyBuild(project) {
-    if (installedVersion(project.installed) !== "1.2.8") return false;
+    if (installedVersion(project.installed) !== "1.2.9") return false;
     try {
         verifyRenderer(project.name, project.dist);
         return true;
@@ -201,7 +201,7 @@ export function plan(config, parent = dirname(managed("Vencord"))) {
         return result("link", "The build is ready. Reconnect it to Discord without rebuilding.");
     }
     if (project) accessSync(project.root, constants.W_OK);
-    if (version === "1.2.8") return result("rebuild", "The build is missing or incomplete. Rebuild it, then reconnect.");
+    if (version === "1.2.9") return result("rebuild", "The build is missing or incomplete. Rebuild it, then reconnect.");
     if (version !== "None") return result("update", "Back up and update the existing plugin. Your settings stay in place.");
     return result("install", found ? "Add StreamWindows to the selected build." : "Setup will download " + name + ", build it and connect it to Discord.");
 }
@@ -260,7 +260,7 @@ function snapshotClient(root, name) {
     if (!lstatSync(join(root, ".git")).isDirectory()) throw Error("Linked Git folders are unsupported.");
     const project = inspect(root, name);
     const plugin = installedVersion(project.installed);
-    if (!["0.5.0", "0.7.0", "0.8.0", "0.9.0", "1.0.0", "1.1.0", "1.1.1-test", "1.1.1", "1.1.2-test1", "1.1.2-test2", "1.1.2-rc1", "1.1.2-stable", "1.1.3", "1.1.4-stable", "1.1.5", "1.2.0-stable", "1.2.1-stable", "1.2.2-stable", "1.2.3-stable", "1.2.4-stable", "1.2.5-stable", "1.2.6-stable", "1.2.7-stable", "1.2.8"].includes(plugin))
+    if (!["0.5.0", "0.7.0", "0.8.0", "0.9.0", "1.0.0", "1.1.0", "1.1.1-test", "1.1.1", "1.1.2-test1", "1.1.2-test2", "1.1.2-rc1", "1.1.2-stable", "1.1.3", "1.1.4-stable", "1.1.5", "1.2.0-stable", "1.2.1-stable", "1.2.2-stable", "1.2.3-stable", "1.2.4-stable", "1.2.5-stable", "1.2.6-stable", "1.2.7-stable", "1.2.8-stable", "1.2.9"].includes(plugin))
         throw Error("Install a complete StreamWindows build before updating the client.");
     const pluginDir = join(root, "src", "userplugins", "streamWindows");
     if (readdirSync(pluginDir).some(file => !project.installed.has(file)))
@@ -285,7 +285,8 @@ function snapshotClient(root, name) {
     if (plugin === "1.2.5-stable") verifyRenderer(name, project.dist, "snapshot125");
     if (plugin === "1.2.6-stable") verifyRenderer(name, project.dist, "snapshot126");
     if (plugin === "1.2.7-stable") verifyRenderer(name, project.dist, "snapshot127");
-    if (plugin === "1.2.8") verifyRenderer(name, project.dist);
+    if (plugin === "1.2.8-stable") verifyRenderer(name, project.dist, "snapshot128");
+    if (plugin === "1.2.9") verifyRenderer(name, project.dist);
     if (plugin === "1.1.1") verifyRenderer(name, project.dist, "snapshot111");
     return { name, revision: clientRevision(root), plugin, dist, userplugins: digestTree(join(root, "src", "userplugins")) };
 }
@@ -312,6 +313,7 @@ function checkUnchanged(root, name, before) {
     if (current.plugin === "1.2.5-stable" && before.plugin === "1.2.5") current.plugin = before.plugin;
     if (current.plugin === "1.2.6-stable" && before.plugin === "1.2.6") current.plugin = before.plugin;
     if (current.plugin === "1.2.7-stable" && before.plugin === "1.2.7") current.plugin = before.plugin;
+    if (current.plugin === "1.2.8-stable" && before.plugin === "1.2.8") current.plugin = before.plugin;
     if (JSON.stringify(current) !== JSON.stringify(before))
         throw Error("The client changed during setup. Review the selected build again.");
 }
@@ -341,7 +343,7 @@ export function updateClient(folder, name, from, revision, options = {}) {
     const before = snapshotClient(root, name);
     if (before.revision !== from || !/^[0-9a-f]{40}$/.test(revision))
         throw Error("The client changed. Review the update again.");
-    if (before.revision === revision && before.plugin === "1.2.8") {
+    if (before.revision === revision && before.plugin === "1.2.9") {
         console.log(name + " already uses this revision. No changes made.");
         return;
     }
@@ -361,7 +363,7 @@ export function updateClient(folder, name, from, revision, options = {}) {
     (options.build ?? buildDesktop)(project, "build", progress);
     verifyRenderer(name, project.dist);
     const after = snapshotClient(next, name);
-    if (after.revision !== revision || after.plugin !== "1.2.8") throw Error("Staged build verification failed.");
+    if (after.revision !== revision || after.plugin !== "1.2.9") throw Error("Staged build verification failed.");
     checkUnchanged(root, name, before);
     writeFileSync(join(storage, "snapshot.json"), JSON.stringify(before), { flag: "wx", mode: 0o600 });
     progress("switch");

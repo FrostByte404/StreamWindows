@@ -232,6 +232,33 @@ test("manager fits the panel and floating controls leave unused video clickable"
     assert.deepEqual(await state(), ["1", true], "Keyboard focus reveals the controls");
 });
 
+test("an idle borderless drag handle leaves the video clickable and releases its native drag region", async t => {
+    const browser = await chromium.launch({ args: ["--mute-audio"] });
+    t.after(() => browser.close());
+    const page = await browser.newPage({ viewport: { width: 640, height: 360 } });
+    const c = await call(t);
+    c.settings({ borderless: true, compactBar: true, floating: false });
+    c.click("Pop out");
+    await c.advance(3000);
+    const win = c.pop(share("11"));
+    const hit = async () => {
+        const layer = snapshot(win.doc.querySelector(".vc-sw-layer"));
+        await page.setContent(base + "<article style='height:100vh'></article>" + layer);
+        return page.evaluate(() => {
+            const grip = document.getElementById("vc-stream-windows-grip");
+            const style = getComputedStyle(grip);
+            const target = document.elementFromPoint(innerWidth / 2, 22);
+            return [style.opacity, style.getPropertyValue("-webkit-app-region"), target.tagName];
+        });
+    };
+    c.pointer(win.doc.body, "pointermove", { clientX: win.w.innerWidth / 2, clientY: 22 });
+    assert.deepEqual(await hit(), ["1", "drag", "DIV"]);
+    await c.advance(1500);
+    assert.deepEqual(await hit(), ["0", "no-drag", "ARTICLE"]);
+    c.pointer(win.doc.body, "pointermove");
+    assert.deepEqual(await hit(), ["1", "drag", "DIV"]);
+});
+
 // Opt in when updating the guide. This uses only the disconnected call fixture.
 if (process.env.STREAMWINDOWS_SCREENSHOTS === "1") test("refresh the manager screenshots", async t => {
     const browser = await chromium.launch({ args: ["--mute-audio"] });

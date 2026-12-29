@@ -1,7 +1,7 @@
 name: Client compatibility
 on:
   push:
-    branches: [main, feature/standalone-installers, feature/v1.2.8]
+    branches: [main, feature/standalone-installers, feature/v1.2.9]
   pull_request:
     branches: [main]
   schedule:

@@ -1,5 +1,5 @@
-StreamWindows  |  Source package 1.2.8
-Bundled plugin 1.2.8  •  Vencord and Equicord
+StreamWindows  |  Source package 1.2.9
+Bundled plugin 1.2.9  •  Vencord and Equicord
 
 LOOKING FOR THE INSTALLER?
 Find the latest published version (which may differ from this source) at
@@ -11,7 +11,7 @@ See docs/development.md for command-line setup and testing.
 
 WINDOWS  •  Windows 10 or 11, x64 or ARM64
 Open “Build Windows Installer.cmd”. It uses the .NET Framework C# compiler
-and launches dist/StreamWindows-1.2.8-Windows.exe. The EXE works alone. If the compiler
+and launches dist/StreamWindows-1.2.9-Windows.exe. The EXE works alone. If the compiler
 is missing, install or repair .NET Framework 4.8. Install Git for Windows
 if needed. The executable is unsigned.
 

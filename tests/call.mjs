@@ -98,7 +98,7 @@ export async function call(t, { shares = ["11"], cameras = [], audio = "gain", h
     const states = new Map(shares.map(owner => [owner, "ACTIVE"]));
     for (const id of shares) engine.connect(id);
     const popped = new Set(), db = new Map();
-    const state = { channel: "7", cameras, openDelay: 0, closeDelay: 0, destination: displays[0] };
+    const state = { channel: "7", cameras, openDelay: 0, closeDelay: 0, destination: displays[0], notifications: [] };
     const streams = () => [...states.keys()].map(ownerId => ({ id: share(ownerId), stream: { ownerId, channelId: "7" } }));
     const rtc = store({
         getStreamParticipants: streams,
@@ -193,7 +193,7 @@ export async function call(t, { shares = ["11"], cameras = [], audio = "gain", h
         closeModal() { modal.render(null); dialog.onCloseCallback(); dialog = undefined; },
         definePluginSettings: opts => ({ store: Object.fromEntries(Object.entries(opts).map(([k, v]) => [k, v.default])) }),
         findGroupChildrenByChildId: (id, list) => list.find(x => x.props.id === id),
-        showNotification: async () => {},
+        showNotification: async ({ body }) => { state.notifications.push(body); },
         get: async key => db.get(key),
         update: async (key, fn) => db.set(key, structuredClone(fn(db.get(key)))),
         UserStore: user, SelectedChannelStore: channel, ChannelRTCStore: rtc, ApplicationStreamingStore: streaming,

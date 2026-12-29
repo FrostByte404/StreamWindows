@@ -31,7 +31,8 @@ When all videos are still in the call, **Pop out all** arranges two or more new 
 - Choose **More → Bring forward** to focus a window. **Pin** keeps it above other windows. **Return** puts that video back in the call.
 - **Fullscreen** switches the selected desktop window in or out of fullscreen. Escape also exits. If the desktop helper is unavailable, Discord may require a click on **Enter fullscreen** in the popout. **Restore window** or Escape cancels that prompt.
 - The display menu shows the window’s current display. Choose a different display to center the window there. **Find displays** refreshes the list, including screens with no windows. Menu numbers reflect list order. Check the resolution and coordinates when Windows numbers differ. If the helper is unavailable and display access is denied, only screens currently occupied by Discord or a stream can be listed.
-- **Tile windows** arranges two or more windowed streams on each display. Exit fullscreen first. Windows may limit window sizes and positions.
+- **Tile windows** arranges two or more windowed streams on each display. If you return one window while another opens, the remaining windows still tile. Exit fullscreen first. Windows may limit window sizes and positions.
+- To keep a webcam over a share, turn **Auto-tile** off and enable **Windows → Snap to edges**. Drag the camera popout until two of its edges line up within 12 pixels of the same corner of a stream popout, then release. The camera stays above that stream and follows it when you move or resize the stream. Large cameras shrink to fit. Dragging the camera away or resizing the camera itself detaches it. This requires the desktop helper and leaves both **Pin** settings alone.
 - **Bring here** moves windowed shares to Discord’s monitor. Use it after disconnecting a display.
 
 ## Save a layout or a streamer default
@@ -56,6 +57,7 @@ In **Audio**, turn on **Enable stream volume**. This experimental mixer works on
 - **Save level** stores a local preference for that streamer. The next time their share connects, the mixer applies it once if the stream is audible. **Update level** replaces the preference. **Forget level** removes it. Up to 50 streamer levels are stored per signed-in account.
 - The **Stream Manager** button in a popout opens the manager in the main Discord window. It works with Floating controls off. Hide it on all videos in **General → Show Stream Manager button**. The keyboard shortcut stays available.
 - Turn on **Appearance → Floating controls**, then move the pointer near the bottom center of a popout or tab to its controls. The percentage tracks the same share as the mixer. The bar keeps a dark backing at low opacity. Clicks in empty space reach the video.
+- With **Compact bar** on, drag the handle at the top center to move a window. It hides after 1.5 seconds without pointer movement. Move the pointer anywhere in the window to bring it back, even with **Floating controls** off.
 - Click a setting’s name or press Space on its switch. **Compact bar** requires **Borderless fullscreen**. **Control opacity** requires **Floating controls**. Turning a parent off keeps your preference for next time.
 
 ## Design a layout

@@ -62,10 +62,10 @@ Use **UserPlugins** to review and apply future updates. The plugin repository ch
 
 ## Verify your download
 
-Download `SHA256SUMS.txt` from the [same release](https://github.com/FrostByte404/StreamWindows/releases) as the EXE. Before opening the installer, run the following command in PowerShell. The example assumes v1.2.8 is in **Downloads**. Substitute the filename of your version if different.
+Download `SHA256SUMS.txt` from the [same release](https://github.com/FrostByte404/StreamWindows/releases) as the EXE. Before opening the installer, run the following command in PowerShell. The example assumes v1.2.9 is in **Downloads**. Substitute the filename of your version if different.
 
 ```powershell
-Get-FileHash -Algorithm SHA256 -LiteralPath "$HOME\Downloads\StreamWindows-1.2.8-Windows.exe" | Select-Object -ExpandProperty Hash
+Get-FileHash -Algorithm SHA256 -LiteralPath "$HOME\Downloads\StreamWindows-1.2.9-Windows.exe" | Select-Object -ExpandProperty Hash
 ```
 
 Compare all 64 characters of the result with the value next to the same filename. Uppercase and lowercase letters are equivalent. If the values differ, leave the installer closed and download it again from the same release.
@@ -74,9 +74,9 @@ Compare all 64 characters of the result with the value next to the same filename
 
 Choose **Check for updates** in the installer to look up the latest stable release on GitHub. You can also [open Releases](https://github.com/FrostByte404/StreamWindows/releases/latest) directly. Download the Windows installer and [verify its checksum](#verify-your-download).
 
-**Standard** can upgrade unchanged builds of v0.5.0, v0.7.0, v0.8.0, v0.9.0, v1.0.0, v1.1.0, v1.1.1, v1.1.2, v1.1.3, v1.1.4, v1.1.5, v1.2.0, v1.2.1, v1.2.2, v1.2.3, v1.2.4, v1.2.5, v1.2.6 and v1.2.7 in place. The v1.2.8 installer also recognizes unchanged v1.1.1 Windows previews through Test Build 6, both v1.1.2 test builds and the first v1.1.2 release candidate. If setup detects edited source files, keep those edits and choose a separate source folder under **Advanced**.
+**Standard** can upgrade unchanged builds of v0.5.0, v0.7.0, v0.8.0, v0.9.0, v1.0.0, v1.1.0, v1.1.1, v1.1.2, v1.1.3, v1.1.4, v1.1.5, v1.2.0, v1.2.1, v1.2.2, v1.2.3, v1.2.4, v1.2.5, v1.2.6, v1.2.7 and v1.2.8 in place. The v1.2.9 installer also recognizes unchanged v1.1.1 Windows previews through Test Build 6, both v1.1.2 test builds and the first v1.1.2 release candidate. If setup detects edited source files, keep those edits and choose a separate source folder under **Advanced**.
 
-## Standard setup in v1.2.8
+## Standard setup in v1.2.9
 
 New managed copies start with a fixed client revision. [Update and recovery guide](compatibility.md)
 
@@ -90,7 +90,7 @@ The installer opens in **Standard**. It checks Git, Node.js, npm, and the detect
 
 **Details** shows the detected build and opens automatically after a failed operation. Choose **Open full log**. Review private paths before sharing logs.
 
-After a Discord update, **Repair connection** reuses a verified v1.2.8 build. If verification failed, choose **Rebuild and repair**. In **Advanced**, select an existing source first for repair, removal, client updates or either restore action.
+After a Discord update, **Repair connection** reuses a verified v1.2.9 build. If verification failed, choose **Rebuild and repair**. In **Advanced**, select an existing source first for repair, removal, client updates or either restore action.
 
 **Build only** hides the Discord location. It can still change a connected checkout. Quit Discord before rebuilding the copy it uses. Switch back to **Standard** for a fresh check.
 
@@ -117,7 +117,7 @@ Quit Discord first. In Advanced, select the same client and source folder you us
 | **Remove plugin** | Removes recognized StreamWindows files and rebuilds. Keeps the client and other plugins installed. |
 | **Update client** | Review the latest upstream revision and build a new managed copy with the bundled StreamWindows plugin. Quit Discord first. |
 | **Restore previous** | Recover the complete saved build from before an **Update client** operation without downloading or rebuilding the client. |
-| **Restore 0.3.0** | Rebuilds from a verified 0.3.0 plugin backup for the same client. Requires an unchanged 1.2.8 plugin. The client version and Discord settings stay in place. |
+| **Restore 0.3.0** | Rebuilds from a verified 0.3.0 plugin backup for the same client. Requires an unchanged 1.2.9 plugin. The client version and Discord settings stay in place. |
 
 If another modification is detected, use its own installer to remove it before reconnecting. If setup refuses to overwrite edited plugin files, keep a copy of your changes and use a separate trusted checkout.
 

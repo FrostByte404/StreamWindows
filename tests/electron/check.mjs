@@ -34,7 +34,7 @@ for (const style of ["framed", "frameless"]) test("Electron · " + style + " spl
                 builder.onResolve({ filter: /^(?:@webpack\/common|@api\/Notifications|\.\/(profiles|video|diagnostics))$/ },
                     ({ path }) => ({ path, namespace: "fixture" }));
                 builder.onLoad({ filter: /.*/, namespace: "fixture" }, () => ({ contents: `
-                    export const generation = 1, profile = { options: {} }, trace = () => {}, watched = () => [];
+                    export const generation = 1, profile = { options: {} }, settings = { store: {} }, trace = () => {}, watched = () => [];
                     export const showNotification = async () => {}, ChannelRTCStore = {}, FluxDispatcher = {};
                     export const PopoutActions = { setAlwaysOnTop() {} };
                     export const PopoutWindowStore = { getWindow: key => window.popouts.get(key) };
@@ -58,7 +58,7 @@ for (const style of ["framed", "frameless"]) test("Electron · " + style + " spl
     assert.deepEqual(shrink.native, client(smaller), "A late shrink must not be undone");
     assert.deepEqual(shrink.measured, smaller, "Read native bounds after the shrink");
     assert.deepEqual(shrink.changes, [true, "recheck", false], "Withdraw success exactly once");
-    t.diagnostic(cases.map(c => c.source).join(", ") + " · late shrink verified");
+    t.diagnostic(cases.map(c => c.source).join(", ") + " · late shrink, camera follow and release verified");
 
     function client(cell) {
         if (process.platform !== "win32" || style !== "frameless") return cell;

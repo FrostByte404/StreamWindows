@@ -152,6 +152,15 @@ export function desktop(clock, errors) {
             isDestroyed: () => w.closed, isMinimized: () => win.minimized, isMaximized: () => false,
             isAlwaysOnTop: () => win.pinned,
             setAlwaysOnTop(value) { win.pinned = value; },
+            parent: null,
+            getParentWindow: () => win.parent,
+            setParentWindow(parent) { win.parent = parent; },
+            dragTo(x, y) {
+                const next = { ...win.getBounds(), x, y };
+                win.emit("will-move", {}, next);
+                win.setBounds(next);
+                win.emit("moved");
+            },
             restore() { win.minimized = false; },
             focus: w.focus,
             isFullScreen: () => win.full,
@@ -162,10 +171,14 @@ export function desktop(clock, errors) {
             getBounds: () => ({ x: w.screenX, y: w.screenY, width: w.outerWidth, height: w.outerHeight }),
             getContentBounds: () => ({ ...win.getBounds(), y: w.screenY + 32, height: w.innerHeight - 32 }),
             setBounds({ x, y, width, height }) {
+                const moved = w.screenX !== x || w.screenY !== y;
+                const resized = w.outerWidth !== width || w.outerHeight !== height;
                 w.screenX = x; w.screenY = y;
                 w.innerWidth = w.outerWidth = width;
                 w.innerHeight = w.outerHeight = height;
                 setScreen(w, electron.screen.getDisplayMatching(win.getBounds()));
+                if (moved) win.emit("move");
+                if (resized) win.emit("resize");
             }
         }), {
             // Electron marshals rectangles across the native boundary.
