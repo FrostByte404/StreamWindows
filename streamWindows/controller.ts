@@ -5,7 +5,7 @@ import { closeModal, Menu, openModal, React, ReactDOM } from "@webpack/common";
 
 import { beginDrag, changeLevel, clearAudio, endDrag, mixer, mixMode, mute, needsAudioPolling, resetAudioLookup, saveLevel, slideLevel, syncAudio, temporary, volumeControls } from "./audio";
 import { checking, checkUpdates, diagnosticReport, health, log, missing, releasePage, stopDiagnostics, trace, updateStatus } from "./diagnostics";
-import { activeDisplayList, adjust, checkFocus, delayedWindows, desktopAreas, detectDisplays, endFocus, expanded, focusMode, focusView, fullScreen, isPinned, minimized, monitors, movable, moveToDisplay, moves, place, placements, positions, putSlot, resetDisplays, scanDesktop, setPin, snapshot, updateDisplays } from "./displays";
+import { activeDisplayList, adjust, checkFocus, delayedWindows, desktopAreas, detectDisplays, endFocus, expanded, focusMode, focusView, fullScreen, isPinned, minimized, monitors, movable, moveToDisplay, moves, place, placements, positions, resetDisplays, scanDesktop, setPin, snapshot, updateDisplays } from "./displays";
 import { fullscreen } from "./fullscreen";
 import { type Area, customSlot, displayFor, exportLayout, importLayout, matchSlots, sameArea, scaleArea, type Slot, slotOwner, template, type Tile, valid } from "./layout";
 import { checkLayers, clearLayers, inlineHosts, inlineObserver, scanInline, stopInline, syncInline, syncLayers } from "./overlays";
@@ -14,8 +14,8 @@ import { clearStatus, clearTimers, disableRuntime, enabled, failures, feedback, 
 import { binding, handleShortcut } from "./shortcuts";
 import { Manager } from "./ui";
 import { cameraGapUntil, incompleteCameras, resetVideo, titleFor, voiceChannel, watched } from "./video";
-import { bar, borderlessCSS, bounds, clearReturning, desktop, detached, dispatch, getWindow, grip, initialized, liveDocument, measureScreens, nativeWindows, pending, pinned, planned, poppedOut, returning, sameValues, storedWindow, tracked, windowArea } from "./windowState";
-import { afterFirstMeasurement, cancelledOpens, cancelOpening, cancelTiling, closedShares, createOpener, historySaves, initialGrid, previousWatchClosing, queueTile, refreshWindows, releaseWindows, resetWindows, returnTargets, tileWindows, trackWindows, undoPending, unmountedWindows, untrack, windowActions } from "./windows";
+import { bar, borderlessCSS, bounds, clearReturning, desktop, detached, dispatch, getWindow, grip, liveDocument, measureScreens, nativeWindows, pending, pinned, planned, poppedOut, returning, sameValues, storedWindow, tracked, windowArea } from "./windowState";
+import { afterFirstMeasurement, applyToWindow, cancelledOpens, cancelOpening, cancelTiling, closedShares, createOpener, historySaves, initialGrid, previousWatchClosing, queueTile, refreshWindows, releaseWindows, resetWindows, returnTargets, tileWindows, trackWindows, undoPending, unmountedWindows, untrack, waitForMount, windowActions } from "./windows";
 
 function run(command: Command, selected?: Tile) {
     if (!enabled) return;
@@ -269,19 +269,10 @@ function applyPreset(p: Preset) {
         // Discord can expose a popout before its document mounts. Let
         // watchWindow consume the slot once it can measure the window.
         if (w && (!liveDocument(w)?.getElementById("app-mount") || (desktop()?.split && tracked.get(t.key)?.w !== w))) {
-            const plan = { slot, request, waiting: w };
-            planned.set(t.key, plan);
+            waitForMount(t, w, slot, request);
             scheduleSync();
-            later(() => {
-                if (planned.get(t.key) !== plan) return;
-                planned.delete(t.key);
-                request.complete(false);
-            }, 5000);
-        } else if (w && movable(w)) {
-            initialized.add(w);
-            afterFirstMeasurement([t], () => putSlot(t, slot, true, request), () => request.complete(false));
-        } else if (!w) open(t, slot, request);
-        else request.complete(false);
+        } else if (w) applyToWindow(t, w, slot, request);
+        else open(t, slot, request);
     }
     invalidate();
 }

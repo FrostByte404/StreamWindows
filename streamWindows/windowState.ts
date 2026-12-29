@@ -108,7 +108,13 @@ export function titleVisible(area: Area, screens: Area[]) {
 
 // A late arrival and a replacement can share a key. Grids and opening
 // polls keep the original request so they never act on its replacement.
-export type Opening = { tile: Tile; hasPlan: boolean; cancelled?: boolean; deadline?: number; };
+export type Opening = {
+    tile: Tile;
+    hasPlan: boolean;
+    cancelled?: boolean;
+    deadline?: number;
+    arrival?: { w: Window; doc: Document; };
+};
 export const pending = new Map<string, Opening>();
 
 export const tracked = new Map<string, { tile: Tile; w: Window; doc: Document; syncFullscreen: () => void; dispose: (refresh?: boolean) => void; }>();
@@ -180,7 +186,7 @@ export function requestPin(t: Tile, value: boolean) {
 
 // Completion belongs to this particular Apply, never to a persisted slot.
 export type LayoutRequest = { current(): boolean; recheck(): void; complete(placed: boolean): void; };
-export const planned = new Map<string, { slot: Slot; request?: LayoutRequest; waiting?: Window; }>();
+export const planned = new Map<string, { slot: Slot; request?: LayoutRequest; waiting?: Window; mounted?: Document; }>();
 export const initialized = new WeakSet<Window>();
 
 export function clearReturning() { returning = new WeakSet(); }

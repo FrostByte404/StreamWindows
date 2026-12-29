@@ -786,6 +786,143 @@ for (const helper of [true, false]) for (const mounted of [true, false]) {
     });
 }
 
+async function savedPair(t, helper, pinned) {
+    const c = await call(t, { shares: ["11", "12"], helper });
+    const second = share("12");
+    const saved = { x: 200, y: 160, width: 450, height: 320 };
+    await popAll(c);
+    c.pop(second).setBounds(saved);
+    if (pinned) c.click("Pin", c.card(second));
+    await c.advance(700);
+    c.click("Layouts");
+    c.input(manager(c).querySelector('[aria-label="Layout name"]'), "Pair");
+    c.click("Save current");
+    c.click("Streams");
+    c.click("Return all");
+    await c.advance(450);
+    return { c, second, saved };
+}
+
+async function retryLayout(t, { helper, phase, pinned = true }) {
+    const { c, second, saved } = await savedPair(t, helper, pinned);
+    const arrived = phase !== "opening";
+    const measured = phase === "measuring" && delayFirstMeasurement(c, 1, 850, second);
+    c.state.openDelay = arrived ? 1205 : 1200;
+    c.contextMenu("12", "Pop Out and Pin");
+    if (arrived) {
+        await c.advance(1210);
+        if (phase === "loading") c.pop(second).doc.getElementById("app-mount").id = "loading";
+        await c.advance(120);
+    } else await c.advance(310);
+    counts(c, { opening: 1, windows: arrived ? 1 : 0, popoutButtons: arrived && phase !== "loading" ? 1 : 0 });
+    c.click("Layouts");
+    const getWindow = c.popouts.getWindow;
+    c.popouts.getWindow = key => {
+        if (key !== windowKey(arrived ? second : screen)) return getWindow(key);
+        c.popouts.getWindow = getWindow;
+        throw Error("Temporary popout lookup failure");
+    };
+    c.click("Apply");
+    assert.deepEqual(c.report().compatibility.unavailable, ["getWindow"]);
+    // Recover 10 ms before the next opening check at 1350 or 450 ms.
+    await c.advance(arrived ? 10 : 130);
+    c.click("Check again");
+    if (measured) {
+        await c.advance(35);
+        measured();
+    }
+    return { c, second, saved };
+}
+
+for (const helper of [true, false]) for (const pinned of [true, false]) for (const phase of ["opening", "loading", "mounted"]) {
+    test(`simulated call · rapid retry preserves layout while ${phase}, pinned=${pinned}, helper=${helper}`, async t => {
+        const { c, second, saved } = await retryLayout(t, { helper, pinned, phase });
+        if (phase === "loading") {
+            await c.advance(200);
+            c.pop(second).doc.getElementById("loading").id = "app-mount";
+            c.change();
+        }
+        await c.advance(3500);
+        counts(c, { opening: 0, windows: phase === "opening" ? 1 : 2 });
+        const win = c.pop(second);
+        assert.deepEqual({ ...win.getBounds(), pinned: win.pinned }, { ...saved, pinned });
+        assert.match(layoutStatus(c), phase === "opening" ? /Could not place 1 of 2/ : /Applied Pair/);
+    });
+}
+
+for (const helper of [true, false]) for (const [change, phase] of [
+    ["replacement", "mounted"], ["unmounted", "mounted"], ["delayed replacement", "mounted"],
+    ["replacement before mount", "loading"], ["replacement after arrival", "opening"]
+]) {
+    test(`simulated call · rapid retry skips stale windows · ${change}, helper=${helper}`, async t => {
+        const { c, second } = await retryLayout(t, { helper, phase });
+        if (phase === "opening") {
+            await c.advance(760);
+            c.pop(second).doc.getElementById("app-mount").id = "loading";
+            await c.advance(600);
+        }
+        let win = c.pop(second);
+        if (change !== "unmounted") {
+            win.w.closed = true;
+            win.emit("closed");
+            if (change === "delayed replacement") {
+                c.windows.delete(windowKey(second));
+                c.change();
+                await c.advance(210); // Let Discord report the old window gone.
+            }
+            win = c.desk.open(windowKey(second), c.state.destination);
+        }
+        if (change === "unmounted" || change === "delayed replacement") win.doc.getElementById("app-mount").id = "loading";
+        const original = win.getBounds();
+        c.change();
+        await c.advance(3500);
+        counts(c, { opening: 0, windows: phase === "opening" ? 1 : 2 });
+        assert.equal(win.pinned, false);
+        assert.deepEqual(win.getBounds(), original);
+        assert.match(layoutStatus(c), phase === "opening" ? /Could not place 2 of 2/ : /Could not place 1 of 2/);
+    });
+}
+
+test("simulated call · rapid retry skips a popout unmounted during measurement", async t => {
+    const { c, second } = await retryLayout(t, { helper: true, phase: "measuring" });
+    const win = c.pop(second), original = win.getBounds();
+    win.doc.getElementById("app-mount").id = "loading";
+    await c.advance(3500);
+    assert.equal(win.pinned, false);
+    assert.deepEqual(win.getBounds(), original);
+    assert.match(layoutStatus(c), /Could not place 1 of 2/);
+});
+
+for (const helper of [true, false]) for (const loading of [true, false]) {
+    test(`simulated call · rapid retry after an external close, loading=${loading}, helper=${helper}`, async t => {
+        const { c, second, saved } = await savedPair(t, helper, true);
+        c.contextMenu("12", "Pop Out This Stream");
+        await c.advance(30);
+        const old = c.pop(second);
+        if (loading) old.doc.getElementById("app-mount").id = "loading";
+        await c.advance(350);
+        counts(c, { opening: 0, windows: 1 });
+
+        // Discord drops the store entry before the old window closes.
+        c.windows.delete(windowKey(second));
+        c.popped.delete(second);
+        c.change();
+        c.state.openDelay = 750;
+        c.contextMenu("12", "Pop Out and Pin");
+        await c.advance(25);
+        c.click("Layouts");
+        c.click("Apply");
+        await c.advance(290);
+        old.w.closed = true;
+        old.emit("closed");
+        await c.advance(4100);
+        counts(c, { opening: 0, windows: 2 });
+        assert.deepEqual(c.pop(second).getBounds(), saved);
+        assert.equal(c.pop(second).pinned, true);
+        assert.match(layoutStatus(c), /Applied Pair/);
+    });
+}
+
 test("simulated call · independent camera and share defaults, layout beats Pin new and an in-flight move", async t => {
     const c = await call(t, { cameras: [camera] });
     c.settings({ audio: true, floating: true, autoTile: false });
@@ -1046,14 +1183,14 @@ function useFramelessBounds(c, mode) {
 const painted = ({ x, y, width, height }) => ({ x: x - 1, y, width: width + 2, height: height + 1 });
 const threeCells = [[0, 0, 1280, 696], [1280, 0, 1280, 696], [0, 696, 2560, 696]];
 
-function delayFirstMeasurement(c, count, ms) {
+function delayFirstMeasurement(c, count, ms, target = screen) {
     const snapshot = c.desk.helper.snapshot;
     let delayed = false;
     c.desk.helper.snapshot = async keys => {
         const state = await snapshot(keys);
         if (!delayed && keys.length === count) {
             delayed = true;
-            await new Promise(resolve => c.pop(screen).w.setTimeout(resolve, ms));
+            await new Promise(resolve => c.pop(target).w.setTimeout(resolve, ms));
         }
         return state;
     };

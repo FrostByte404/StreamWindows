@@ -35,12 +35,13 @@ function watchWindow(tile: Tile, w: Window) {
             const target = !custom && pinned.has(tile.key) ? { ...slot, pin: pinned.get(tile.key)! } : slot;
             putSlot(tile, target, !settings.store.autoTile, custom?.request);
         };
-        if (custom?.waiting && custom.waiting !== w) custom.request?.complete(false);
+        if ((custom?.waiting && custom.waiting !== w) || (custom?.mounted && custom.mounted !== doc))
+            custom.request?.complete(false);
         else if (custom?.request && desktop()?.split) {
             // A second popout can supersede the scan started for this one.
             // Wait for the current scan, including both sets of margins.
             const cancel = () => custom.request?.complete(false);
-            afterFirstMeasurement([tile], () => alive ? apply() : cancel(), cancel);
+            afterFirstMeasurement([tile], () => alive && doc.getElementById("app-mount") ? apply() : cancel(), cancel);
         } else apply();
     }
     const remember = settings.store.remember && !settings.store.autoTile && !friend;
@@ -135,6 +136,26 @@ export function untrack(key: string) {
 // return ownership separate from the lifetime of overlays and listeners.
 type WindowIdentity = { tile: Tile; w: Window; doc: Document; };
 export const unmountedWindows = new Map<string, WindowIdentity>();
+
+// A window can arrive before Discord mounts its video. Bind Apply to the
+// first window we see, even if the store and the opening poll disagree.
+export function waitForMount(tile: Tile, w: Window, slot: Slot, request: LayoutRequest) {
+    const plan = { slot, request, waiting: w };
+    planned.set(tile.key, plan);
+    later(() => {
+        if (planned.get(tile.key) !== plan) return;
+        planned.delete(tile.key);
+        request.complete(false);
+    }, openingTimeout);
+}
+
+function recordArrival(tile: Tile, w: Window, doc: Document) {
+    unmountedWindows.set(tile.key, { tile, w, doc });
+    const plan = planned.get(tile.key);
+    if (plan?.request && !plan.waiting && !plan.mounted)
+        waitForMount(tile, w, plan.slot, plan.request);
+}
+
 function originalWindow({ tile, w, doc }: WindowIdentity, channel: string | undefined) {
     return tile.channelId === channel && getWindow(tile) === w && liveDocument(w) === doc;
 }
@@ -234,8 +255,11 @@ export function trackWindows(tiles: Tile[]) {
         if (!w || tracked.has(t.key)) continue;
         const doc = liveDocument(w);
         if (!doc) continue;
+        // The previous window can still be closing under this same key.
+        const opening = pending.get(t.key);
+        if (opening) opening.arrival ??= { w, doc };
         if (!doc.getElementById("app-mount")) {
-            unmountedWindows.set(t.key, { tile: t, w, doc });
+            recordArrival(t, w, doc);
             continue;
         }
         unmountedWindows.delete(t.key);
@@ -349,17 +373,32 @@ export function undoPending(tile: Tile) {
         dispatch("CHANNEL_RTC_RETURN_PARTICIPANT", participant(tile));
 }
 
+export function applyToWindow(tile: Tile, w: Window, slot: Slot, request: LayoutRequest) {
+    if (!movable(w)) return request.complete(false);
+    const doc = liveDocument(w);
+    initialized.add(w);
+    afterFirstMeasurement([tile], () => {
+        if (doc !== liveDocument(w) || !doc?.getElementById("app-mount")) return request.complete(false);
+        putSlot(tile, slot, true, request);
+    }, () => request.complete(false));
+}
+
 // One command shares a timer and a fresh call snapshot. A later open gets
 // its own deadline, even if it replaces a cancelled request for the same key.
 export function createOpener(pin = false, opened?: (tile: Tile, w: Window) => void) {
     let waiting: Set<Opening>;
     return function open(tile: Tile, slot?: Slot, request?: LayoutRequest) {
-        const outside = detached(tile);
-        if (health().length || (outside && !pending.has(tile.key))) return request?.complete(false);
-        // Apply can replace a pending slot. Never reserve slots for the rest
-        // of a batch before Discord accepts the preceding open requests.
-        if (slot) planned.set(tile.key, { slot, request });
-        if (outside) return;
+        // Apply can update an existing opening even if another lookup failed.
+        // Only a new popout needs to dispatch actions to Discord.
+        const existing = pending.get(tile.key);
+        if (!existing && (detached(tile) || health().length)) return request?.complete(false);
+        if (slot) {
+            const arrival = existing?.arrival;
+            if (arrival && request && tracked.get(tile.key)?.doc !== arrival.doc)
+                waitForMount(tile, arrival.w, slot, request);
+            else planned.set(tile.key, { slot, request, mounted: arrival?.doc });
+        }
+        if (existing) return;
         cancelledOpens.delete(tile.key);
         stalePopouts.delete(tile.key);
         const opening = { tile, hasPlan: !!slot };
@@ -400,7 +439,7 @@ export function createOpener(pin = false, opened?: (tile: Tile, w: Window) => vo
             waiting.delete(opening);
             safely(() => {
                 if (w && !tracked.has(key) && tile.channelId === voiceChannel())
-                    unmountedWindows.set(key, { tile, w, doc: liveDocument(w)! });
+                    recordArrival(tile, w, liveDocument(w)!);
                 if (gone || !w) {
                     cancelOpening(tile);
                     if (gone) scheduleSync();
@@ -410,6 +449,15 @@ export function createOpener(pin = false, opened?: (tile: Tile, w: Window) => vo
                 pending.delete(key);
                 scheduleSync();
                 opened?.(tile, w);
+                // A failed lookup can queue Apply after watchWindow already
+                // ran. Consume that slot only on the same live document.
+                const plan = planned.get(key);
+                if (plan?.mounted && plan.request) {
+                    planned.delete(key);
+                    if (liveDocument(w) === plan.mounted)
+                        applyToWindow(tile, w, plan.slot, plan.request);
+                    else plan.request.complete(false);
+                }
                 if (!opening.hasPlan) {
                     const pinNew = profile.options.pinNew && !pinned.has(key) &&
                         !(profile.options.profiles && profile.friends.some(s => s.owner === slotOwner(tile)));
