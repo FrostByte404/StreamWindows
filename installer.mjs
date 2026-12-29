@@ -160,6 +160,19 @@ const shipped126 = new Map([
     ["windowState.ts", "a501b2175bcfdd1995a202b490ba444505dbeb81d640c06cdc8b4ed1fd801c30"],
     ["windows.ts", "c70387de9b0d95055e60d815dbf808a3cea8d61269c9417ee32f39d31c87d635"]
 ]);
+// Published v1.2.7 (28fbc10), before the delayed tiling and display scaling fixes.
+const shipped127 = new Map([
+    ...shipped126,
+    ["controller.ts", "48ea96122b1f2a9819ed209df810261a740adc6a5028c25b59163a93be0a631f"],
+    ["diagnostics.ts", "b2f294d9b9a564832107b3bc33ba7e5d91dddcf2225d3915ee3ee8b20011027b"],
+    ["displays.ts", "8e0e38cc4edf50b9ca94178dcfc61e2512b83edbe53a7ade08046fc538ece03c"],
+    ["index.ts", "541678673bcc060950a0dc7d3dfad1541b0f0d4db4b2814af80f4dca8fef4a1d"],
+    ["layout.ts", "5251115221cd99bc9e37259f179341732ccfcd3deaf39d9160ba5e916edb45e0"],
+    ["native.ts", "c557a3043740732802c7ac2578c91045005fab9e8f7ae75462533b062293253d"],
+    ["ui.tsx", "3a427af66e7c10c76a07aebd237f8e868d1a315863b25afcdce12f8d26c54520"],
+    ["windowState.ts", "99b92b208bf9f5222bf2f472abb5575b500e8b5b6b18d60e1cd12d02a7ea7e6b"],
+    ["windows.ts", "6143c269f9f8f4852f39209d04bb314dd0074a0938da218421c5d622a6dbf891"]
+]);
 const preview112b = new Map([
     ["index.ts", "b5fa602ee0569b3621f904fa2148f9171aca405037f7e5a4ff8ee1745dc0dcf5"],
     ["layout.ts", "a112e736fa86299400c501f1e5fc0bba5dc5a3d49e1d0fba0f04a1e3942e34f9"],
@@ -296,6 +309,7 @@ export function installedVersion(current) {
     if (matches(shipped07)) return "0.7.0";
     if (matches(shipped05)) return "0.5.0";
     if (matches(inventory(dirname(source)))) return "1.2.7";
+    if (matches(shipped127)) return "1.2.7-stable";
     if (matches(shipped126)) return "1.2.6-stable";
     if (matches(shipped125)) return "1.2.5-stable";
     if (matches(shipped124)) return "1.2.4-stable";
@@ -531,8 +545,9 @@ export function verifyRenderer(name, dist, action = "install") {
         snapshot115: "115_RELEASE", snapshot120: "120_RELEASE", snapshot121: "121_RELEASE", snapshot122: "122_RELEASE", snapshot123: "123_RELEASE",
         snapshot124: "124_RELEASE",
         snapshot125: "125_RELEASE",
-        snapshot126: "126_RELEASE"
-    })[action] ?? "127_RELEASE";
+        snapshot126: "126_RELEASE",
+        snapshot127: "127_RELEASE"
+    })[action] ?? "127_DEV";
     const version = build === "111_RELEASE" ? /StreamWindows 1\.1\.1(?![.\d])/
         : build.startsWith("112_") ? /StreamWindows 1\.1\.2(?![.\d])/
         : build === "113_RELEASE" ? /StreamWindows 1\.1\.3(?![.\d])/
@@ -549,7 +564,7 @@ export function verifyRenderer(name, dist, action = "install") {
         ? grip === (action === "rollback") && !manager && !natives.size && !renderers.size
         : grip && manager && version.test(bundle) && natives.size === 1 && natives.has("SW_NATIVE_" + build)
             && renderers.size === 1 && renderers.has("SW_RENDERER_" + build)
-            && (!["112_RELEASE", "113_RELEASE", "114_RELEASE", "115_RELEASE", "120_RELEASE", "121_RELEASE", "122_RELEASE", "123_RELEASE", "124_RELEASE", "125_RELEASE", "126_RELEASE", "127_RELEASE"].includes(build) || bundle.includes("data-sw-idle") === (action !== "snapshot112rc1"));
+            && (!["112_RELEASE", "113_RELEASE", "114_RELEASE", "115_RELEASE", "120_RELEASE", "121_RELEASE", "122_RELEASE", "123_RELEASE", "124_RELEASE", "125_RELEASE", "126_RELEASE", "127_RELEASE", "127_DEV"].includes(build) || bundle.includes("data-sw-idle") === (action !== "snapshot112rc1"));
     if (!valid) throw Error("Unexpected StreamWindows version in " + renderer + " or " + patcher);
 }
 

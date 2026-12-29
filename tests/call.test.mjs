@@ -635,10 +635,10 @@ function delayFirstMeasurement(c, count, ms) {
     return () => assert.ok(delayed, "The first measurement must span the tiling timer");
 }
 
-async function freshGroup(t, count, { autoTile = false, framed = false, wait = 6400, scanDelay = 0 } = {}) {
+async function groupCall(t, count, { autoTile = false, framed = false, monitor = display(70, 0, 0, [2560, 1392], 1) } = {}) {
     const shares = Array.from({ length: count }, (_, i) => String(11 + i));
     const c = await call(t, { shares });
-    c.displays.splice(0, c.displays.length, display(70, 0, 0, [2560, 1392], 1));
+    c.displays.splice(0, c.displays.length, monitor);
     c.state.destination = c.displays[0];
     c.settings({ remember: false, autoTile, floating: true, aspect: false });
     const open = c.desk.open;
@@ -651,17 +651,23 @@ async function freshGroup(t, count, { autoTile = false, framed = false, wait = 6
     };
     c.click("Find displays");
     await c.advance(950);
-    const checkDelay = scanDelay ? delayFirstMeasurement(c, count, scanDelay) : undefined;
-    c.click("Pop out all");
-    await c.advance(wait);
-    checkDelay?.();
-    const windows = shares.map(id => c.pop(share(id)));
-    const frames = () => windows.map(win => {
+    const windows = () => shares.map(id => c.pop(share(id)));
+    const frames = () => windows().map(win => {
         const rect = win.getBounds();
         const { x, y, width, height } = framed ? rect : painted(rect);
         return [x, y, width, height];
     });
-    return { c, windows, frames };
+    return { c, get windows() { return windows(); }, frames };
+}
+
+async function freshGroup(t, count, { wait = 6400, scanDelay = 0, ...options } = {}) {
+    const group = await groupCall(t, count, options);
+    const { c } = group;
+    const checkDelay = scanDelay ? delayFirstMeasurement(c, count, scanDelay) : undefined;
+    c.click("Pop out all");
+    await c.advance(wait);
+    checkDelay?.();
+    return group;
 }
 
 for (const n of [2, 3]) test("simulated call · Electron 44 fresh group separates " + n + " popouts after the first native snapshot", async t => {
@@ -683,15 +689,123 @@ for (const count of [2, 3]) test("simulated call · manual Tile windows waits fo
     assert.ok(windows.every(win => !win.resizes.length));
 });
 
-function applyTemplate(c, mode) {
+function saveTemplate(c, mode) {
     c.click("Layouts");
     c.click("Design layout");
     c.input(manager(c).querySelector('[aria-label="Design name"]'), "Test");
     c.input(manager(c).querySelector('[aria-label="Template for display 1"]'), mode);
     c.click("Save layout");
+}
+
+function applyTemplate(c, mode) {
+    saveTemplate(c, mode);
     c.click("Apply");
     c.click("Streams");
 }
+
+for (const delay of [650, 4450]) test("simulated call · Tile windows includes a third popout arriving after " + delay + " ms", async t => {
+    const { c, frames } = await freshGroup(t, 2, { wait: 310, scanDelay: 1200 });
+    c.watch("13");
+    await c.advance(170);
+    c.state.openDelay = delay;
+    c.click("Pop out", c.card(share("13")));
+    await c.advance(80);
+    c.click("Tile windows");
+    await c.advance(8500);
+    assert.deepEqual(frames(), threeCells.slice(0, 2));
+    assert.deepEqual(painted(c.pop(share("13")).getBounds()), { x: 0, y: 696, width: 2560, height: 696 });
+});
+
+test("simulated call · Tile shortcut before any arrival preserves the startup grid", async t => {
+    const { c, frames } = await groupCall(t, 3);
+    c.state.openDelay = 700;
+    c.click("Pop out all");
+    c.close();
+    await c.advance(200);
+    assert.ok(c.key("KeyG"));
+    await c.advance(8500);
+    assert.deepEqual(frames(), threeCells);
+});
+
+for (const firstDelay of [0, 900]) test("simulated call · Tile shortcut includes separate openings, first delay " + firstDelay, async t => {
+    const { c, frames } = await groupCall(t, 2);
+    c.state.openDelay = firstDelay;
+    c.click("Pop out", c.card(share("11")));
+    if (!firstDelay) await c.advance(800);
+    c.state.openDelay = 900;
+    c.click("Pop out", c.card(share("12")));
+    c.close();
+    await c.advance(100);
+    assert.ok(c.key("KeyG"));
+    await c.advance(8500);
+    assert.deepEqual(frames(), [[0, 0, 1280, 1392], [1280, 0, 1280, 1392]]);
+});
+
+test("simulated call · Tile windows still arranges the ready pair when a third never mounts", async t => {
+    const { c, frames } = await freshGroup(t, 2, { wait: 310, scanDelay: 1200 });
+    c.watch("13");
+    await c.advance(170);
+    const open = c.desk.open;
+    c.desk.open = (...args) => {
+        const win = open(...args);
+        win.doc.getElementById("app-mount").id = "loading";
+        return win;
+    };
+    c.state.openDelay = 650;
+    c.click("Pop out", c.card(share("13")));
+    await c.advance(80);
+    c.click("Tile windows");
+    await c.advance(8500);
+    assert.deepEqual(frames(), [[0, 0, 1280, 1392], [1280, 0, 1280, 1392]]);
+    assert.deepEqual(c.pop(share("13")).getBounds(), { x: 80, y: 80, width: 680, height: 400 });
+});
+
+for (const repeat of [false, true]) test("simulated call · Tile windows " +
+    (repeat ? "twice before bounds refresh" : "before tracking starts"), async t => {
+    const { c, frames, windows } = await freshGroup(t, 3, { wait: repeat ? 310 : 100 });
+    c.click("Tile windows");
+    if (repeat) {
+        await c.advance(175);
+        c.click("Tile windows");
+    }
+    await c.advance(8500);
+    assert.deepEqual(frames(), threeCells);
+    assert.ok(windows.every(win => !win.resizes.length), "Use native margins on every placement");
+});
+
+test("simulated call · Four-grid saved at 175% and applied at 100% keeps exact painted edges", async t => {
+    const { c, frames } = await groupCall(t, 4, { monitor: display(70, 0, 0, [2560, 1392], 1.75) });
+    saveTemplate(c, "Four-grid");
+    c.click("Streams");
+    c.displays[0] = c.state.destination = display(70, 0, 0, [2560, 1392], 1);
+    c.click("Find displays");
+    await c.advance(1200);
+    c.click("Pop out all");
+    await c.advance(400);
+    applyTwo(c);
+    await c.advance(9000);
+    assert.deepEqual(frames(), [[0, 0, 1280, 696], [1280, 0, 1280, 696], [0, 696, 1280, 696], [1280, 696, 1280, 696]]);
+    assert.match(layoutStatus(c), /Applied Test/);
+});
+
+test("simulated call · Ultrawide fits 180 DIP outer cells on a portrait display", async t => {
+    const { c, frames } = await freshGroup(t, 3, { wait: 400, monitor: display(70, 0, 0, [1080, 1848], 1.5) });
+    applyTemplate(c, "Ultrawide");
+    await c.advance(8000);
+    assert.deepEqual(frames(), [[180, 0, 360, 1232], [0, 0, 180, 1232], [540, 0, 180, 1232]]);
+    assert.match(layoutStatus(c), /Applied Test/);
+});
+
+test("simulated call · a host minimum that exceeds the cell fails Apply without a renderer resize", async t => {
+    const { c, windows } = await freshGroup(t, 3, { wait: 400, monitor: display(70, 0, 0, [1080, 1848], 1.5) });
+    const side = windows[1], before = side.getBounds();
+    side.getMinimumSize = () => [180, 100];
+    applyTemplate(c, "Ultrawide");
+    await c.advance(8000);
+    assert.match(layoutStatus(c), /Could not place 1 of 3/);
+    assert.deepEqual(side.getBounds(), before);
+    assert.equal(side.resizes.length, 0);
+});
 
 for (const autoTile of [false, true]) for (const [mode, wait, scanDelay] of [
     ["Side by side", 300, 350], ["Side by side", 425, 950], ["Vertical stack", 425, 950]
@@ -851,6 +965,46 @@ async function loadingSplit(t, mode, applyAfter = 300) {
         for (const id of [screen, camera]) c.pop(id).doc.getElementById("loading").id = "app-mount";
     } };
 }
+
+test("simulated call · Apply leaves a camera alone if it disappears during measurement", async t => {
+    const { c, mount } = await loadingSplit(t, "electron44");
+    const win = c.pop(camera);
+    for (const popout of [win, c.pop(screen)]) popout.getContentBounds = popout.getBounds;
+    const delayed = delayFirstMeasurement(c, 2, 1100);
+    mount();
+    c.change();
+    await c.advance(400);
+    delayed();
+    const before = win.getBounds();
+    c.state.cameras = [];
+    c.change();
+    await c.advance(8600);
+    assert.deepEqual(win.getBounds(), before);
+    assert.equal(win.resizes.length, 0);
+    assert.match(layoutStatus(c), /Could not place 1 of 2/);
+});
+
+for (const eco of [false, true]) test("simulated call · staggered Apply measures both videos, Reduce background checks=" + eco, async t => {
+    const { c } = await loadingSplit(t, "electron44");
+    c.settings({ eco });
+    const pair = [c.pop(screen), c.pop(camera)];
+    for (const win of pair) win.getContentBounds = win.getBounds;
+    const first = delayFirstMeasurement(c, 1, 550);
+    const both = delayFirstMeasurement(c, 2, 700);
+    pair[0].doc.getElementById("loading").id = "app-mount";
+    c.change();
+    await c.advance(360);
+    pair[1].doc.getElementById("loading").id = "app-mount";
+    c.change();
+    await c.advance(1500);
+    first();
+    both();
+    assert.deepEqual(rectangles(c).map(painted), halves);
+    await c.advance(7500);
+    assert.deepEqual(rectangles(c).map(painted), halves);
+    assert.match(layoutStatus(c), /Applied Two/);
+    assert.ok(pair.every(win => !win.resizes.length));
+});
 
 for (const mode of ["immediate", "delayed", "electron44"]) {
     test("simulated call · Apply before popout mount, " + mode + " frameless margins", async t => {

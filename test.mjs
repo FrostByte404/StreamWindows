@@ -181,6 +181,41 @@ test("all skips self, inactive and other calls, ignores repeats and leaves unrel
     f.press("KeyR"); f.flush();
     assert.deepEqual([...f.windows.keys()], ["DISCORD_CHANNEL_CALL_POPOUT"]);
 });
+test("the Tile shortcut stays quiet while the first two popouts are opening", () => {
+    const f = fixture(true);
+    f.press("KeyP");
+    f.press("KeyG");
+    f.press("KeyR"); f.flush();
+    assert.deepEqual(f.messages, []);
+    f.press("KeyP");
+    f.windows.set(handle("11"), fakeWindow());
+    f.press("KeyG");
+    assert.deepEqual(f.messages, []);
+    f.press("KeyR"); f.flush();
+    assert.deepEqual(f.messages, []);
+    f.press("KeyG");
+    assert.ok(f.messages.some(text => text.includes("Open at least two")));
+    f.plugin.stop();
+});
+test("Tile explains a loading timeout when neither popout has mounted", async () => {
+    const f = fixture();
+    await settled();
+    f.ctx.VencordNative = { pluginHelpers: { StreamWindows: {
+        snapshot: async () => ({ displays: [], windows: [] }),
+        split: () => assert.fail("Untracked popouts must not move")
+    } } };
+    for (const id of ["11", "12"]) {
+        const w = fakeWindow();
+        w.document.getElementById = () => null;
+        f.windows.set(handle(id), w);
+    }
+    assert.ok(f.press("KeyG"));
+    f.flush();
+    assert.ok([...f.windows.values()].every(w => !w.xy && !w.size));
+    assert.equal(f.messages.length, 1);
+    assert.match(f.messages[0], /loading/i);
+    f.plugin.stop();
+});
 test("the stream menu only offers tiling for movable windows sharing a display", () => {
     const f = fixture();
     f.press("KeyP"); f.flush();
@@ -820,10 +855,14 @@ test("template boundaries cover an odd-sized display above and left of the prima
     const f=fixture(); await settled();
     const m=inside(f,"model");
     const screen={left:-1921,top:-1081,width:1921,height:1081};
+    const target = { left: -2560, top: -1392, width: 2560, height: 1392 };
+    const odd = { left: -2559, top: -1391, width: 2559, height: 1391 };
     for (const [name,count] of Object.entries({"Side by side":2,"Vertical stack":2,"Four-grid":4,
         "One large + two small":3,Ultrawide:3,Single:1})) {
         const rectangles=m.template(screen,name);
         assert.equal(rectangles.length,count);
+        for (const dest of [target, odd])
+            assert.deepEqual(rectangles.map(cell => m.scaleArea(cell, screen, dest)), m.template(dest, name));
         assert.equal(rectangles.reduce((n,a)=>n+a.width*a.height,0),1921*1081);
         rectangles.forEach((a,i)=>{
             assert.ok(a.left>=screen.left && a.top>=screen.top && a.left+a.width<=0 && a.top+a.height<=0);
@@ -831,6 +870,13 @@ test("template boundaries cover an odd-sized display above and left of the prima
                 || a.top+a.height<=b.top || b.top+b.height<=a.top);
         });
     }
+    const [left, right] = m.template(screen, "Side by side");
+    const edited = m.scaleArea({ ...right, height: 745 }, screen, target);
+    assert.equal(edited.left, target.left + 1280);
+    assert.equal(edited.left, target.left + m.scaleArea(left, screen, target).width);
+    assert.equal(edited.height, Math.round(745 * target.height / screen.height));
+    const narrow = { ...target, width: 716 };
+    assert.equal(m.scaleArea(m.template(screen, "Ultrawide")[1], screen, narrow).width, 180);
     f.plugin.stop();
 });
 
@@ -1897,6 +1943,27 @@ test("native helper authenticates the opener, rejects ambiguous or replaced chil
         assert.deepEqual({ ...rect }, { x: left + 1, y: top, width: width - 2, height: height - 1 });
         assert.deepEqual({ ...ctx.snapshot(event, [handle("11")]).windows[0].area }, { left, top, width, height });
     }
+    // The size limit applies to the painted cell, including the outside border.
+    const originalWorkArea = displays[2].workArea;
+    displays[2].workArea = { x: -720, y: -13, width: 720, height: 400 };
+    const corner = { count: 16, index: 15 };
+    assert.equal(ctx.split(event, handle("11"), 34, 2, corner), true);
+    assert.deepEqual({ ...rect }, { x: -179, y: 287, width: 178, height: 99 });
+    assert.deepEqual({ ...ctx.snapshot(event, [handle("11")]).windows[0].area }, { left: -180, top: 287, width: 180, height: 100 });
+    const minimum = { ...rect };
+    for (const [width, height] of [[719, 400], [720, 399]]) {
+        displays[2].workArea = { x: -720, y: -13, width, height };
+        const cell = ctx.grid({ left: -720, top: -13, width, height }, 16)[10];
+        assert.ok(cell.width < 180 || cell.height < 100);
+        assert.equal(ctx.split(event, handle("11"), 34, 2, { count: 16, index: 10 }), false);
+        assert.deepEqual({ ...rect }, minimum);
+    }
+    displays[2].workArea = { x: -720, y: -13, width: 720, height: 400 };
+    child.getMinimumSize = () => [180, 100];
+    assert.equal(ctx.split(event, handle("11"), 34, 2, corner), false, "Respect a larger host minimum");
+    assert.deepEqual({ ...rect }, minimum);
+    child.getMinimumSize = () => [0, 0];
+    displays[2].workArea = originalWorkArea;
     rect.x += 40;
     assert.equal(ctx.snapshot(event, [handle("11")]).windows[0].area.left, rect.x, "Manual moves release the split origin");
     child.isMinimized = () => true;
@@ -2147,7 +2214,7 @@ componentTest("v1.2.7 reports the release version in the manager and diagnostics
     click("Preview report");
     const data = JSON.parse(manager().find(el => el.type === "textarea").props.value);
     assert.equal(data.version, "1.2.7");
-    assert.equal(data.build, "SW_RENDERER_127_RELEASE");
+    assert.equal(data.build, "SW_RENDERER_127_DEV");
     assert.ok(!("testBuild" in data));
     click("Windows"); click("Find displays"); await settled();
     assert.match(manager().find(el => el.type === "footer").props.children, /display|screen/i);
@@ -2373,9 +2440,9 @@ test("the minified plugin has no import cycles and survives repeated open, tile 
     }
     for(const path of Object.keys(inputs)) visit(path);
     const renderer=outputFiles[0].text;
-    for(const marker of ["SW_RENDERER_127_RELEASE","data-sw-idle","StreamWindows 1.2.7","vc-stream-windows-grip","vc-stream-windows-manager"])
+    for(const marker of ["SW_RENDERER_127_DEV","data-sw-idle","StreamWindows 1.2.7","vc-stream-windows-grip","vc-stream-windows-manager"])
         assert.ok(renderer.includes(marker),marker);
-    assert.ok(build("native.ts").outputFiles[0].text.includes("SW_NATIVE_127_RELEASE"));
+    assert.ok(build("native.ts").outputFiles[0].text.includes("SW_NATIVE_127_DEV"));
     const f=fixture(false,new Map(),"Win32",undefined,renderer);
     await settled(); f.flush();
     for(let i=0;i<5;i++){
@@ -2738,12 +2805,12 @@ test("one long session releases closed windows, roots, hooks and work across 250
     f.plugin.stop();assert.equal(f.events.size,0);
 });
 
-test("release entry delegates to focused modules and reports only the release build",()=>{
+test("plugin entry delegates to focused modules and reports the current build",()=>{
     const manifest=readFileSync(new URL("plugin-files.txt",import.meta.url),"utf8").trim().split(/\r?\n/);
     for(const name of ["windows","displays","fullscreen","audio","profiles","shortcuts","diagnostics"])
         assert.ok(manifest.includes(name+".ts"),name);
-    assert.match(read("diagnostics.ts"),/SW_RENDERER_127_RELEASE/);
-    assert.match(read("native.ts"),/SW_NATIVE_127_RELEASE/);
+    assert.match(read("diagnostics.ts"),/SW_RENDERER_127_DEV/);
+    assert.match(read("native.ts"),/SW_NATIVE_127_DEV/);
 });
 
 test("Return all covers a missing share before and after refresh, but only its original window",async()=>{

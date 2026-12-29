@@ -260,7 +260,7 @@ function snapshotClient(root, name) {
     if (!lstatSync(join(root, ".git")).isDirectory()) throw Error("Linked Git folders are unsupported.");
     const project = inspect(root, name);
     const plugin = installedVersion(project.installed);
-    if (!["0.5.0", "0.7.0", "0.8.0", "0.9.0", "1.0.0", "1.1.0", "1.1.1-test", "1.1.1", "1.1.2-test1", "1.1.2-test2", "1.1.2-rc1", "1.1.2-stable", "1.1.3", "1.1.4-stable", "1.1.5", "1.2.0-stable", "1.2.1-stable", "1.2.2-stable", "1.2.3-stable", "1.2.4-stable", "1.2.5-stable", "1.2.6-stable", "1.2.7"].includes(plugin))
+    if (!["0.5.0", "0.7.0", "0.8.0", "0.9.0", "1.0.0", "1.1.0", "1.1.1-test", "1.1.1", "1.1.2-test1", "1.1.2-test2", "1.1.2-rc1", "1.1.2-stable", "1.1.3", "1.1.4-stable", "1.1.5", "1.2.0-stable", "1.2.1-stable", "1.2.2-stable", "1.2.3-stable", "1.2.4-stable", "1.2.5-stable", "1.2.6-stable", "1.2.7-stable", "1.2.7"].includes(plugin))
         throw Error("Install a complete StreamWindows build before updating the client.");
     const pluginDir = join(root, "src", "userplugins", "streamWindows");
     if (readdirSync(pluginDir).some(file => !project.installed.has(file)))
@@ -284,6 +284,7 @@ function snapshotClient(root, name) {
     if (plugin === "1.2.4-stable") verifyRenderer(name, project.dist, "snapshot124");
     if (plugin === "1.2.5-stable") verifyRenderer(name, project.dist, "snapshot125");
     if (plugin === "1.2.6-stable") verifyRenderer(name, project.dist, "snapshot126");
+    if (plugin === "1.2.7-stable") verifyRenderer(name, project.dist, "snapshot127");
     if (plugin === "1.2.7") verifyRenderer(name, project.dist);
     if (plugin === "1.1.1") verifyRenderer(name, project.dist, "snapshot111");
     return { name, revision: clientRevision(root), plugin, dist, userplugins: digestTree(join(root, "src", "userplugins")) };
@@ -310,6 +311,7 @@ function checkUnchanged(root, name, before) {
     if (current.plugin === "1.2.4-stable" && before.plugin === "1.2.4") current.plugin = before.plugin;
     if (current.plugin === "1.2.5-stable" && before.plugin === "1.2.5") current.plugin = before.plugin;
     if (current.plugin === "1.2.6-stable" && before.plugin === "1.2.6") current.plugin = before.plugin;
+    if (current.plugin === "1.2.7-stable" && before.plugin === "1.2.7") current.plugin = before.plugin;
     if (JSON.stringify(current) !== JSON.stringify(before))
         throw Error("The client changed during setup. Review the selected build again.");
 }

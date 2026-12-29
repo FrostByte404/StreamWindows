@@ -25,21 +25,23 @@ const upgrades = {
     "1.1.5": process.env.STREAMWINDOWS_RELEASE115, "1.2.0-stable": process.env.STREAMWINDOWS_RELEASE120,
     "1.2.1-stable": process.env.STREAMWINDOWS_RELEASE121, "1.2.2-stable": process.env.STREAMWINDOWS_RELEASE122,
     "1.2.3-stable": process.env.STREAMWINDOWS_RELEASE123, "1.2.4-stable": process.env.STREAMWINDOWS_RELEASE124,
-    "1.2.5-stable": process.env.STREAMWINDOWS_RELEASE125, "1.2.6-stable": process.env.STREAMWINDOWS_RELEASE126
+    "1.2.5-stable": process.env.STREAMWINDOWS_RELEASE125, "1.2.6-stable": process.env.STREAMWINDOWS_RELEASE126,
+    "1.2.7-stable": process.env.STREAMWINDOWS_RELEASE127
 };
 const fixtureFor = version => upgrades[version];
-const bundle = "data-sw-idle vc-stream-windows-grip vc-stream-windows-manager StreamWindows 1.2.7 SW_RENDERER_127_RELEASE";
-const bundle126 = bundle.replace("1.2.7","1.2.6").replace("127_RELEASE","126_RELEASE");
-const bundle125 = bundle.replace("1.2.7","1.2.5").replace("127_RELEASE","125_RELEASE");
-const bundle124 = bundle.replace("1.2.7","1.2.4").replace("127_RELEASE","124_RELEASE");
-const bundle123 = bundle.replace("1.2.7","1.2.3").replace("127_RELEASE","123_RELEASE");
-const bundle122 = bundle.replace("1.2.7","1.2.2").replace("127_RELEASE","122_RELEASE");
-const bundle121 = bundle.replace("1.2.7","1.2.1").replace("127_RELEASE","121_RELEASE");
-const bundle120 = bundle.replace("1.2.7","1.2.0").replace("127_RELEASE","120_RELEASE");
-const bundle115 = bundle.replace("1.2.7","1.1.5").replace("127_RELEASE","115_RELEASE");
-const bundle114 = bundle.replace("1.2.7","1.1.4").replace("127_RELEASE","114_RELEASE");
-const bundle113 = bundle.replace("1.2.7","1.1.3").replace("127_RELEASE","113_RELEASE");
-const bundle112 = bundle.replace("1.2.7","1.1.2").replace("127_RELEASE","112_RELEASE");
+const bundle = "data-sw-idle vc-stream-windows-grip vc-stream-windows-manager StreamWindows 1.2.7 SW_RENDERER_127_DEV";
+const bundle127 = bundle.replace("127_DEV","127_RELEASE");
+const bundle126 = bundle.replace("1.2.7","1.2.6").replace("127_DEV","126_RELEASE");
+const bundle125 = bundle.replace("1.2.7","1.2.5").replace("127_DEV","125_RELEASE");
+const bundle124 = bundle.replace("1.2.7","1.2.4").replace("127_DEV","124_RELEASE");
+const bundle123 = bundle.replace("1.2.7","1.2.3").replace("127_DEV","123_RELEASE");
+const bundle122 = bundle.replace("1.2.7","1.2.2").replace("127_DEV","122_RELEASE");
+const bundle121 = bundle.replace("1.2.7","1.2.1").replace("127_DEV","121_RELEASE");
+const bundle120 = bundle.replace("1.2.7","1.2.0").replace("127_DEV","120_RELEASE");
+const bundle115 = bundle.replace("1.2.7","1.1.5").replace("127_DEV","115_RELEASE");
+const bundle114 = bundle.replace("1.2.7","1.1.4").replace("127_DEV","114_RELEASE");
+const bundle113 = bundle.replace("1.2.7","1.1.3").replace("127_DEV","113_RELEASE");
+const bundle112 = bundle.replace("1.2.7","1.1.2").replace("127_DEV","112_RELEASE");
 function fixture(t, name="Vencord") {
     const root = realpathSync(mkdtempSync(join(tmpdir(), "SW test & paths ")));
     t.after(() => rmSync(root, {recursive:true,force:true}));
@@ -49,7 +51,7 @@ function fixture(t, name="Vencord") {
     const file = join(resources,"app.asar"), backup = join(resources,"_app.asar");
     for (const d of [resources, desktop, join(root,"src/plugins"),join(root,"scripts/build")]) mkdirSync(d,{recursive:true});
     writeFileSync(file,"original"); writeFileSync(join(desktop,"renderer.js"),bundle);
-    writeFileSync(join(desktop,"patcher.js"),"SW_NATIVE_127_RELEASE");
+    writeFileSync(join(desktop,"patcher.js"),"SW_NATIVE_127_DEV");
     const point = (target=name==="Equicord"?desktop:join(dist,"patcher.js")) => {
         writeFileSync(backup,"original");
         writeFileSync(file, "header" + "require("+ JSON.stringify(target) +")"+ "package");
@@ -162,7 +164,7 @@ function managedFixture(t,name) {
     const copy=(version="")=>{
         mkdirSync(plugin,{recursive:true});
         const modules = pluginFiles.filter(file => !["index.ts","ui.tsx","style.css","layout.ts","native.ts"].includes(file));
-        const modular = ["1.1.2-test2", "1.1.2-stable", "1.1.3", "1.1.4-stable", "1.1.5", "1.2.0-stable", "1.2.1-stable", "1.2.2-stable", "1.2.3-stable", "1.2.4-stable", "1.2.5-stable", "1.2.6-stable"].includes(version);
+        const modular = ["1.1.2-test2", "1.1.2-stable", "1.1.3", "1.1.4-stable", "1.1.5", "1.2.0-stable", "1.2.1-stable", "1.2.2-stable", "1.2.3-stable", "1.2.4-stable", "1.2.5-stable", "1.2.6-stable", "1.2.7-stable"].includes(version);
         const native = !version || version === "1.1.1" || modular;
         if (version) for (const file of modules) rmSync(join(plugin,file),{force:true});
         if (!native) rmSync(join(plugin,"native.ts"),{force:true});
@@ -173,7 +175,7 @@ function managedFixture(t,name) {
     };
     const build=()=>{
         mkdirSync(dirname(renderer),{recursive:true});
-        writeFileSync(join(dirname(renderer),"patcher.js"),"SW_NATIVE_127_RELEASE");
+        writeFileSync(join(dirname(renderer),"patcher.js"),"SW_NATIVE_127_DEV");
         writeFileSync(renderer,bundle);
     };
     return {...f,root,config,check,plugin,renderer,loader,copy,build};
@@ -470,7 +472,7 @@ function updateFixture(t, name) {
             replaceAndBuild(p, () => {
                 const file = rendererPath(name,p.dist);
                 mkdirSync(dirname(file),{recursive:true});
-                writeFileSync(join(dirname(file),"patcher.js"),"new SW_NATIVE_127_RELEASE");
+                writeFileSync(join(dirname(file),"patcher.js"),"new SW_NATIVE_127_DEV");
                 writeFileSync(file,bundle);
             },join(parent,"backups"));
         }
@@ -738,8 +740,8 @@ test("v1.1.1 upgrades intact Test Build 6 sources and rejects mixed release bund
     verifyRenderer("Vencord", dist);
     writeFileSync(helper, "SW_NATIVE_111_6");
     assert.throws(() => verifyRenderer("Vencord", dist), /Unexpected/);
-    writeFileSync(helper, "SW_NATIVE_127_RELEASE");
-    writeFileSync(renderer, bundle.replace("SW_RENDERER_127_RELEASE", "SW_RENDERER_111_6"));
+    writeFileSync(helper, "SW_NATIVE_127_DEV");
+    writeFileSync(renderer, bundle.replace("SW_RENDERER_127_DEV", "SW_RENDERER_111_6"));
     assert.throws(() => verifyRenderer("Vencord", dist), /Unexpected/);
 });
 
@@ -776,7 +778,7 @@ for (const name of ["Vencord","Equicord"]) test(name+" updates and restores the 
         const f=updateFixture(t,name);
         f.copy("1.1.1");
         const helper=join(dirname(f.renderer),"patcher.js");
-        writeFileSync(f.renderer,bundle.replace("1.2.7","1.1.1").replace("127_RELEASE","111_RELEASE"));
+        writeFileSync(f.renderer,bundle.replace("1.2.7","1.1.1").replace("127_DEV","111_RELEASE"));
         assert.throws(()=>reviewClient(f.root,name,f.parent,()=>f.revision),/Unexpected StreamWindows version/);
         writeFileSync(helper,"SW_NATIVE_111_RELEASE");
         f.update();
@@ -1141,16 +1143,33 @@ for (const name of ["Vencord", "Equicord"]) {
         assert.throws(f.check, /unrecognized edits/i);
     });
 
+    test(name + " rejects mixed published and development v1.2.7 bundles", t => {
+        const f = managedFixture(t, name);
+        f.copy(); f.build();
+        const dist = join(f.root, "dist");
+        const helper = join(dirname(f.renderer), "patcher.js");
+        for (const [renderer, native] of [[bundle127, "SW_NATIVE_127_DEV"], [bundle, "SW_NATIVE_127_RELEASE"]]) {
+            writeFileSync(f.renderer, renderer);
+            writeFileSync(helper, native);
+            for (const action of ["install", "snapshot127"])
+                assert.throws(() => verifyRenderer(name, dist, action), /Unexpected StreamWindows version/);
+        }
+    });
+
     test(name + " refuses mixed v1.2.6 and v1.2.7 bundles for installs and restores", t => {
         const f = managedFixture(t, name);
         f.copy(); f.build();
         const dist = join(f.root, "dist");
         const helper = join(dirname(f.renderer), "patcher.js");
-        for (const [renderer, native] of [[bundle126, "SW_NATIVE_127_RELEASE"], [bundle, "SW_NATIVE_126_RELEASE"]]) {
+        for (const [renderer, native] of [
+            [bundle126, "SW_NATIVE_127_RELEASE"], [bundle127, "SW_NATIVE_126_RELEASE"],
+            [bundle126, "SW_NATIVE_127_DEV"], [bundle, "SW_NATIVE_126_RELEASE"]
+        ]) {
             writeFileSync(f.renderer, renderer);
             writeFileSync(helper, native);
             assert.throws(() => verifyRenderer(name, dist), /Unexpected StreamWindows version/);
             assert.throws(() => verifyRenderer(name, dist, "snapshot126"), /Unexpected StreamWindows version/);
+            assert.throws(() => verifyRenderer(name, dist, "snapshot127"), /Unexpected StreamWindows version/);
         }
     });
 
@@ -1160,7 +1179,8 @@ for (const name of ["Vencord", "Equicord"]) {
         ["1.2.3", bundle123, "SW_NATIVE_123_RELEASE"],
         ["1.2.4", bundle124, "SW_NATIVE_124_RELEASE"],
         ["1.2.5", bundle125, "SW_NATIVE_125_RELEASE"],
-        ["1.2.6", bundle126, "SW_NATIVE_126_RELEASE"]
+        ["1.2.6", bundle126, "SW_NATIVE_126_RELEASE"],
+        ["1.2.7", bundle127, "SW_NATIVE_127_RELEASE"]
     ]) {
         test(name + " upgrades and restores a published v" + version + " layout build", {skip: !fixtureFor(version + "-stable")}, t => {
             const f = updateFixture(t, name);
@@ -1177,7 +1197,7 @@ for (const name of ["Vencord", "Equicord"]) {
             assert.equal(f.check().action, "ready");
             assert.notDeepEqual(readFileSync(source), original);
             assert.equal(readFileSync(f.renderer, "utf8"), bundle);
-            assert.equal(readFileSync(helper, "utf8"), "new SW_NATIVE_127_RELEASE");
+            assert.equal(readFileSync(helper, "utf8"), "new SW_NATIVE_127_DEV");
             const file = join(f.parent, readdirSync(f.parent).find(dir => dir.startsWith(".sw-")), "snapshot.json");
             const saved = JSON.parse(readFileSync(file, "utf8"));
             assert.equal(saved.plugin, version + "-stable");
@@ -1354,7 +1374,7 @@ for (const name of ["Vencord","Equicord"]) {
         const connect=()=>apply(f.project,target,()=>{ attempts++; return {status:1}; });
         for (const broken of ["renderer","patcher","version","mixed"]) {
             writeFileSync(renderer,broken==="version" ? bundle.replace("1.2.7","1.1.1") : bundle);
-            writeFileSync(helper,broken==="mixed" ? "SW_NATIVE_111_RELEASE" : "SW_NATIVE_127_RELEASE");
+            writeFileSync(helper,broken==="mixed" ? "SW_NATIVE_111_RELEASE" : "SW_NATIVE_127_DEV");
             if(broken==="renderer" || broken==="patcher") rmSync(join(dir,broken+".js"));
             assert.throws(connect,err=>{
                 assert.match(err.message,/rebuild/i);
@@ -1365,7 +1385,7 @@ for (const name of ["Vencord","Equicord"]) {
             });
         }
         assert.equal(attempts,0);
-        writeFileSync(helper,"SW_NATIVE_127_RELEASE");
+        writeFileSync(helper,"SW_NATIVE_127_DEV");
         assert.throws(connect,err=>{
             assert.match(err.message,/Repair connection/i);
             assert.equal(err.exitCode,21);
