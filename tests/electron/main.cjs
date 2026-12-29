@@ -65,7 +65,8 @@ app.whenReady().then(async () => {
         marker = () => Number(execFileSync(join(__dirname, "FrameBounds.exe"), ["seam", String(point.x), String(point.y)],
             { windowsHide: true, timeout: 5000 }).toString());
         host.setBounds({ x: center.x - 150, y: center.y - 120, width: 300, height: 240 });
-        await contents.insertCSS("body { background: #ff00ff !important; }");
+        host.setBackgroundColor("#ff00ff");
+        await contents.insertCSS("html, body { background: #ff00ff !important; min-height: 100vh; }");
         host.setAlwaysOnTop(true);
         host.showInactive();
         host.moveTop();

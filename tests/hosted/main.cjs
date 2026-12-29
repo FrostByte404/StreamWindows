@@ -32,14 +32,22 @@ async function until(ready, message) {
 async function preflight(host, area) {
     const x = area.x + Math.round(area.width / 2), y = area.y + Math.round(area.height / 2);
     const point = screen.dipToScreenPoint({ x, y });
-    const pixels = () => Number(measure("seam", point.x, point.y));
-    const css = await host.webContents.insertCSS("body { background: #ff00ff !important; }");
+    const pixels = () => result.markerPixels = Number(measure("seam", point.x, point.y));
+    const css = await host.webContents.insertCSS("html, body { background: #ff00ff !important; min-height: 100vh; }");
+    host.setBackgroundColor("#ff00ff");
+    host.setAlwaysOnTop(true);
     host.show();
     host.focus();
     await until(() => host.isFocused(), "Desktop unavailable: foreground activation denied");
     await waitForSample(() => measure(handle(host)).split(" ").map(Number),
         r => r.length === 4 && r[2] > 0 && r[3] > 0, "no DWM frame", wait);
+    await waitForSample(() => measure("front", point.x, point.y, handle(host)), s => s === "fixture",
+        "test window is obscured", wait);
+    const sample = await host.webContents.capturePage({ x: 1, y: 1, width: 1, height: 1 });
+    const [b, g, r] = sample.toBitmap();
+    result.markerRendered = b > 90 && r > 90 && g < 50;
     await waitForSample(pixels, n => n === 33, "test backdrop not readable", wait);
+    host.setAlwaysOnTop(false);
     // Introduce an actual gap and cover the manager. Both detectors must
     // report the fault before trusting a zero-pixel or foreground result.
     const covers = [-1, 1].map(side => {
@@ -54,6 +62,7 @@ async function preflight(host, area) {
     above(covers[0], host);
     for (const win of covers) win.destroy();
     await host.webContents.removeInsertedCSS(css);
+    host.setBackgroundColor("#ffffff");
     result.desktop = "failed";
     passed("preflight");
 }

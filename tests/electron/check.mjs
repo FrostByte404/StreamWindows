@@ -40,7 +40,7 @@ for (const style of frameStyles) test("Electron · " + style + " splits from eve
             }
         }]
     });
-    execFileSync(electron, [main, style], { cwd: dir, timeout: 120000, windowsHide: true });
+    execFileSync(electron, [main, style], { cwd: dir, timeout: 120000, windowsHide: process.env.STREAMWINDOWS_ELECTRON_VISIBLE !== "1" });
     const { primary, cases, shrink } = JSON.parse(readFileSync(join(dir, "results.json"), "utf8"));
     const half = Math.round(primary.width / 2);
     const cells = [{ ...primary, width: half }, { ...primary, left: primary.left + half, width: primary.width - half }];

@@ -61,7 +61,7 @@ async function run() {
         try {
             result.calls = suite("tests/call.test.mjs");
             const child = spawnSync(electron, [join(work, "main.cjs"), profile, ...(desktop ? ["--visible-fixture"] : [])],
-                { cwd: work, stdio: "inherit", timeout: 90000, windowsHide: true });
+                { cwd: work, stdio: "inherit", timeout: 90000, windowsHide: !desktop });
             if (child.error) throw child.error;
             Object.assign(result, JSON.parse(readFileSync(join(profile, "result.json"), "utf8")));
             if (child.status !== 0 || result.error || !result.checks?.length) throw Error(result.error || "Electron call failed");

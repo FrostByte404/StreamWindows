@@ -1,5 +1,6 @@
 // Test only. Read the compositor's painted edges independently of Electron.
 using System;
+using System.Drawing;
 using System.Runtime.InteropServices;
 
 static class FrameBounds
@@ -20,7 +21,17 @@ static class FrameBounds
     static extern int ReleaseDC(IntPtr window, IntPtr dc);
 
     [DllImport("gdi32.dll")]
-    static extern uint GetPixel(IntPtr dc, int x, int y);
+    static extern bool BitBlt(IntPtr dest, int x, int y, int width, int height, IntPtr source,
+        int sourceX, int sourceY, uint op);
+
+    [DllImport("user32.dll")]
+    static extern IntPtr WindowFromPoint(Point point);
+
+    [DllImport("user32.dll")]
+    static extern IntPtr GetAncestor(IntPtr window, uint flag);
+
+    [DllImport("dwmapi.dll")]
+    static extern int DwmFlush();
 
     [DllImport("dwmapi.dll")]
     static extern int DwmGetWindowAttribute(IntPtr window, int attribute, out Rect bounds, int size);
@@ -29,21 +40,44 @@ static class FrameBounds
     {
         const int ExtendedFrameBounds = 9;
         SetProcessDpiAwarenessContext(new IntPtr(-4)); // Per-monitor v2
+        if (args.Length == 4 && args[0] == "front")
+        {
+            var point = new Point(int.Parse(args[1]), int.Parse(args[2]));
+            var owner = new IntPtr(long.Parse(args[3]));
+            Console.WriteLine(GetAncestor(WindowFromPoint(point), 2) == owner ? "fixture" : "obscured");
+            return;
+        }
         // Only report whether our magenta test backdrop is visible.
         if (args.Length == 3 && args[0] == "seam")
         {
             int x = int.Parse(args[1]), y = int.Parse(args[2]), gap = 0;
-            var dc = GetDC(IntPtr.Zero);
-            try
+            // Read one compositor frame, including layered windows. Never
+            // persist the strip, capture other regions or return pixel data.
+            Marshal.ThrowExceptionForHR(DwmFlush());
+            using (var strip = new Bitmap(33, 1))
             {
-                for (int dx = -16; dx <= 16; ++dx)
+                using (var graphics = Graphics.FromImage(strip))
                 {
-                    var color = GetPixel(dc, x + dx, y);
-                    if (color == uint.MaxValue) throw new InvalidOperationException("Unable to sample the test strip");
-                    if ((color & 255) > 90 && (color >> 16 & 255) > 90 && (color >> 8 & 255) < 50) ++gap;
+                    var dst = graphics.GetHdc();
+                    var src = GetDC(IntPtr.Zero);
+                    try
+                    {
+                        const uint SrcCopy = 0x00CC0020, CaptureBlt = 0x40000000;
+                        if (src == IntPtr.Zero || !BitBlt(dst, 0, 0, 33, 1, src, x - 16, y, SrcCopy | CaptureBlt))
+                            throw new InvalidOperationException("Unable to sample the test strip");
+                    }
+                    finally
+                    {
+                        ReleaseDC(IntPtr.Zero, src);
+                        graphics.ReleaseHdc(dst);
+                    }
+                }
+                for (int i = 0; i < strip.Width; ++i)
+                {
+                    var c = strip.GetPixel(i, 0);
+                    if (c.R > 90 && c.B > 90 && c.G < 50) ++gap;
                 }
             }
-            finally { ReleaseDC(IntPtr.Zero, dc); }
             Console.WriteLine(gap);
             return;
         }
