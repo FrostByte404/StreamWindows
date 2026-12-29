@@ -1,4 +1,4 @@
-# Updates and recovery in v1.2.6
+# Updates and recovery in v1.2.7
 
 ## Choose the right action
 
@@ -20,7 +20,7 @@ Each update uses a hidden `.sw-<client>-…` folder under the StreamWindows clie
 
 ## What the checks cover
 
-The [client compatibility workflow](https://github.com/FrostByte404/StreamWindows/actions/workflows/compatibility.yml) builds against each baseline and the current upstream main commit, deduplicating identical commits. It uses each project's pinned pnpm, a frozen lockfile, the desktop build and plugin tests. It verifies the renderer and patcher and records the revision in the job summary. It runs every Monday at 10:17 UTC and on pushes to `main`, `feature/standalone-installers` and `feature/v1.2.6`. Passing a run does not automatically change the installer baseline.
+The [client compatibility workflow](https://github.com/FrostByte404/StreamWindows/actions/workflows/compatibility.yml) builds against each baseline and the current upstream main commit, deduplicating identical commits. It uses each project's pinned pnpm, a frozen lockfile, the desktop build and plugin tests. It verifies the renderer and patcher and records the revision in the job summary. It runs every Monday at 10:17 UTC and on pushes to `main`, `feature/standalone-installers` and `feature/v1.2.7`. Passing a run does not automatically change the installer baseline.
 
 For Equicord builds using pnpm 12, setup verifies the exact pnpm version in `package.json` and manages that version itself. An older pnpm entry in `pnpm-lock.yaml` can stay in place. Dependency mismatches still stop the frozen install. The workflow checks that the build leaves the manifest, lockfile and workspace settings unchanged on both clients.
 
@@ -31,17 +31,17 @@ For Equicord builds using pnpm 12, setup verifies the exact pnpm version in `pac
 
 Starting with v1.2.4, the supported platform is Windows. The installer workflow checks the Windows EXE in isolation and verifies the downloaded file against the startup check’s SHA-256. Both client builds remain required.
 
-### v1.2.6 results
+### v1.2.7 results
 
-The [client compatibility run](https://github.com/FrostByte404/StreamWindows/actions/runs/52403574565) built both clients at the baselines above and at the upstream revisions of [Vencord](https://github.com/Vendicated/Vencord/commit/39263b01c71bc93d0c31dab5df4d28dfc99f29aa) and [Equicord](https://github.com/Equicord/Equicord/commit/3da8577e4f10acaf1a170c0e4b2bcac9771b7f47). Each revision passed 276 tests, including TypeScript, with no skips.
+The [client compatibility run](https://github.com/FrostByte404/StreamWindows/actions/runs/52414734613) built both clients at the baselines above and at the upstream revisions of [Vencord](https://github.com/Vendicated/Vencord/commit/39263b01c71bc93d0c31dab5df4d28dfc99f29aa) and [Equicord](https://github.com/Equicord/Equicord/commit/3da8577e4f10acaf1a170c0e4b2bcac9771b7f47). Each revision passed 302 tests, including TypeScript, with no skips.
 
-The [Windows installer run](https://github.com/FrostByte404/StreamWindows/actions/runs/52403574564) passed all 398 tests with no skips, including upgrade and restore checks for v1.2.5. The 126 simulated call tests covered frameless window placement, mixed display scaling, layouts applied while popouts load and manual resizing. The EXE started without companion files. A separate job downloaded it and confirmed that its SHA-256 matched the file that passed startup. Both workflows tested [the same source commit](https://github.com/FrostByte404/StreamWindows/commit/1e05c9fef6d24473a279c8dfde3c407322a582f7).
+The [Windows installer run](https://github.com/FrostByte404/StreamWindows/actions/runs/52414734653) passed all 427 tests with no skips. The suite covered upgrades and restores from v1.2.6. Of the 152 simulated call tests, 15 varied the timing of window measurements and layout actions. The EXE started without companion files. A separate job downloaded it and confirmed that its SHA-256 matched the file that passed startup. Both workflows tested [the same source commit](https://github.com/FrostByte404/StreamWindows/commit/2017ef9e631f4e0a3885cc9c8ac407701a8ab76e).
 
-On Windows, the isolated Electron 44.13.2 check compared the visible edges of frameless windows with the saved layout. The windows met at the center of a 2560 × 1392 work area. This check used silent test windows. Live Discord calls require separate testing.
+An isolated Windows test used Electron 44.13.2 and synthetic videos on a 2560 × 1392 work area at 100% scaling. The three-window grid met at x = 1280 and y = 696 with no overlap. Applying a saved layout while two popouts were still loading produced exact halves in three consecutive runs. With the first window measurement delayed by 1.1 seconds, **Tile windows** produced a three-window grid and **Apply** produced equal halves whether Auto-tile started on or off. Mixed display scaling was simulated. Live Discord calls require separate testing.
 
 The Windows installer keeps the main actions visible while you scroll through setup and history. At 1280 × 672 and 200% scaling, Advanced, Rescan and Open full log fit without horizontal scrolling. The tests also check that you can reach every action on narrower displays, including 1024 × 672 and 800 × 600.
 
-The v1.2.6 installer checks that the desktop build includes both the Stream Manager and its matching Electron helper. Fully quit and reopen Discord after upgrading so it loads both parts. The helper lists connected displays and moves, pins and toggles fullscreen for call popouts.
+The v1.2.7 installer checks that the desktop build includes both the Stream Manager and its matching Electron helper. Fully quit and reopen Discord after upgrading so it loads both parts. The helper lists connected displays and moves, pins and toggles fullscreen for call popouts.
 
 The plugin checks for required stream, account and window functions at startup and pauses stream actions when it detects an incompatibility. Diagnostics list affected functions without raw Discord errors. Independent audio still depends on Discord exposing a usable connection for a stream. Test a real voice call after updating, including opening and returning a stream, moving windows, and changing stream volume.
 
