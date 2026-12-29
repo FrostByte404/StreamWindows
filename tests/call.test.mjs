@@ -733,12 +733,16 @@ for (const delay of [650, 4450]) test("simulated call · returning one window du
     assert.deepEqual(returned.eventNames(), []);
     assert.match(c.card(share("12")).textContent, /In call/);
     assert.equal(c.windows.size, 2);
+    const frames = () => ["11", "13"].map(id => painted(c.pop(share(id)).getBounds())).sort((a, b) => a.x - b.x);
+    const pair = [
+        { x: 0, y: 0, width: 1280, height: 1392 }, { x: 1280, y: 0, width: 1280, height: 1392 }
+    ];
+    if (JSON.stringify(frames()) !== JSON.stringify(pair) && !/cancel|skipped|try.*again/i.test(layoutStatus(c)))
+        t.diagnostic("The initial Tile request stopped without explaining why. Checking recovery with a second request.");
     c.click("Tile windows");
     await c.advance(6500);
     assert.equal(c.windows.size, 2);
-    assert.deepEqual(["11", "13"].map(id => painted(c.pop(share(id)).getBounds())).sort((a, b) => a.x - b.x), [
-        { x: 0, y: 0, width: 1280, height: 1392 }, { x: 1280, y: 0, width: 1280, height: 1392 }
-    ]);
+    assert.deepEqual(frames(), pair);
 });
 
 test("simulated call · Tile shortcut before any arrival preserves the startup grid", async t => {

@@ -1,8 +1,8 @@
 // Offline by default. Only "sync" contacts GitHub. No command publishes, commits or tags.
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { lstatSync, readFileSync, writeFileSync } from "node:fs";
-import { basename, resolve } from "node:path";
+import { lstatSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
+import { basename } from "node:path";
 import { fileURLToPath } from "node:url";
 import { dispatch } from "./sync-release.mjs";
 
@@ -204,4 +204,6 @@ async function run([action, ...args]) {
     }
 }
 
-if (fileURLToPath(import.meta.url) === resolve(process.argv[1] || "")) await run(process.argv.slice(2));
+// Node 24.0 and 24.1 predate import.meta.main. Resolve links on those versions too.
+if (import.meta.main ?? (process.argv[1] && realpathSync(process.argv[1]) === realpathSync(fileURLToPath(import.meta.url))))
+    await run(process.argv.slice(2));

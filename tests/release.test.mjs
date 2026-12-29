@@ -199,7 +199,7 @@ test("release check detects drift in the real installer, manager, workflow and d
 });
 
 test("prepare and pin use a tagged fixture, preserve upgrade hashes and reject unrelated changes", async t => {
-    const { cpSync } = await import("node:fs");
+    const { cpSync, symlinkSync, unlinkSync } = await import("node:fs");
     const { pathToFileURL } = await import("node:url");
     const dir = mkdtempSync(join(tmpdir(), "sw-release-"));
     t.after(() => rmSync(dir, { recursive: true, force: true }));
@@ -217,6 +217,14 @@ test("prepare and pin use a tagged fixture, preserve upgrade hashes and reject u
     git("init", "-q");
     commit();
     git("tag", tag);
+    const alias = join(dir, "linked-tools");
+    symlinkSync(join(dir, "scripts"), alias, process.platform === "win32" ? "junction" : "dir");
+    writeFileSync(join(dir, "release.json"), "{}");
+    const invalid = spawnSync(process.execPath, [join(alias, "release.mjs"), "check"], { cwd: dir, encoding: "utf8" });
+    assert.match(invalid.stderr, /Expected a stable release version/);
+    assert.equal(invalid.status, 1);
+    git("restore", "release.json");
+    unlinkSync(alias);
     const v = tag.slice(1), key = v.replaceAll(".", "");
     const next = v.replace(/\d+$/, n => String(Number(n) + 1));
     const nextFile = exe.replace(v, next);
@@ -243,6 +251,7 @@ test("prepare and pin use a tagged fixture, preserve upgrade hashes and reject u
     assert.match(at("native/worker.mjs"), new RegExp("snapshot" + key));
     assert.ok(at("native/test.mjs").includes("STREAMWINDOWS_RELEASE" + key));
     assert.ok(at("native/test.mjs").includes('["' + v + '", bundle' + key + ', "SW_NATIVE_' + key + '_RELEASE"]'));
+    assert.doesNotMatch(at("native/TESTING.md"), /In v[\d.]+ the first request can be cancelled silently/);
     assert.ok(!at(".github/workflows/release.yml").includes("WINDOWS_SHA256: '"));
     commit();
     const file = join(dir, nextFile);
