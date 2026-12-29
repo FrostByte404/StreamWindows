@@ -10,6 +10,7 @@ import { call, share } from "./call.mjs";
 
 const { chromium } = createRequire(resolve(process.env.STREAMWINDOWS_BROWSER_ROOT || process.env.STREAMWINDOWS_DOM_ROOT || ".", "package.json"))("playwright");
 const css = readFileSync(new URL("../streamWindows/style.css", import.meta.url), "utf8");
+const source = fileURLToPath(new URL("../streamWindows/", import.meta.url));
 const base = "<!doctype html><meta charset=utf-8><style>*{box-sizing:border-box}body,h2,h3,p{margin:0}body{font:14px system-ui}</style>";
 
 // Layout effects need a mounted tree. Copying HTML into Chromium never runs
@@ -26,7 +27,7 @@ test("layout editor survives native scrolling, slot changes and unmount", async 
                 build.onResolve({ filter: /^@(webpack\/common|components\/ErrorBoundary)$/ },
                     ({ path }) => ({ path, namespace: "discord" }));
                 build.onLoad({ filter: /.*/, namespace: "discord" }, () => ({
-                    resolveDir: resolve("streamWindows"),
+                    resolveDir: source,
                     contents: `
                         export { default as React, useState } from "react";
                         export { default as ReactDOM } from "react-dom";
@@ -36,7 +37,7 @@ test("layout editor survives native scrolling, slot changes and unmount", async 
                 }));
             }
         }],
-        stdin: { loader: "jsx", resolveDir: resolve("streamWindows"), contents: `
+        stdin: { loader: "jsx", resolveDir: source, contents: `
             import { createRoot } from "react-dom/client";
             import { Manager } from "./ui";
             import * as layout from "./layout";

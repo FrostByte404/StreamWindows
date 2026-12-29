@@ -3,6 +3,7 @@
 import { EventEmitter } from "node:events";
 import { createRequire } from "node:module";
 import { resolve } from "node:path";
+import { fileURLToPath } from "node:url";
 import vm from "node:vm";
 
 const tools = createRequire(resolve(process.env.STREAMWINDOWS_TEST_ROOT || ".", "package.json"));
@@ -11,7 +12,7 @@ const { JSDOM, VirtualConsole } = dom("jsdom");
 
 function compile(entry) {
     const { outputFiles } = tools("esbuild").buildSync({
-        entryPoints: [resolve("streamWindows", entry)], bundle: true, write: false,
+        entryPoints: [fileURLToPath(new URL("../streamWindows/" + entry, import.meta.url))], bundle: true, write: false,
         platform: "node", format: "cjs", target: "es2022", packages: "external",
         loader: { ".css": "empty" }, jsx: "automatic"
     });
