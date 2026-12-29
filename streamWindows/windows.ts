@@ -9,7 +9,7 @@ import { type Area, focusAreas, grid, sameArea, slotOwner, type Tile, valid } fr
 import { account, currentAccount, generation, profile, ready, settings } from "./profiles";
 import { enabled, invalidate, later, managerKey, notify, resetPulse, safely, scheduleSync, timers } from "./runtime";
 import { voiceChannel, watched } from "./video";
-import { bounds, desktop, detached, dispatch, firstBounds, getWindow, initialized, liveDocument, nativeWindows, participant, pending, pinned, planned, poppedOut, rendererBounds, returning, storedWindow, titleVisible, tracked, windowArea, workArea } from "./windowState";
+import { bounds, desktop, detached, dispatch, firstBounds, getWindow, initialized, liveDocument, nativeWindows, participant, pending, pinned, planned, poppedOut, rendererBounds, returning, stalePopouts, storedWindow, titleVisible, tracked, windowArea, workArea } from "./windowState";
 
 let layoutTimer: number | undefined;
 let tilingSerial = 0;
@@ -156,6 +156,10 @@ export const closedShares = new Map<string, { tile: Tile; w: Window; after: numb
 
 function recoverClosedShares(windows: Map<string, Window | undefined>, channel: string | undefined) {
     const now = Date.now();
+    for (const [key, tile] of stalePopouts) {
+        if (tile.channelId !== channel || pending.has(key) || windows.get(key) || !poppedOut(tile))
+            stalePopouts.delete(key);
+    }
     for (const [key, entry] of closedShares) {
         const { tile, w, after } = entry;
         const current = storedWindow(tile);
@@ -167,7 +171,12 @@ function recoverClosedShares(windows: Map<string, Window | undefined>, channel: 
         // Allow a short gap in stream data, but never return an unwatched share.
         if (!windows.has(key)) {
             entry.missingUntil ??= now + openingTimeout;
-            if (now >= entry.missingUntil) closedShares.delete(key);
+            if (now >= entry.missingUntil) {
+                // The old watch may have ended. Allow a manual reopen if it
+                // comes back, without dispatching Return on a new connection.
+                if (w.closed) stalePopouts.set(key, tile);
+                closedShares.delete(key);
+            }
             continue;
         }
         entry.missingUntil = undefined;
@@ -225,6 +234,7 @@ export function trackWindows(tiles: Tile[]) {
 
 export function releaseWindows() {
     closedShares.clear();
+    stalePopouts.clear();
     unmountedWindows.clear();
     for (const item of tracked.values()) {
         positions.delete(item.w);
@@ -262,6 +272,9 @@ export const cancelledOpens = new Map<string, Cancellation>();
 // A late arrival or another Pop out clears cancelledOpens by key. Keep the
 // original request's cancellation visible to any grid still waiting for it.
 const cancelledRequests = new WeakSet<Tile>();
+// A confirmed open can spend the whole opening interval in Discord's
+// queue. Allow the same return grace period as a timed-out opening.
+const openingDeadlines = new WeakMap<Tile, number>();
 export function cancelOpening(tile: Tile) {
     planned.get(tile.key)?.request?.complete(false);
     const request = pending.get(tile.key);
@@ -269,7 +282,8 @@ export function cancelOpening(tile: Tile) {
     if (cancel) cancelledRequests.add(request);
     undoPending(tile);
     if (cancel && tile.channelId === voiceChannel() && currentAccount() === account) {
-        cancelledOpens.set(tile.key, { tile, until: Date.now() + openingTimeout, returned: !poppedOut(tile) });
+        const until = Math.max(Date.now(), openingDeadlines.get(request) ?? 0) + openingTimeout;
+        cancelledOpens.set(tile.key, { tile, until, returned: !poppedOut(tile) });
         scheduleSync();
     }
 }
@@ -296,9 +310,12 @@ export function onWindowChange() {
     scheduleSync();
 }
 export function onPopoutRequest(channelId: string, participantId: string) {
-    closedShares.delete("DISCORD_CALL_TILE_POPOUT_" + channelId + "_" + participantId);
-    for (const [key, { tile }] of cancelledOpens)
-        if (tile.channelId === channelId && tile.participantId === participantId) cancelledOpens.delete(key);
+    const key = "DISCORD_CALL_TILE_POPOUT_" + channelId + "_" + participantId;
+    const request = pending.get(key);
+    if (request) openingDeadlines.set(request, Date.now() + openingTimeout);
+    closedShares.delete(key);
+    stalePopouts.delete(key);
+    cancelledOpens.delete(key);
 }
 function closeLateWindows() {
     observeCancellations();
@@ -319,6 +336,7 @@ export function undoPending(tile: Tile) {
 export function open(tile: Tile, pin: boolean, opened?: (tile: Tile, w: Window) => void) {
     if (detached(tile) || health().length) return;
     cancelledOpens.delete(tile.key);
+    stalePopouts.delete(tile.key);
     const plannedPin = planned.get(tile.key)?.slot.pin;
     pending.set(tile.key, tile);
     const failed = () => {

@@ -1,7 +1,7 @@
 import plugin from "clientPlugin";
 import { share, windowKey } from "../fictional.mjs";
 import { call, connect, dismiss, errors, model, stopVideo, view, windows } from "./host.mjs";
-import { checkMix, checkShare } from "./contract.mjs";
+import { checkMix, checkShare, originalGains } from "./contract.mjs";
 
 const { state, states, rtc, engine } = call;
 const stream = windowKey(share("11")), camera = windowKey("11");
@@ -84,13 +84,14 @@ export async function finish() {
     if (!detected) throw Error("Missing share negative control passed");
     state.missingParticipant = undefined;
     state.cameras = [];
-    for (const owner of ["11", "12", "13"]) {
+    for (const [owner, gain] of Object.entries(originalGains)) {
         states.set(owner, "ACTIVE");
-        engine.connect(owner);
+        engine.connect(owner, gain);
     }
     view();
     rtc.emit();
     await until(() => ["11", "12", "13"].every(id => card("Stream " + id)), "Three shares missing");
+    await checkMix(engine, meter, false);
     await click("Solo", true);
     await checkMix(engine, meter, true);
     await click("Restore mix");

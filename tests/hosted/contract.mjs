@@ -16,10 +16,15 @@ export function verifyInputs(inputs, expected) {
         if (!inputs.includes(file)) throw Error("Missing client input " + file);
 }
 
+export const originalGains = Object.freeze({ 11: 0.44, 12: 1, 13: 1.37 });
+
 export async function checkMix(engine, meter, solo) {
-    for (const id of ["11", "12", "13"]) {
-        const expected = solo && id !== "11" ? 0 : 1;
-        if (await meter(id) !== expected) throw Error("Unexpected stream gain for " + id);
+    for (const [id, gain] of Object.entries(originalGains)) {
+        const expected = solo && id !== "11" ? 0 : gain;
+        const actual = await meter(id);
+        // OfflineAudioContext renders a Float32 sample.
+        if (!Number.isFinite(actual) || Math.fround(actual) !== Math.fround(expected))
+            throw Error("Unexpected stream gain for " + id);
     }
     if (engine.voice.raw !== 73 || engine.unrelated.raw !== 0.6 ||
         engine.writes.some(e => e.context !== "stream" || e.connection === engine.unrelated || e.connection.streamUserId !== e.owner))

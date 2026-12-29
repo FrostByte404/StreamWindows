@@ -130,9 +130,27 @@ app.whenReady().then(async () => {
     await snap();
     stream.setBounds({ ...stream.getBounds(), x: home.workArea.x + 100, width: 830, height: 520 });
     await until(attached, "Camera lost its corner after move and resize");
-    for (const { workArea } of [...others, home]) {
-        stream.setBounds({ x: workArea.x + 30, y: workArea.y + 30, width: 820, height: 510 });
-        await until(() => attached(1), "Camera lost its corner across displays");
+    for (const { workArea, scaleFactor } of [...others, home]) {
+        const target = { x: workArea.x + 30, y: workArea.y + 30, width: 820, height: 510 };
+        stream.setBounds(target);
+        // Windows may scale the first size using the old monitor's DPI.
+        // Settle the fixture on screen without moving the attached camera.
+        await wait(200);
+        stream.setBounds(target);
+        for (const step of [0, 1]) {
+            if (step) stream.setBounds({ ...target, x: target.x + 60, y: target.y + 10 });
+            await wait(300);
+            if (!visible || process.platform !== "win32" || scaleFactor === 1)
+                await until(() => attached(1), "Camera lost its corner across displays");
+            if (visible && process.platform === "win32") {
+                const a = physicalFrame(stream), b = physicalFrame(camera);
+                const dx = b.x + b.width - a.x - a.width, dy = b.y + b.height - a.y - a.height;
+                assert.ok(Math.abs(dx) <= 1 && Math.abs(dy) <= 1, `Camera edge drift at ${scaleFactor}×: ${dx}, ${dy} px`);
+                const box = camera.getBounds();
+                assert.ok(box.x >= workArea.x && box.x + box.width <= workArea.x + workArea.width &&
+                    box.y >= workArea.y && box.y + box.height <= workArea.y + workArea.height, "Camera outside the test display");
+            }
+        }
     }
     if (visible && process.platform === "win32") {
         const above = (upper, lower) => assert.equal(execFileSync(join(__dirname, "FrameBounds.exe"),
@@ -146,6 +164,12 @@ app.whenReady().then(async () => {
         await wait(300);
         assert.ok(camera.isAlwaysOnTop() && stream.isAlwaysOnTop());
         above(camera, stream);
+        stream.minimize();
+        await until(() => stream.isMinimized() && !camera.isAlwaysOnTop(), "Minimizing kept the borrowed camera pin");
+        assert.ok(camera.isVisible());
+        stream.restore();
+        await until(() => !stream.isMinimized() && camera.isAlwaysOnTop(), "Camera lost its pin on restore");
+        above(camera, stream);
         host.setBounds(stream.getBounds());
         await contents.executeJavaScript(api + "manager(true, [...window.popouts.keys()])");
         await wait(300);
@@ -154,6 +178,35 @@ app.whenReady().then(async () => {
         above(host, camera);
         await contents.executeJavaScript(api + "manager(false, [])");
         assert.ok(!host.isAlwaysOnTop() && stream.isAlwaysOnTop());
+        // Focus and stacking can disagree when Windows removes topmost.
+        // Probe the strip left of both pinned popouts, inside the host.
+        const x = home.workArea.x, y = home.workArea.y;
+        stream.setBounds({ ...stream.getBounds(), x: x + 100 });
+        host.setBounds({ ...host.getBounds(), x });
+        const other = new BrowserWindow({ x: x + 10, y: y + 140, width: 240, height: 160,
+            frame: false, show: false, webPreferences: prefs });
+        const point = screen.dipToScreenPoint({ x: x + 50, y: y + 210 });
+        const checkFront = () => {
+            assert.ok(other.isFocused() && !host.isAlwaysOnTop(), "Manager kept focus or priority");
+            const hit = execFileSync(join(__dirname, "FrameBounds.exe"), ["front", String(point.x), String(point.y),
+                other.getNativeWindowHandle().readBigUInt64LE().toString()], { windowsHide: true, timeout: 5000 });
+            assert.equal(hit.toString().trim(), "fixture", "Manager covered the focused window");
+            above(other, host);
+        };
+        try {
+            other.show();
+            await wait(400);
+            checkFront();
+            await contents.executeJavaScript(api + "manager(true, [...window.popouts.keys()])");
+            await until(() => host.isFocused() && host.isAlwaysOnTop(), "Manager did not activate");
+            other.focus();
+            await wait(400);
+            checkFront();
+            assert.ok(stream.isAlwaysOnTop() && camera.isAlwaysOnTop());
+        } finally {
+            other.destroy();
+            await contents.executeJavaScript(api + "manager(false, [])");
+        }
         assert.equal(await setPin(false), false);
         await wait(300);
         assert.equal(camera.isAlwaysOnTop(), pinned);
@@ -187,9 +240,13 @@ function area({ x, y, width, height }) {
     return { left: x, top: y, width, height };
 }
 
-function frameBounds(win) {
+function physicalFrame(win) {
     const handle = win.getNativeWindowHandle().readBigUInt64LE().toString();
     const output = execFileSync(join(__dirname, "FrameBounds.exe"), [handle], { windowsHide: true, timeout: 5000 });
     const [x, y, width, height] = output.toString().trim().split(" ").map(Number);
-    return area(screen.screenToDipRect(win, { x, y, width, height }));
+    return { x, y, width, height };
+}
+
+function frameBounds(win) {
+    return area(screen.screenToDipRect(win, physicalFrame(win)));
 }

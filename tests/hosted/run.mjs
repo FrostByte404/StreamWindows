@@ -10,11 +10,12 @@ import { compileProbe } from "../electron/probe.mjs";
 import { buildHarness } from "./build.mjs";
 import { finishReport, suiteCount, verifyRuns } from "./contract.mjs";
 
-const [name, mode, ...extra] = process.argv.slice(2);
-const desktop = mode === "--desktop";
-if (!Object.hasOwn(clients, name) || (!desktop && mode !== "--existing") || extra.length || process.platform !== "win32")
-    throw Error("On Windows use node tests/hosted/run.mjs Vencord|Equicord --desktop|--existing");
-if (!desktop && !process.env.STREAMWINDOWS_TEST_ROOT)
+const [name, ...options] = process.argv.slice(2);
+const desktop = options.includes("--desktop"), existing = options.includes("--existing");
+if (!Object.hasOwn(clients, name) || !options.length ||
+    options.length !== Number(desktop) + Number(existing) || process.platform !== "win32")
+    throw Error("On Windows use node tests/hosted/run.mjs Vencord|Equicord --desktop, --existing or both");
+if (existing && !process.env.STREAMWINDOWS_TEST_ROOT)
     throw Error("Set STREAMWINDOWS_TEST_ROOT to a separate built client checkout for --existing.");
 const work = realpathSync.native(mkdtempSync(join(tmpdir(), "sw-sim-")));
 const report = {
@@ -39,9 +40,9 @@ function suite(file) {
     return suiteCount(result.stdout);
 }
 async function run() {
-    const root = desktop ? join(work, name) : resolve(process.env.STREAMWINDOWS_TEST_ROOT);
+    const root = existing ? resolve(process.env.STREAMWINDOWS_TEST_ROOT) : join(work, name);
     save();
-    if (desktop) {
+    if (!existing) {
         report.upstream = latestClient(name);
         checkoutClient(name, root, report.upstream);
         if (clientRevision(root) !== report.upstream) throw Error("Checkout revision mismatch");

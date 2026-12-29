@@ -105,7 +105,9 @@ When investigating volume or snapping, also run [the simulated calls](#simulated
 
 Treat this as source-level integration. The built client bundles are verified separately. Keep the [live checklist](../native/TESTING.md) for Discord API changes, actual subscriptions, codec and device behavior, physical drags and mixed-DPI displays.
 
-To repeat the hidden call on Windows, use a **separate client build** with the exact plugin files from your checkout and its dependencies installed. Set `STREAMWINDOWS_TEST_ROOT` to that client, `STREAMWINDOWS_DOM_ROOT` to the [test dependencies](#simulated-discord-calls) and `STREAMWINDOWS_ELECTRON` to the absolute path of Electron 44.13.2. Run `node tests/hosted/run.mjs Vencord --existing` or substitute `Equicord`. The report under `dist/simulator/` says `hidden checks only`. This mode skips visible desktop checks and reuses the build. Use the Actions workflow for the full `--desktop` run.
+To repeat the call on Windows, use a **separate client build** with the exact plugin files from your checkout and its dependencies installed. Set `STREAMWINDOWS_TEST_ROOT` to that client, `STREAMWINDOWS_DOM_ROOT` to the [test dependencies](#simulated-discord-calls) and `STREAMWINDOWS_ELECTRON` to the absolute path of Electron 44.13.2. Never use the checkout connected to Discord.
+
+Run `node tests/hosted/run.mjs Vencord --existing` or substitute `Equicord`. The report under `dist/simulator/` says `hidden checks only`. Add `--desktop` after `--existing` to run the visible Windows checks twice on the local build. The temporary windows take focus and move between monitors. Run one client at a time. Using `--desktop` alone fetches and builds the latest client, as in GitHub Actions.
 
 ### Simulated Discord calls
 

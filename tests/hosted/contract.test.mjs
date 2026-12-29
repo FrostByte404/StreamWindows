@@ -89,10 +89,20 @@ test("hosted · manual Windows matrix runs the desktop checks without write perm
     assert.doesNotMatch(workflow, /write|secrets\.|continue-on-error|pull_request_target/);
 });
 
+test("hosted · resetting every stream to unity or swapping gains fails the restore check", async () => {
+    const { checkMix } = await import("./contract.mjs");
+    const { engine } = fictionalCall({ shares: ["11", "12", "13"], cameras: [], audio: "gain", windows: new Map() });
+    await assert.rejects(checkMix(engine, async () => 1, false), /gain/);
+    await assert.rejects(checkMix(engine, async id => ({ 11: 1.37, 12: 1, 13: 0.44 })[id], false), /gain/);
+    await assert.rejects(checkMix(engine, async () => NaN, false), /gain/);
+});
+
 test("hosted · a bad restore on any stream or a change outside the mix fails", async () => {
     const { checkMix } = await import("./contract.mjs");
     const { engine } = fictionalCall({ shares: ["11", "12", "13"], cameras: [], audio: "gain", windows: new Map() });
     const meter = async id => engine.live.get(id).raw;
+    engine.live.get("11").raw = Math.fround(0.44);
+    engine.live.get("13").raw = Math.fround(1.37);
     await checkMix(engine, meter, false);
     for (const c of [engine.voice, ...engine.live.values()]) {
         const before = c.raw;
@@ -132,7 +142,9 @@ test("hosted · Tile fills the 1024 × 720 runner in rows and wide displays in c
 if (process.platform === "win32") test("hosted · missing local checkout reports the setting before starting Electron", () => {
     const env = { ...process.env };
     delete env.STREAMWINDOWS_TEST_ROOT;
-    const result = spawnSync(process.execPath, ["tests/hosted/run.mjs", "Vencord", "--existing"], { env, encoding: "utf8" });
-    assert.equal(result.status, 1);
-    assert.match(result.stderr, /Set STREAMWINDOWS_TEST_ROOT/);
+    for (const extra of [[], ["--desktop"]]) {
+        const result = spawnSync(process.execPath, ["tests/hosted/run.mjs", "Vencord", "--existing", ...extra], { env, encoding: "utf8" });
+        assert.equal(result.status, 1);
+        assert.match(result.stderr, /Set STREAMWINDOWS_TEST_ROOT/);
+    }
 });

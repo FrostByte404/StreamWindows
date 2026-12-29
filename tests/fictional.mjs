@@ -63,7 +63,10 @@ export function fictionalCall({ shares, cameras, audio, windows, destination }) 
         ]
     });
     const streaming = store({
-        getActiveStreamForStreamKey: key => ({ state: states.get(key.split(":").at(-1)) })
+        getActiveStreamForStreamKey(key) {
+            const state = states.get(key.split(":").at(-1));
+            return state == null ? null : { state };
+        }
     });
     const popouts = store({
         getWindow: key => windows.get(key)?.w,

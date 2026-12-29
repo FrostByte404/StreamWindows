@@ -825,6 +825,12 @@ function usePointerIdle(host: HTMLElement | null, control: "launcher" | "grip", 
             setIdle(false);
             timer = view.setTimeout(onIdle, interval);
         };
+        // After the drag poll expires, an ordinary window refresh can still
+        // report movement. Reuse it until release instead of polling forever.
+        const unsubscribe = grip ? model?.subscribe(() => {
+            if (nativeDrag && timer == null && view.document.hasFocus() &&
+                (view.screenX !== x || view.screenY !== y) && !hidden()) onIdle();
+        }) : undefined;
         reveal();
         target.addEventListener("pointermove", reveal, true);
         if (grip) {
@@ -837,6 +843,7 @@ function usePointerIdle(host: HTMLElement | null, control: "launcher" | "grip", 
             view.addEventListener("blur", hide);
         }
         return () => {
+            unsubscribe?.();
             view.clearTimeout(timer);
             target.removeEventListener("pointermove", reveal, true);
             if (grip) {

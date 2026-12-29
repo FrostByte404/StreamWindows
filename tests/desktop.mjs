@@ -119,7 +119,10 @@ export function desktop(clock, errors) {
         getBounds: () => ({ x: 0, y: 0, width: 1920, height: 1080 })
     });
     const electron = {
-        BrowserWindow: { fromWebContents: wc => wc === parent ? host : null, getAllWindows: () => [...windows.values()] },
+        BrowserWindow: {
+            fromWebContents: wc => wc === parent ? host : null, getAllWindows: () => [...windows.values()],
+            getFocusedWindow: () => host.focused ? host : null
+        },
         screen: {
             getAllDisplays: () => displays, getDisplayNearestPoint: at,
             getDisplayMatching(rect) {

@@ -2847,7 +2847,26 @@ for (const title of [false, true]) test("simulated call · retain the fallback g
     if (!title) assert.equal(grip.dataset.swIdle, "false");
     await c.advance(1500);
     if (title) assert.equal(ticks, 0, "Hidden grip should not poll position");
-    else assert.equal(grip.dataset.swIdle, "true");
+    else {
+        assert.ok(ticks > 0, "Visible grip should observe native movement");
+        assert.equal(grip.dataset.swIdle, "true");
+    }
+});
+
+test("simulated call · round a fractional-scale camera back into its corner without cumulative growth", async t => {
+    const { c, stream, cam } = await cameraPair(t);
+    cam.dragTo(1120, 780);
+    const write = cam.setBounds;
+    cam.setBounds = bounds => write({ ...bounds, width: bounds.width + 2, height: bounds.height + 1 });
+    for (const x of [200, 260, 340]) {
+        stream.setBounds({ ...stream.getBounds(), x });
+        await c.advance(500);
+        const b = cam.getBounds();
+        assert.equal(b.x + b.width, x + 1200);
+        assert.equal(b.y + b.height, 960);
+        assert.equal(b.width, 322);
+        assert.equal(b.height, 181);
+    }
 });
 
 test("simulated call · keep an already small snapped camera at its input size", async t => {
@@ -2890,6 +2909,24 @@ for (const readWhileFullscreen of [false, true]) test("simulated call · keep th
     assert.deepEqual(await current(), cell);
 });
 
+for (const scale of [1.75, 2]) test("simulated call · framed split reads the destination inset after moving from " + scale, async t => {
+    const { c, cam } = await cameraPair(t);
+    const home = display(70, 0, 0, [2560, 1392], 1);
+    const source = display(41, -1400, 0, [1400, 780], scale);
+    c.displays.splice(0, c.displays.length, home, source);
+    cam.setBounds({ x: -900, y: 80, width: 500, height: 320 });
+    cam.getContentBounds = () => {
+        const { x, y, width, height } = cam.getBounds();
+        const side = x < 0 ? 7 : 8;
+        return { x: x + side, y: y + 32, width: width - 2 * side, height: height - 32 - side };
+    };
+    const api = c.desk.helper, key = windowKey(camera);
+    assert.ok(await api.split(key, cam.id, home.id, "right"));
+    assert.deepEqual(cam.getBounds(), { x: 1273, y: 0, width: 1294, height: 1399 });
+    const snap = await api.snapshot([key]);
+    assert.deepEqual(snap.windows[0].area, { left: 1280, top: 0, width: 1280, height: 1392 });
+});
+
 test("simulated call · thin frameless popouts do not reserve a nonexistent painted border", async t => {
     const c = await call(t, { shares: ["11", "12"] });
     const d = display(70, 0, 0, [2560, 1392], 1);
@@ -2919,6 +2956,25 @@ test("simulated call · closing a snapped share is safe even when close is vetoe
     stream.emit("closed");
     stream.w.moveTo(400, 240);
     assert.equal(cam.getBounds().x, 300);
+});
+
+for (const code of ["KeyM", ""]) test("simulated call · Ctrl+Alt+M with " + (code || "no physical code"), async t => {
+    const c = await call(t);
+    c.close();
+    await c.advance(1300);
+    const press = (target, extra) => target.dispatchEvent(new c.doc.defaultView.KeyboardEvent("keydown", {
+        code, key: "m", ctrlKey: true, altKey: true, bubbles: true, cancelable: true, ...extra
+    }));
+    const input = c.doc.body.appendChild(c.doc.createElement("input"));
+    press(input);
+    press(c.doc.body, { isComposing: true });
+    press(c.doc.body, { repeat: true });
+    press(c.doc.body, { code: "KeyZ" });
+    await c.advance(200);
+    assert.ok(!manager(c));
+    press(c.doc.body);
+    await c.advance(200);
+    assert.ok(manager(c));
 });
 
 test("simulated call · manager rises over pinned popouts and releases its temporary priority", async t => {
@@ -3030,6 +3086,27 @@ for (const gap of ["at close", "while waiting", "between slow scans", "ended"]) 
     assert.ok(c.popped.has(camera));
 });
 
+for (const gap of [1490, 7200]) test("simulated call · stale Opening after an active share lookup gap of " + gap, async t => {
+    const { c, stream, cam } = await cameraPair(t);
+    c.windows.delete(windowKey(screen));
+    stream.w.closed = true;
+    stream.emit("closed");
+    c.states.delete("11");
+    c.change();
+    await c.advance(gap);
+    assert.ok(c.popped.has(screen), "Never return a share while its watch is absent");
+    c.states.set("11", "ACTIVE");
+    c.change();
+    await c.advance(12000);
+    const row = c.card(screen);
+    assert.equal(c.report().opening, 0);
+    assert.ok(!row.textContent.includes("Opening") && !action(row, "Pop out").disabled);
+    c.click("Pop out", row);
+    await c.advance(1800);
+    assert.ok(c.pop(screen) && c.pop(screen) !== stream);
+    assert.equal(c.pop(camera), cam);
+});
+
 for (const outcome of ["close", "replace", "leave"]) test("simulated call · missing share window with the manager closed · " + outcome, async t => {
     const c = await call(t);
     await popAll(c);
@@ -3085,6 +3162,50 @@ for (const end of ["snap", "away", "resize", "unpin", "close", "disable", "expli
             cam.removeListener("always-on-top-changed", record);
         }
     });
+
+async function pinnedPair(t) {
+    const pair = await cameraPair(t);
+    const { c, stream, cam } = pair;
+    c.click("Pin", c.card(screen));
+    await c.advance(700);
+    cam.dragTo(240, 160);
+    await c.advance(700);
+    assert.ok(stream.pinned && cam.pinned);
+    return pair;
+}
+
+for (const explicit of [false, true]) test("simulated call · minimize a pinned share, explicit camera pin=" + explicit, async t => {
+    const { c, stream, cam } = await pinnedPair(t);
+    if (explicit) c.click("Pin", c.card(camera));
+    await c.advance(600);
+    stream.minimized = true;
+    stream.emit("minimize");
+    await c.advance(6000);
+    assert.equal(cam.pinned, explicit, "Release only the pin borrowed from a minimized share");
+    assert.ok(c.card(camera).querySelector(explicit ? '[aria-label="Unpin"]' : '[aria-label="Pin"]'));
+    stream.restore();
+    stream.emit("restore");
+    await c.advance(1500);
+    assert.ok(cam.pinned && follows(cam, stream));
+    cam.dragTo(1640, 420);
+    await c.advance(1500);
+    assert.equal(cam.pinned, explicit);
+});
+
+for (const action of ["card", "external unpin", "external pin"]) test("simulated call · attached camera pin via " + action, async t => {
+    const { c, cam } = await pinnedPair(t);
+    if (action === "card") c.click("Pin", c.card(camera));
+    else {
+        cam.setAlwaysOnTop(false);
+        await c.advance(400);
+        if (action === "external pin") cam.setAlwaysOnTop(true);
+    }
+    await c.advance(1500);
+    assert.ok(cam.pinned, "Stay above the attached pinned share");
+    cam.dragTo(1640, 420);
+    await c.advance(1500);
+    assert.equal(cam.pinned, action !== "external unpin", "Keep the last explicit choice on detach");
+});
 
 test("simulated call · a borrowed pin is released while the snapped camera is minimized", async t => {
     const { c, stream, cam } = await cameraPair(t);
@@ -3173,20 +3294,38 @@ for (const floating of [true, false]) for (const release of ["pointerup", "blur"
         assert.equal(grip.dataset.swIdle, "true");
     });
 
+for (const floating of [false, true]) for (const pause of [2200, 11900])
+    test("simulated call · drag resume after " + pause + " ms, floating=" + floating, async t => {
+        const { c, cam } = await cameraPair(t);
+        c.settings({ borderless: true, compactBar: true, floating });
+        await c.advance(2000);
+        cam.doc.hasFocus = () => true;
+        c.pointer(cam.doc.body, "pointermove");
+        cam.w.moveTo(80, 150);
+        await c.advance(pause);
+        const grip = cam.doc.getElementById("vc-stream-windows-grip");
+        assert.equal(grip.dataset.swIdle, "true");
+        cam.w.moveTo(125, 200);
+        await c.advance(450);
+        assert.equal(grip.dataset.swIdle, "false");
+    });
+
 test("simulated call · position checks expire when a native drag never delivers pointerup", async t => {
     const { c, cam } = await cameraPair(t);
     c.settings({ borderless: true, compactBar: true });
     await c.advance(2000);
     cam.doc.hasFocus = () => true;
-    c.pointer(cam.doc.body, "pointermove");
-    cam.w.moveTo(80, 150);
-    await c.advance(16000);
     let ticks = 0;
     const original = cam.w.setTimeout;
     cam.w.setTimeout = (fn, delay) => {
         if (delay === 200) ticks++;
         return original(fn, delay);
     };
+    c.pointer(cam.doc.body, "pointermove");
+    cam.w.moveTo(80, 150);
+    await c.advance(16000);
+    assert.ok(ticks > 0, "The position poll must run before it expires");
+    ticks = 0;
     await c.advance(3000);
     assert.equal(ticks, 0);
 });
@@ -3266,13 +3405,13 @@ for (const delay of [4999, 5000, 5001]) test("simulated call · opening deadline
     assert.equal(c.state.notifications.some(message => message.includes("did not open")), timedOut);
 });
 
-for (const delay of [4999, 5000]) test("simulated call · Return all during opening at " + delay + " ms", async t => {
+for (const delay of [4900, 4999, 5000, 5001, 5400, 6300]) test("simulated call · Return all during opening at " + delay + " ms", async t => {
     const c = await call(t);
     c.state.openDelay = delay;
     c.click("Pop out");
     await c.advance(0);
     c.click("Return all");
-    await c.advance(7500);
+    await c.advance(9100);
     assert.equal(c.windows.size, 0);
 });
 

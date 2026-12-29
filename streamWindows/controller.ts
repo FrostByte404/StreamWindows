@@ -352,7 +352,7 @@ function publish(tiles: Tile[], windows: Map<string, Window | undefined>, force 
     for (const t of tiles) {
         const w = windows.get(t.key);
         if (w) positions.get(w)?.verify?.();
-        const outside = !!w || pending.has(t.key) || poppedOut(t);
+        const outside = detached(t, w ?? null);
         if (!outside) {
             ids.add(t.participantId);
             ids.add(t.ownerId);
