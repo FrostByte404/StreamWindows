@@ -81,6 +81,18 @@ Keep the names of all packaged plugin files in [plugin-files.txt](../plugin-file
 
 Both commands check the minified module graph for cycles and run 250 open and return rounds in one session with garbage collection enabled. The second command extracts historical sources into a temporary folder, including the v1.1.1 helper, the ten files listed in the v1.1.2 Test Build 2 manifest and the complete v1.1.2, v1.1.3, v1.1.4, v1.1.5 and v1.2.0 releases. It leaves the branch and working files in place. Run both commands from a linked worktree to test that worktree's changes. If a shallow clone lacks a required revision, fetch the missing history before running the full suite.
 
+### Run simulated calls on GitHub
+
+Open [Windows call simulator](https://github.com/FrostByte404/StreamWindows/actions/workflows/simulator.yml), choose **Run workflow**, select the branch and start the run. You can close your browser and turn off your PC. Changes to the plugin, installer or tests on `main` or `feature/standalone-installers` also start the workflow. It has read-only repository access and runs independently of publishing.
+
+Each Windows job checks out the latest Vencord or Equicord main commit, builds it with the plugin and verifies the renderer and desktop patcher. The simulation bundles that checkout’s plugin entry, native helper, IPC registration and preload bridge into a disposable Electron app. It supplies fictional Discord stores, events and media. It never signs in or loads a Discord profile. The page uses a local response, denies external requests and device access, and routes synthetic audio through offline meters.
+
+Each client runs twice with new profiles. The deterministic suite covers opening deadlines, cancellation, layouts, shortcuts and simulated monitor geometry. The Electron call drives the manager and video windows. Windows checks focus, foreground order, fullscreen and four frame styles. A known gap, a covered manager and a missing share must be detected. An unreadable desktop fails the job. Check the job summary and download **simulator-Vencord** or **simulator-Equicord** for revisions, SHA-256 hashes, per-run results and failures.
+
+Treat this as source-level integration. The built client bundles are verified separately. Keep the [live checklist](../native/TESTING.md) for Discord API changes, actual subscriptions, codec and device behavior, physical drags and mixed-DPI displays.
+
+To repeat the hidden call locally on Windows with an existing isolated client build, set `STREAMWINDOWS_TEST_ROOT` to that checkout, `STREAMWINDOWS_DOM_ROOT` to the test dependencies below and `STREAMWINDOWS_ELECTRON` to Electron 44.13.2’s executable. Run `node tests/hosted/run.mjs Vencord --existing` or substitute `Equicord`. Only the hosted `--desktop` mode builds a fresh client and shows test windows.
+
 ### Simulated Discord calls
 
 From the repository root with Node.js 24, install the test tools once. Skip this step if you already have esbuild and the React DOM test dependencies.
@@ -116,7 +128,7 @@ The command `node scripts/check.mjs --call` compiles the current renderer and El
 | 11 | Late shrinks in either order, frameless margins, updated failure counts, newer feedback and clearing stale layout warnings and confirmations |
 | 3, 8, 14 | Discord amplitude, connection percentages and gain at 1%, 2%, 44%, 100% and 137%, both sliders, stale reads, manual changes, solo, mute, restore, reconnect and voice isolation |
 
-To add a scenario, start with `await call(t, { shares: ["11", "12"], cameras: ["11"] })` in [call.test.mjs](../tests/call.test.mjs). The manager starts open. Use `c.click("Pop out all")` and `await c.advance(1800)` to run the pending store events and React updates. Inspect `c.pop(share("11"))` and `c.pop("11")` for the same fictional participant’s share and camera. [call.mjs](../tests/call.mjs) supplies the in-memory stores and audio connections. [desktop.mjs](../tests/desktop.mjs) supplies the clock, documents, Electron windows and displays.
+To add a scenario, start with `await call(t, { shares: ["11", "12"], cameras: ["11"] })` in [call.test.mjs](../tests/call.test.mjs). The manager starts open. Use `c.click("Pop out all")` and `await c.advance(1800)` to run the pending store events and React updates. Inspect `c.pop(share("11"))` and `c.pop("11")` for the same fictional participant’s share and camera. [fictional.mjs](../tests/fictional.mjs) supplies the shared in-memory stores, call events and audio connections. [desktop.mjs](../tests/desktop.mjs) supplies the clock, documents, Electron windows and displays.
 
 The fullscreen tests require zero native window listeners after shutdown, including when Electron’s fullscreen reply arrives late. They also check that externally started fullscreen stays active.
 

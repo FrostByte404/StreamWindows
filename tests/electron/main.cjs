@@ -5,6 +5,7 @@ const { execFileSync } = require("node:child_process");
 const { readFileSync, writeFileSync } = require("node:fs");
 const { join } = require("node:path");
 const native = require("../../streamWindows/native.ts");
+const { checkSeam } = require("../hosted/contract.mjs");
 const visible = process.env.STREAMWINDOWS_ELECTRON_VISIBLE === "1";
 
 app.setPath("userData", __dirname);
@@ -83,7 +84,7 @@ app.whenReady().then(async () => {
         });
         const painted = process.platform === "win32"
             ? keys.map(key => frameBounds(children.get(key))) : undefined;
-        if (marker) assert.equal(marker(), 0, "Visible backdrop pixels at the join");
+        if (marker) checkSeam(marker());
         cases.push({ source: (source.id === home.id ? "primary" : "secondary") + " " + source.scaleFactor + "×", native, painted, ...result });
     }
     if (marker) host.hide();

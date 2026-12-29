@@ -6,6 +6,7 @@ import { readFileSync } from "node:fs";
 import { stripTypeScriptTypes } from "node:module";
 import test from "node:test";
 import vm from "node:vm";
+import "./tests/hosted/contract.test.mjs";
 
 const read = file => readFileSync(new URL("./streamWindows/" + file, import.meta.url), "utf8");
 const code = ["layout.ts", "runtime.ts", "profiles.ts", "windowState.ts", "overlays.ts", "diagnostics.ts", "video.ts", "shortcuts.ts", "audio.ts", "displays.ts", "fullscreen.ts", "windows.ts", "controller.ts", "index.ts"].map(f => stripTypeScriptTypes(read(f))

@@ -1,0 +1,72 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { readFileSync } from "node:fs";
+import { dispatcher } from "../fictional.mjs";
+import { verifyInputs, verifyRuns, checkSeam, checkOrder, checkShare, suiteCount } from "./contract.mjs";
+
+test("hosted · require the selected client's source, entry and IPC inputs", () => {
+    const paths = ["src/userplugins/streamWindows/index.ts", "src/VencordNative.ts", "src/main/ipcPlugins.ts"];
+    const inputs = paths.map(f => "Vencord/" + f);
+    verifyInputs(inputs, paths.map(f => "Vencord/" + f));
+    for (const path of paths)
+        assert.throws(() => verifyInputs(inputs, ["Equicord/" + path]), /Missing client input/);
+});
+
+test("hosted · a visible strip, covered manager and lost watched share fail independently", () => {
+    checkSeam(0);
+    checkOrder("above");
+    checkShare(true, true);
+    for (const n of [1, 33, NaN]) assert.throws(() => checkSeam(n), /seam/);
+    assert.throws(() => checkOrder("below"), /covered/);
+    assert.throws(() => checkShare(false, true), /share/);
+    assert.throws(() => checkShare(true, false), /share/);
+});
+
+test("hosted · incomplete, divergent and unavailable desktop runs cannot pass", () => {
+    const run = { checks: ["preflight", "video", "snapping", "priority", "tile", "fullscreen", "cleanup"],
+        calls: 246, windows: 4, desktop: "passed", attempt: 1 };
+    const pair = [run, { ...run, attempt: 2 }];
+    verifyRuns(pair);
+    assert.throws(() => verifyRuns([run]));
+    assert.throws(() => verifyRuns([run, structuredClone(run)]));
+    assert.throws(() => verifyRuns([run, { ...pair[1], calls: 247 }]));
+    for (const missing of [{ calls: 1 }, { checks: [] }, { checks: ["video"] }, { desktop: "unavailable" }, { windows: 3 }])
+        assert.throws(() => verifyRuns(pair.map(r => ({ ...r, ...missing }))));
+});
+
+test("hosted · swallowed Flux violations remain observable to both harnesses", () => {
+    const errors = [];
+    const windows = new Map([["active", { doc: { querySelector: () => ({}) } }]]);
+    const dispatch = dispatcher({ errors, windows });
+    for (const action of [{ type: "BAD" }, { type: "POPOUT_WINDOW_CLOSE", key: "active" }]) {
+        try { dispatch(action); } catch { /* A caller can catch an error. */ }
+    }
+    assert.deepEqual(errors, ["Unexpected Discord action BAD", "Portal still mounted on close"]);
+});
+
+test("hosted · preflight tolerates a transient DWM error and fails closed on repeated errors", async () => {
+    const { waitForSample } = await import("./contract.mjs");
+    let n = 0;
+    const sample = () => {
+        if (++n < 3) throw Error("not painted");
+        return 33;
+    };
+    assert.equal(await waitForSample(sample, x => x === 33, "test", async () => {}), 33);
+    await assert.rejects(waitForSample(() => { throw Error("no DC"); }, Boolean, "probe", async () => {}), /probe.*no DC/);
+});
+
+test("hosted · reject missing results, skips and failed suites", () => {
+    const output = "# tests 11\n# pass 11\n# fail 0\n# cancelled 0\n# skipped 0\n# todo 0\n";
+    assert.equal(suiteCount(output), 11);
+    for (const key of ["fail", "cancelled", "skipped", "todo"])
+        assert.throws(() => suiteCount(output.replace(key + " 0", key + " 1")));
+    for (const text of ["", output.replace("pass 11", "pass 10")]) assert.throws(() => suiteCount(text));
+});
+
+test("hosted · manual Windows matrix runs the desktop checks without write permissions", () => {
+    const workflow = readFileSync(new URL("../../.github/workflows/simulator.yml", import.meta.url), "utf8");
+    for (const text of ["workflow_dispatch:", "contents: read", "persist-credentials: false", "runs-on: windows-latest",
+        "client: [Vencord, Equicord]", "node tests/hosted/run.mjs", "--desktop", "if: always()", "actions/upload-artifact@"])
+        assert.ok(workflow.includes(text), text);
+    assert.doesNotMatch(workflow, /write|secrets\.|continue-on-error|pull_request_target/);
+});

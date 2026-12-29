@@ -1,0 +1,185 @@
+require("clientIPC");
+const { app, BrowserWindow, screen, session } = require("electron");
+const assert = require("node:assert/strict");
+const { execFileSync } = require("node:child_process");
+const { readFileSync, writeFileSync } = require("node:fs");
+const { join } = require("node:path");
+const { setTimeout: wait } = require("node:timers/promises");
+const { checkOrder, checkSeam, waitForSample } = require("./contract.mjs");
+
+const visible = process.argv.includes("--visible-fixture");
+const result = { desktop: visible ? "unavailable" : "hidden", checks: [], electron: process.versions.electron };
+const passed = name => result.checks.push(name);
+const profile = process.argv[2];
+app.setPath("userData", profile);
+app.setPath("sessionData", profile);
+app.disableHardwareAcceleration();
+app.commandLine.appendSwitch("mute-audio");
+app.commandLine.appendSwitch("disable-background-networking");
+const read = file => readFileSync(join(__dirname, file), "utf8");
+const handle = win => win.getNativeWindowHandle().readBigUInt64LE().toString();
+const measure = (...args) => execFileSync(join(__dirname, "FrameBounds.exe"), args.map(String),
+    { windowsHide: true, timeout: 5000 }).toString().trim();
+const above = (a, b) => checkOrder(measure(handle(a), handle(b)));
+async function until(ready, message) {
+    for (let i = 0; i < 100; i++) {
+        if (ready()) return;
+        await wait(40);
+    }
+    throw Error(message);
+}
+
+async function preflight(host, area) {
+    const x = area.x + Math.round(area.width / 2), y = area.y + Math.round(area.height / 2);
+    const point = screen.dipToScreenPoint({ x, y });
+    const pixels = () => Number(measure("seam", point.x, point.y));
+    const css = await host.webContents.insertCSS("body { background: #ff00ff !important; }");
+    host.show();
+    host.focus();
+    await until(() => host.isFocused(), "Desktop unavailable: foreground activation denied");
+    await waitForSample(() => measure(handle(host)).split(" ").map(Number),
+        r => r.length === 4 && r[2] > 0 && r[3] > 0, "no DWM frame", wait);
+    await waitForSample(pixels, n => n === 33, "test backdrop not readable", wait);
+    // Introduce an actual gap and cover the manager. Both detectors must
+    // report the fault before trusting a zero-pixel or foreground result.
+    const covers = [-1, 1].map(side => {
+        const win = new BrowserWindow({ x: side < 0 ? x - 205 : x + 5, y: y - 100, width: 200, height: 200,
+            frame: false, thickFrame: false, alwaysOnTop: true, backgroundColor: "#234059", show: false });
+        win.showInactive();
+        return win;
+    });
+    const gap = await waitForSample(pixels, n => n > 0 && n < 33, "could not measure known gap", wait);
+    assert.throws(() => checkSeam(gap), /seam/);
+    assert.throws(() => above(host, covers[0]), /covered/);
+    above(covers[0], host);
+    for (const win of covers) win.destroy();
+    await host.webContents.removeInsertedCSS(css);
+    result.desktop = "failed";
+    passed("preflight");
+}
+
+async function exercise() {
+    const url = "https://discord.com/__streamwindows_test";
+    const local = session.fromPartition("fixture");
+    local.setPermissionRequestHandler((_wc, _permission, done) => done(false));
+    local.setPermissionCheckHandler(() => false);
+    local.webRequest.onBeforeRequest((r, done) => done({ cancel: r.url !== url && r.url !== "about:blank" }));
+    local.protocol.handle("https", () => new Response('<!doctype html><main></main><div id="modal"></div>', {
+        headers: { "Content-Type": "text/html", "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'; media-src blob:" }
+    }));
+    const prefs = { session: local, backgroundThrottling: false, sandbox: true, contextIsolation: true, nodeIntegration: false };
+    const home = screen.getPrimaryDisplay(), area = home.workArea;
+    result.display = { width: area.width, height: area.height, scale: home.scaleFactor };
+    const host = new BrowserWindow({ show: false, width: 840, height: 620, webPreferences: {
+        ...prefs, preload: join(__dirname, "preload.cjs"), additionalArguments: visible ? ["--visible-fixture"] : []
+    } });
+    host.center();
+    const wc = host.webContents, children = new Map(), errors = [];
+    wc.on("console-message", info => {
+        if (info.level === "error") errors.push(info.message);
+    });
+    wc.on("preload-error", (_event, _path, error) => errors.push(error.message));
+    wc.setWindowOpenHandler(({ url, frameName }) => {
+        if (url !== "about:blank" || !/^DISCORD_CALL_TILE_POPOUT_7_(guild:1:7:11|11)$/.test(frameName))
+            return { action: "deny" };
+        return { action: "allow", overrideBrowserWindowOptions: {
+            show: false, frame: false, thickFrame: false, webPreferences: prefs
+        } };
+    });
+    wc.on("did-create-window", (win, details) => {
+        children.set(details.frameName, win);
+        win.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
+        if (visible) win.showInactive();
+    });
+    await host.loadURL(url);
+    if (visible) await preflight(host, area);
+    const listeners = wc.listenerCount("did-create-window");
+    const run = script => wc.executeJavaScript("fixture." + script);
+    try {
+        await wc.insertCSS(read("renderer.css"));
+        await wc.executeJavaScript(read("renderer.js"));
+        const keys = await run("start()");
+        const [stream, camera] = keys.map(key => children.get(key));
+        assert.equal(children.size, 2);
+        assert.equal(stream.isVisible(), visible);
+        passed("video");
+        await until(() => camera.listenerCount("will-move") > 0, "Missing client helper snap listeners");
+        stream.setBounds({ x: area.x + 48, y: area.y + 40, width: 760, height: 500 });
+        await wait(400);
+        const drag = b => {
+            camera.emit("will-move", {}, b);
+            camera.setBounds(b);
+            camera.emit("moved");
+        };
+        for (const bottom of [false, true]) for (const right of [false, true]) {
+            const corner = () => {
+                const { x, y, width, height } = stream.getBounds();
+                return { x: x + (right ? width - 240 : 0), y: y + (bottom ? height - 150 : 0), width: 240, height: 150 };
+            };
+            const aligned = () => {
+                const bounds = camera.getBounds();
+                return Object.entries(corner()).every(([k, n]) => Math.abs(bounds[k] - n) <= 1);
+            };
+            drag({ ...corner(), x: corner().x + (right ? -26 : 26) });
+            await until(aligned, "Camera did not snap");
+            if (!right && !bottom) await run("loseRow()");
+            const b = stream.getBounds();
+            stream.setBounds({ ...b, x: b.x + 12, y: b.y + 8, width: b.width - 8, height: b.height - 8 });
+            await until(aligned, "Camera lost its corner after move and resize");
+            drag({ ...corner(), x: b.x + 220, y: b.y + 140 });
+            await wait(240);
+            assert.ok(!aligned(), "Camera did not detach");
+        }
+        passed("snapping");
+        await run("click('Pin', true)");
+        await until(() => stream.isAlwaysOnTop(), "Pin did not reach Electron");
+        if (visible) {
+            await run("dismiss()");
+            // Only an overlapping pinned window should raise the manager.
+            host.setBounds(stream.getBounds());
+            stream.focus();
+            await wait(400);
+            const a = host.getBounds(), b = stream.getBounds();
+            assert.ok(a.x < b.x + b.width && b.x < a.x + a.width &&
+                a.y < b.y + b.height && b.y < a.y + a.height, "Manager fixture does not overlap share");
+            above(stream, host);
+            await run("reopen()");
+            await until(() => host.isFocused() && host.isAlwaysOnTop(), "Manager did not regain priority");
+            await wait(350);
+            above(host, stream);
+            above(host, camera);
+            passed("priority");
+        }
+        await run("click('Unpin', true)");
+        await until(() => !stream.isAlwaysOnTop() && !host.isAlwaysOnTop(), "Priority leaked after Unpin");
+        await run("click('Tile windows')");
+        await wait(5200);
+        const [a, b] = [stream, camera].map(w => w.getBounds()).sort((a,b) => a.x - b.x);
+        assert.equal(a.x + a.width, b.x, "Tile seam");
+        assert.equal(a.width + b.width, area.width, "Tile did not cover work area");
+        passed("tile");
+        if (visible) {
+            await run("click('Fullscreen', true)");
+            await until(() => stream.isFullScreen(), "Fullscreen entry failed");
+            await run("click('Exit fullscreen', true)");
+            await until(() => !stream.isFullScreen(), "Fullscreen exit failed");
+            passed("fullscreen");
+        }
+        await run("finish()");
+        await until(() => stream.isDestroyed() && camera.isDestroyed() &&
+            wc.listenerCount("did-create-window") === listeners, "Windows or listeners survived stop");
+        passed("cleanup");
+        assert.deepEqual(errors, []);
+        if (visible) result.desktop = "passed";
+    } catch (error) {
+        for (const message of errors) console.error(message);
+        throw error;
+    }
+}
+app.whenReady().then(exercise).catch(error => {
+    console.error(error);
+    result.error = error.message;
+}).finally(() => {
+    writeFileSync(join(profile, "result.json"), JSON.stringify(result));
+    app.exit(result.error ? 1 : 0);
+});

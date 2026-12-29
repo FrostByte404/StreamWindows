@@ -39,6 +39,7 @@ static class FrameBounds
                 for (int dx = -16; dx <= 16; ++dx)
                 {
                     var color = GetPixel(dc, x + dx, y);
+                    if (color == uint.MaxValue) throw new InvalidOperationException("Unable to sample the test strip");
                     if ((color & 255) > 90 && (color >> 16 & 255) > 90 && (color >> 8 & 255) < 50) ++gap;
                 }
             }

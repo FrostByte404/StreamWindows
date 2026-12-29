@@ -3002,9 +3002,20 @@ test("simulated call · an external unpin immediately after a successful pin is 
     assert.ok(!stream.pinned);
 });
 
-test("simulated call · Return all catches an opening at the five-second boundary", async t => {
+for (const delay of [4999, 5000, 5001]) test("simulated call · opening deadline at " + delay + " ms", async t => {
     const c = await call(t);
-    c.state.openDelay = 5000;
+    c.state.openDelay = delay;
+    c.click("Pop out");
+    await c.advance(7500);
+    const timedOut = delay > 5000;
+    assert.equal(c.windows.size, timedOut ? 0 : 1);
+    assert.equal(c.popped.has(screen), !timedOut);
+    assert.equal(c.state.notifications.some(message => message.includes("did not open")), timedOut);
+});
+
+for (const delay of [4999, 5000]) test("simulated call · Return all during opening at " + delay + " ms", async t => {
+    const c = await call(t);
+    c.state.openDelay = delay;
     c.click("Pop out");
     await c.advance(0);
     c.click("Return all");
