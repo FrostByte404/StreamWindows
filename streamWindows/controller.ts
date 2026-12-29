@@ -15,7 +15,7 @@ import { binding, handleShortcut } from "./shortcuts";
 import { Manager } from "./ui";
 import { cameraGapUntil, incompleteCameras, resetVideo, titleFor, voiceChannel, watched } from "./video";
 import { bar, borderlessCSS, bounds, clearReturning, desktop, detached, dispatch, getWindow, grip, initialized, liveDocument, measureScreens, nativeWindows, pending, pinned, planned, poppedOut, returning, sameValues, storedWindow, tracked, windowArea } from "./windowState";
-import { afterFirstMeasurement, cancelledOpens, cancelOpening, cancelTiling, closedShares, historySaves, initialGrid, layoutAvailability, open, queueTile, refreshWindows, releaseWindows, resetWindows, returnTargets, tileWindows, trackWindows, undoPending, unmountedWindows, untrack } from "./windows";
+import { afterFirstMeasurement, cancelledOpens, cancelOpening, cancelTiling, closedShares, historySaves, initialGrid, layoutAvailability, open, previousWatchClosing, queueTile, refreshWindows, releaseWindows, resetWindows, returnTargets, tileWindows, trackWindows, undoPending, unmountedWindows, untrack } from "./windows";
 
 function run(command: Command, selected?: Tile) {
     if (!enabled) return;
@@ -178,7 +178,9 @@ export function queueAutoOpen(streamKey: string) {
             || !settings.store.autoOpen || !IS_DISCORD_DESKTOP) return;
         const tiles = watched();
         const tile = tiles.find(t => t.participantId === streamKey);
-        if (tile) {
+        // A fresh watch can be ready before its old popout finishes closing.
+        // Keep the same bounded, cancellable retry until that flag clears.
+        if (tile && !previousWatchClosing(tile.key)) {
             if (profile.options.restore && recovery.get(slotOwner(tile))?.interrupted) recover(tiles, Date.now());
             if (!detached(tile)) open(tile, false);
         } else if (tries < 20) {

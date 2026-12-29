@@ -152,7 +152,25 @@ export function returnTargets(tiles: Tile[]) {
 
 // Discord sometimes leaves the RTC popout flag set after an external
 // close. Never return a pending opening, a replacement or a different call.
-export const closedShares = new Map<string, { tile: Tile; w: Window; after: number; missingUntil?: number; watchEnded?: boolean; }>();
+export const closedShares = new Map<string, WindowIdentity & { after: number; missingUntil?: number; watchEnded?: boolean; }>();
+let rewatched = new WeakMap<Document, number>();
+
+export function onStreamWatch(streamKey: string) {
+    // The old popout can disappear either side of STREAM_WATCH. Protect
+    // just its document during the handoff, never a replacement window.
+    const until = Date.now() + openingTimeout;
+    for (const { tile, doc } of [...tracked.values(), ...unmountedWindows.values(), ...closedShares.values()]) {
+        if (tile.camera || tile.participantId !== streamKey) continue;
+        rewatched.set(doc, until);
+        const closing = closedShares.get(tile.key);
+        if (closing) closing.watchEnded = true;
+    }
+}
+
+export function previousWatchClosing(key: string) {
+    const entry = tracked.get(key) ?? unmountedWindows.get(key);
+    return closedShares.get(key)?.watchEnded || (entry && (rewatched.get(entry.doc) ?? 0) > Date.now());
+}
 
 function recoverClosedShares(windows: Map<string, Window | undefined>, channel: string | undefined) {
     const now = Date.now();
@@ -176,7 +194,7 @@ function recoverClosedShares(windows: Map<string, Window | undefined>, channel: 
         } else entry.missingUntil = undefined;
         // The store can drop a live window well before its actual close.
         // Use the normal status pulse to recheck after the opening grace period.
-        if (!w.closed || now < after) continue;
+        if (!w.closed || (!entry.watchEnded && now < after)) continue;
         closedShares.delete(key);
         // A long gap can end before the old window closes. Allow a manual
         // reopen without dispatching Return on a potentially new connection.
@@ -200,8 +218,11 @@ export function trackWindows(tiles: Tile[]) {
     }
     for (const [key, entry] of tracked) {
         if (windows.get(key) === entry.w && entry.doc === liveDocument(entry.w)) continue;
-        if (!entry.tile.camera && !windows.get(key) && poppedOut(entry.tile) && !pending.has(key))
-            closedShares.set(key, { tile: entry.tile, w: entry.w, after: Date.now() + openingTimeout });
+        if (!entry.tile.camera && !windows.get(key) && poppedOut(entry.tile) && !pending.has(key)) {
+            const { tile, w, doc } = entry;
+            const now = Date.now();
+            closedShares.set(key, { tile, w, doc, after: now + openingTimeout, watchEnded: (rewatched.get(doc) ?? 0) > now });
+        }
         if (!windows.has(key) && originalWindow(entry, channel))
             unmountedWindows.set(key, { tile: entry.tile, w: entry.w, doc: entry.doc });
         changed = true;
@@ -230,6 +251,7 @@ export function trackWindows(tiles: Tile[]) {
 }
 
 export function releaseWindows() {
+    rewatched = new WeakMap();
     closedShares.clear();
     stalePopouts.clear();
     unmountedWindows.clear();
@@ -310,6 +332,8 @@ export function onPopoutRequest(channelId: string, participantId: string) {
     const key = "DISCORD_CALL_TILE_POPOUT_" + channelId + "_" + participantId;
     const request = pending.get(key);
     if (request) openingDeadlines.set(request, Date.now() + openingTimeout);
+    const previous = tracked.get(key) ?? unmountedWindows.get(key) ?? closedShares.get(key);
+    if (previous) rewatched.delete(previous.doc);
     closedShares.delete(key);
     stalePopouts.delete(key);
     cancelledOpens.delete(key);

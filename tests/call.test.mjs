@@ -393,6 +393,153 @@ test("simulated call · discover empty displays, race native moves, unplug and r
     assert.equal(win.w.outerWidth, 1025);
 });
 
+// Replay the first cross-monitor write on Windows. Electron can apply the
+// old DPI to the requested size until the window reaches its new display.
+async function mixedDpiMove(t, scale, back, width = 820, height = 510) {
+    const c = await call(t, { cameras: [camera] });
+    const primary = display(70, 0, 0, [2560, 1392], 1);
+    const secondary = scale === 2 ? display(71, 2560, 0, [2560, 1344], 2) : display(72, -1463, 0, [2560, 1356], 1.75);
+    Object.assign(c.displays[0], primary);
+    c.displays.splice(1, 2, secondary);
+    c.settings({ autoTile: false, snap: true, aspect: false });
+    await popAll(c);
+    const stream = c.pop(screen), cam = c.pop(camera);
+    const source = back ? secondary : primary, target = back ? primary : secondary;
+    const x = source.workArea.x + 70;
+    stream.setBounds({ x, y: 56, width, height });
+    cam.setBounds({ x: x + 435, y: 150, width: 260, height: 160 });
+    await c.advance(1800);
+    cam.dragTo(x + width - 260, 56 + height - 160);
+    await c.advance(600);
+    for (const win of [stream, cam]) {
+        const set = win.setBounds;
+        win.setBounds = rect => {
+            win.setBounds = set;
+            const factor = target.scaleFactor / source.scaleFactor;
+            set({ ...rect, width: Math.round(rect.width * factor), height: Math.round(rect.height * factor) });
+        };
+    }
+    move(c, screen, back ? 0 : 1);
+    return { c, stream, cam, target };
+}
+
+for (const scale of [2, 1.75]) for (const back of [false, true]) {
+    test("simulated call · one Move " + (back ? "from " : "to ") + scale * 100 + "% preserves share and camera size", async t => {
+        const { c, stream, cam, target } = await mixedDpiMove(t, scale, back);
+        await c.advance(6400);
+        const [x, y] = back ? [870, 441] : scale === 2 ? [2790, 81] : [-1141, 133];
+        assert.deepEqual(stream.getBounds(), { x, y, width: 820, height: 510 });
+        assert.deepEqual(cam.getBounds(), { x: x + 560, y: y + 350, width: 260, height: 160 });
+        assert.deepEqual(c.desk.moves, [{ destination: target.id, verified: true }]);
+    });
+}
+
+test("simulated call · Move corrects a first write that overlaps more of the old display", async t => {
+    const { c, stream, cam } = await mixedDpiMove(t, 1.75, false, 1280, 740);
+    await c.advance(6400);
+    assert.deepEqual(stream.getBounds(), { x: -1371, y: 18, width: 1280, height: 740 });
+    assert.deepEqual(cam.getBounds(), { x: -351, y: 598, width: 260, height: 160 });
+    assert.ok(c.desk.moves[0].verified);
+});
+
+test("simulated call · fractional Move rounding never compounds or masks a manual resize", async t => {
+    const { c, stream } = await mixedDpiMove(t, 1.75, true);
+    await c.advance(900);
+    const set = stream.setBounds;
+    stream.setBounds = rect => set(rect.x < 0 ? { ...rect, width: rect.width + 1, height: rect.height + 1 } : rect);
+    for (let i = 0; i < 3; i++) {
+        move(c, screen, 1);
+        await c.advance(900);
+        assert.equal(stream.getBounds().width, 821);
+        move(c, screen, 0);
+        await c.advance(900);
+        assert.deepEqual(stream.getBounds(), { x: 870, y: 441, width: 820, height: 510 });
+    }
+    move(c, screen, 1);
+    await c.advance(900);
+    set({ ...stream.getBounds(), width: 767, height: 487 });
+    move(c, screen, 0);
+    await c.advance(900);
+    assert.deepEqual(stream.getBounds(), { x: 897, y: 453, width: 767, height: 487 });
+});
+
+test("simulated call · an oversized Move cannot report success just because its center landed", async t => {
+    const c = await call(t);
+    await popAll(c);
+    const win = c.pop(screen), set = win.setBounds;
+    win.setBounds = rect => set({ ...rect, width: 1620, height: 950 });
+    move(c, screen, 1);
+    await c.advance(1200);
+    assert.equal(c.desk.moves[0].verified, false);
+    assert.match(manager(c).textContent, /Could not move/);
+});
+
+test("simulated call · Move leaves a window that cannot fit on its original display", async t => {
+    const c = await call(t);
+    await popAll(c);
+    const win = c.pop(screen), set = win.setBounds;
+    const initial = { x: 100, y: 90, width: 1700, height: 900 };
+    win.getMinimumSize = () => [1700, 900];
+    win.setBounds = rect => set({ ...rect, width: Math.max(rect.width, 1700), height: Math.max(rect.height, 900) });
+    win.setBounds(initial);
+    move(c, screen, 1);
+    await c.advance(2500);
+    assert.deepEqual(win.getBounds(), initial);
+    assert.match(manager(c).textContent, /Could not move/);
+});
+
+test("simulated call · renderer Move rejects an unexpected size even at the right position", async t => {
+    const c = await call(t);
+    await popAll(c);
+    const win = c.pop(screen);
+    c.desk.helper.move = async () => false;
+    win.w.moveTo = (x, y) => win.setBounds({ x, y, width: 420, height: 230 });
+    move(c, screen, 1);
+    await c.advance(1200);
+    assert.match(manager(c).textContent, /Could not move/);
+});
+
+test("simulated call · dragging during Move verification keeps the user's new position", async t => {
+    const c = await call(t);
+    c.settings({ autoTile: false, snap: false });
+    await popAll(c);
+    const win = c.pop(screen);
+    move(c, screen, 1);
+    await c.advance(70);
+    win.dragTo(-1300, -70);
+    await c.advance(1600);
+    assert.equal(win.getBounds().x, -1300);
+    assert.equal(win.getBounds().y, -70);
+});
+
+for (const change of ["none", "rounding", "delayed resize", "drag", "resize"]) test("simulated call · renderer Move after a size clamp and " + change, async t => {
+    const c = await call(t);
+    c.settings({ autoTile: false, snap: false });
+    await popAll(c);
+    const win = c.pop(screen);
+    win.setBounds({ x: 90, y: 70, width: 1570, height: 920 });
+    c.desk.helper.move = async () => false;
+    win.w.moveTo = () => {};
+    const resize = win.w.resizeTo;
+    if (change === "rounding") win.w.resizeTo = (width, height) => resize(width - 1, height - 1);
+    if (change === "delayed resize") win.w.resizeTo = (width, height) => win.w.setTimeout(() => resize(width, height), 80);
+    let retries = 0;
+    win.w.moveBy = (x, y) => {
+        retries++;
+        const rect = win.getBounds();
+        win.setBounds({ ...rect, x: rect.x + x, y: rect.y + y });
+    };
+    move(c, screen, 1);
+    await c.advance(100);
+    if (change === "drag") win.dragTo(110, 120);
+    if (change === "resize") win.setBounds({ ...win.getBounds(), width: 950 });
+    const manual = win.getBounds();
+    await c.advance(1100);
+    assert.equal(retries, change === "drag" || change === "resize" ? 0 : 1);
+    assert.deepEqual(win.getBounds(), retries ? { ...manual, x: -1365, y: -123 } : manual);
+    if (retries) assert.match(manager(c).textContent, /Moved stream/);
+});
+
 test("simulated call · independent camera and share defaults, layout beats Pin new and an in-flight move", async t => {
     const c = await call(t, { cameras: [camera] });
     c.settings({ audio: true, floating: true, autoTile: false });
@@ -3158,6 +3305,124 @@ for (const gap of ["at close", "while waiting", "between slow scans", "ended"]) 
     assert.ok(c.popped.has(camera));
 });
 
+// A watch can restart before the first scan or between two slow status polls.
+// At zero delay, let Electron deliver the old close after the new watch.
+async function restartWatch(t, gap, autoOpen) {
+    const { c, stream, cam } = await cameraPair(t);
+    c.settings({ eco: true, autoOpen });
+    c.windows.delete(windowKey(screen));
+    c.states.delete("11");
+    const close = () => {
+        stream.w.closed = true;
+        stream.emit("closed");
+    };
+    if (gap) close();
+    c.change();
+    await c.advance(gap);
+    assert.ok(c.popped.has(screen));
+    c.watch("11");
+    if (!gap) {
+        await c.advance(500);
+        assert.equal(c.pop(screen), undefined, "Wait for the original window to close");
+        close();
+    }
+    return { c, stream, cam };
+}
+
+for (const gap of [0, 55, 5350, 5700, 6700]) test("simulated call · fresh watch after " + gap + " ms must not receive the old Return", async t => {
+    const { c, stream, cam } = await restartWatch(t, gap, false);
+    await c.advance(6500);
+    assert.ok(c.popped.has(screen), "The old window dispatched Return against the fresh watch");
+    assert.equal(c.pop(camera), cam);
+    assert.equal(c.report().opening, 0);
+    c.click("Pop out", c.card(screen));
+    await c.advance(1800);
+    assert.ok(c.pop(screen) && c.pop(screen) !== stream);
+});
+
+for (const gap of [0, 55, 1000, 5350]) test("simulated call · auto-open a fresh watch after " + gap + " ms with a stale RTC flag", async t => {
+    const { c, stream, cam } = await restartWatch(t, gap, true);
+    await c.advance(2500);
+    const replacement = c.pop(screen);
+    assert.ok(replacement && replacement !== stream);
+    await c.advance(6500);
+    assert.equal(c.pop(screen), replacement);
+    assert.ok(c.popped.has(screen));
+    assert.equal(c.pop(camera), cam);
+});
+
+for (const delay of [60, 360, 6300]) test("simulated call · old popout still in the store for " + delay + " ms after watch", async t => {
+    const { c, stream, cam } = await cameraPair(t);
+    c.settings({ eco: true });
+    c.states.delete("11");
+    c.change();
+    c.watch("11");
+    await c.advance(delay);
+    c.windows.delete(windowKey(screen));
+    stream.w.closed = true;
+    stream.emit("closed");
+    c.change();
+    await c.advance(7000);
+    assert.equal(c.popped.has(screen), delay < 5000, "Only an established window should return its own watch");
+    assert.equal(c.pop(camera), cam);
+});
+
+for (const delay of [360, 1000, 2500, 6300]) test("simulated call · auto-open waits for a listed popout to close at " + delay + " ms", async t => {
+    const { c, stream, cam } = await cameraPair(t);
+    c.settings({ eco: true, autoOpen: true });
+    c.watch("11");
+    await c.advance(delay);
+    assert.equal(c.pop(screen), stream);
+    c.windows.delete(windowKey(screen));
+    stream.w.closed = true;
+    stream.emit("closed");
+    c.change();
+    await c.advance(2400);
+    const next = c.pop(screen);
+    if (delay < 5000) assert.ok(next && next !== stream);
+    else assert.equal(next, undefined, "Closing an established popout must not reopen it");
+    await c.advance(6500);
+    assert.equal(c.pop(screen), next);
+    assert.equal(c.popped.has(screen), !!next);
+    assert.equal(c.pop(camera), cam);
+});
+
+test("simulated call · Return all during a rewatch cancels retries while the old popout is still listed", async t => {
+    const { c } = await cameraPair(t);
+    c.settings({ eco: true, autoOpen: true });
+    c.watch("11");
+    await c.advance(1200);
+    c.click("Return all");
+    await c.advance(9000);
+    assert.equal(c.windows.size, 0);
+    assert.equal(c.report().opening, 0);
+});
+
+test("simulated call · a replacement popout does not inherit the old watch's protection", async t => {
+    const { c, stream } = await cameraPair(t);
+    c.watch("11");
+    stream.w.closed = true;
+    stream.emit("closed");
+    const next = c.desk.open(windowKey(screen), c.state.destination);
+    c.change();
+    await c.advance(800);
+    assert.equal(c.pop(screen), next);
+    c.windows.delete(windowKey(screen));
+    next.w.closed = true;
+    next.emit("closed");
+    c.change();
+    await c.advance(7000);
+    assert.equal(c.popped.has(screen), false);
+});
+
+test("simulated call · Return all cancels a fresh watch waiting for the old window to close", async t => {
+    const { c } = await restartWatch(t, 0, true);
+    c.click("Return all");
+    await c.advance(9000);
+    assert.equal(c.pop(screen), undefined);
+    assert.equal(c.report().opening, 0);
+});
+
 for (const [gap, closeAt] of [[1490, 0], [7200, 0], [7200, 5900], [7200, 7100], [7200, 7600]]) {
     test("simulated call · stale Opening after a gap of " + gap + " and close at " + closeAt, async t => {
         const { c, stream, cam } = await cameraPair(t);
@@ -3295,6 +3560,67 @@ for (const explicit of [false, true]) test("simulated call · minimize a pinned 
     cam.dragTo(1640, 420);
     await c.advance(1500);
     assert.equal(cam.pinned, explicit);
+});
+
+for (const event of ["maximize", "restore", "focus"]) test("simulated call · restore borrowed pin on " + event + " alone", async t => {
+    const { c, stream, cam } = await pinnedPair(t);
+    stream.isMaximized = () => !stream.minimized;
+    stream.emit("maximize");
+    stream.minimized = true;
+    stream.emit("minimize");
+    await c.advance(2000);
+    assert.equal(cam.pinned, false);
+    stream.minimized = false;
+    stream.emit(event);
+    stream.setBounds({ ...stream.getBounds(), x: 260 });
+    await c.advance(15000);
+    assert.equal(cam.getBounds().x, 260, "The camera must remain attached");
+    assert.ok(stream.pinned && cam.pinned);
+    cam.dragTo(1640, 420);
+    assert.equal(cam.pinned, false);
+    assert.equal(stream.listenerCount("maximize"), 0);
+});
+
+for (const borrowed of [false, true]) test("simulated call · recover a dropped pin request, borrowed=" + borrowed, async t => {
+    const { c, stream, cam } = await cameraPair(t);
+    c.state.ignorePin = true;
+    const win = borrowed ? cam : stream;
+    const set = win.setAlwaysOnTop;
+    let attempts = 0;
+    win.setAlwaysOnTop = value => {
+        if (!value || ++attempts > 1) set(value);
+    };
+    c.click("Pin", c.card(screen));
+    await c.advance(410);
+    cam.dragTo(240, 160);
+    await c.advance(1500);
+    assert.ok(stream.pinned && cam.pinned);
+    assert.equal(attempts, 2);
+    cam.dragTo(1640, 420);
+    assert.equal(cam.pinned, false);
+});
+
+for (const action of ["detach", "minimize", "share unpin"]) test("simulated call · give back a borrowed pin after a dropped unpin on " + action, async t => {
+    const { c, cam, stream } = await pinnedPair(t);
+    const win = action === "share unpin" ? stream : cam;
+    const set = win.setAlwaysOnTop;
+    let attempts = 0;
+    win.setAlwaysOnTop = value => {
+        if (value || ++attempts > 1) set(value);
+    };
+    if (action === "share unpin") {
+        c.state.ignorePin = true;
+        c.click("Unpin", c.card(screen));
+    } else if (action === "detach") cam.dragTo(1640, 420);
+    else {
+        stream.minimized = true;
+        stream.emit("minimize");
+    }
+    await c.advance(6000);
+    assert.equal(cam.pinned, false);
+    assert.equal(stream.pinned, action !== "share unpin");
+    assert.equal(attempts, 2);
+    assert.ok(c.card(camera).querySelector('[aria-label="Pin"]'));
 });
 
 for (const action of ["card", "card unpin", "external unpin", "external pin", "Discord pin"]) test("simulated call · attached camera pin via " + action, async t => {

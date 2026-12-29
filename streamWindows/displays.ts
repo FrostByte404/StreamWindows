@@ -234,7 +234,7 @@ function beginPlacement(w: Window, a: Area) {
     pendingSizes.delete(w);
     return true;
 }
-export function place(w: Window, a: Area) {
+export function place(w: Window, a: Area, destination?: Area) {
     if (!beginPlacement(w, a)) return false;
     const before = bounds(w);
     // moveTo can forward Chromium's outer size, including invisible margins,
@@ -243,6 +243,9 @@ export function place(w: Window, a: Area) {
         w.resizeTo(a.width, a.height);
         const after = bounds(w);
         if (after.width === before.width && after.height === before.height) pendingSizes.set(w, before);
+        // A minimum size can prevent the clamp. Leave the window on its
+        // original display until the Move check sees a size that fits.
+        if (destination && (after.width > destination.width + 2 || after.height > destination.height + 2)) return true;
     }
     w.moveTo(a.left, a.top);
     positions.set(w, { last: bounds(w), settleUntil: Date.now() + 600 });
@@ -502,6 +505,7 @@ export function moveToDisplay(w: Window, screen: Area, interactive = false) {
     pendingSizes.delete(w);
     const id = displayIds.get(screen);
     if (id != null && movable(w)) {
+        const before = bounds(w);
         void desktopMove(w, id, current).then(moved => {
             if (!current()) return;
             if (moved) {
@@ -513,6 +517,9 @@ export function moveToDisplay(w: Window, screen: Area, interactive = false) {
                 return feedback("Moved stream to the selected display.");
             }
             if (!desktopAreas?.includes(screen)) return feedback("Displays changed. Choose the destination again.");
+            // Only retry a missed move. Recentering a changed window can
+            // overwrite a drag or accept an inflated size as the new target.
+            if (!sameArea(bounds(w), before)) return failed();
             center();
         });
         return;
@@ -520,6 +527,10 @@ export function moveToDisplay(w: Window, screen: Area, interactive = false) {
     try { w.focus?.(); } catch { /* The OS may decline focus. */ }
     if (movable(w)) center();
     else later(center, 200);
+
+    function failed() {
+        feedback("Could not move this popout. Use Find displays to check access or drag it to the display.");
+    }
 
     function center() {
         if (interactive && !current()) return;
@@ -531,22 +542,23 @@ export function moveToDisplay(w: Window, screen: Area, interactive = false) {
         const target = constrain({ ...before, left: screen.left + Math.round((screen.width - before.width) / 2),
             top: screen.top + Math.round((screen.height - before.height) / 2) }, screen);
         if (!interactive) { place(w, target); return; }
-        try { if (!place(w, target)) return feedback("Choose a valid display."); }
+        try { if (!place(w, target, screen)) return feedback("Choose a valid display."); }
         catch { /* Verify the result and try a relative move below. */ }
         function check(retry: boolean) {
             if (!enabled || generation !== session || placements.get(w) !== target || liveDocument(w) !== doc || !movable(w)) return;
             const a = bounds(w);
-            const onScreen = (area: Area) => area.left + area.width / 2 >= screen.left
-                && area.left + area.width / 2 < screen.left + screen.width
-                && area.top + area.height / 2 >= screen.top && area.top + area.height / 2 < screen.top + screen.height;
-            if (onScreen(a) && (!onScreen(before) || (Math.abs(a.left - target.left) <= 24 && Math.abs(a.top - target.top) <= 48)))
+            const resized = Math.abs(a.width - target.width) <= 2 && Math.abs(a.height - target.height) <= 2;
+            if (resized && a.left >= screen.left - 1 && a.top >= screen.top - 1 &&
+                a.left + a.width <= screen.left + screen.width + 2 && a.top + a.height <= screen.top + screen.height + 2 &&
+                Math.abs(a.left - target.left) <= 24 && Math.abs(a.top - target.top) <= 48)
                 return feedback("Moved stream to the selected display.");
-            if (retry && typeof w.moveBy === "function") {
+            // resizeTo can succeed even when moveTo is ignored.
+            if (retry && resized && a.left === before.left && a.top === before.top && typeof w.moveBy === "function") {
                 try { w.moveBy(target.left - a.left, target.top - a.top); } catch { /* Check once more. */ }
                 later(() => check(false), 450);
                 return;
             }
-            feedback("Could not move this popout. Use Find displays to check access or drag it to the display.");
+            failed();
         }
         later(() => check(true), 450);
     }
