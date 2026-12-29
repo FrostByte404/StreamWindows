@@ -7,6 +7,21 @@ import { join } from "node:path";
 import { dispatcher, fictionalCall } from "../fictional.mjs";
 import { verifyInputs, verifyRuns, checkSeam, checkOrder, checkShare, suiteCount } from "./contract.mjs";
 
+for (const status of ["passed", "failed"]) test("hosted · locked scratch files preserve " + status + " results", async () => {
+    const { finishReport } = await import("./contract.mjs");
+    const report = { client: "Vencord", status, integration: "Test", runs: [] };
+    const summary = finishReport(report, () => { throw Object.assign(Error("private path"), { code: "EBUSY" }); });
+    assert.equal(report.status, status);
+    assert.equal(report.scratchCleanup, "warning");
+    assert.ok(summary.includes("Vencord · " + status));
+    assert.match(summary, /scratch cleanup failed/i);
+    assert.doesNotMatch(summary + JSON.stringify(report), /private path/);
+    const clean = { ...report };
+    const normal = finishReport(clean, () => {});
+    assert.equal(clean.scratchCleanup, "passed");
+    assert.doesNotMatch(normal, /cleanup failed/i);
+});
+
 test("hosted · require the selected client's source, entry and IPC inputs", () => {
     const paths = ["src/userplugins/streamWindows/index.ts", "src/VencordNative.ts", "src/main/ipcPlugins.ts"];
     const inputs = paths.map(f => "Vencord/" + f);
@@ -27,13 +42,13 @@ test("hosted · a visible strip, covered manager and lost watched share fail ind
 
 test("hosted · incomplete, divergent and unavailable desktop runs cannot pass", () => {
     const run = { checks: ["preflight", "video", "snapping", "priority", "tile", "fullscreen", "cleanup"],
-        calls: 246, windows: 4, desktop: "passed", attempt: 1 };
+        calls: 275, windows: 4, desktop: "passed", attempt: 1 };
     const pair = [run, { ...run, attempt: 2 }];
     verifyRuns(pair);
     assert.throws(() => verifyRuns([run]), /Two fresh runs/);
     assert.throws(() => verifyRuns([run, structuredClone(run)]), /Missing desktop/);
-    assert.throws(() => verifyRuns([run, { ...pair[1], calls: 247 }]), /disagree/);
-    for (const missing of [{ calls: 245 }, { checks: [] }, { checks: ["video"] }, { desktop: "unavailable" }, { windows: 3 }])
+    assert.throws(() => verifyRuns([run, { ...pair[1], calls: 276 }]), /disagree/);
+    for (const missing of [{ calls: 274 }, { checks: [] }, { checks: ["video"] }, { desktop: "unavailable" }, { windows: 3 }])
         assert.throws(() => verifyRuns(pair.map(r => ({ ...r, ...missing }))), /Missing desktop/);
 });
 

@@ -1967,6 +1967,45 @@ for (const eco of [false, true]) test("simulated call · dragging away just afte
     assert.deepEqual(cam.getBounds(), { x: 1140, y: 400, width: 320, height: 240 });
 });
 
+for (const eco of [false, true]) test("simulated call · third drag keeps the shrunken camera size through desktop scans, eco=" + eco, async t => {
+    const { c, cam, stream } = await cameraPair(t);
+    cam.dragTo(240, 160);
+    await c.advance(2800);
+    cam.dragTo(1120, 160);
+    await c.advance(2800);
+    c.settings({ aspect: true, eco });
+    await c.advance(3000);
+    stream.setBounds({ x: 240, y: 160, width: 550, height: 413 });
+    await c.advance(100);
+    const before = cam.resizes.length;
+    cam.emit("will-move", {}, cam.getBounds());
+    cam.w.moveTo(1140, 400);
+    await c.advance(2600);
+    cam.emit("moved");
+    await c.advance(8400);
+    assert.deepEqual(cam.getBounds(), { x: 1140, y: 400, width: 220, height: 124 });
+    assert.deepEqual(cam.resizes.slice(before), []);
+});
+
+for (const eco of [false, true]) test("simulated call · aspect correction waits for the snapped camera resize to end, eco=" + eco, async t => {
+    const { c, cam } = await cameraPair(t);
+    c.settings({ aspect: true, eco });
+    await c.advance(3000);
+    cam.dragTo(240, 160);
+    await c.advance(5000);
+    const before = cam.resizes.length;
+    for (const width of [390, 410]) {
+        const next = { ...cam.getBounds(), width };
+        cam.emit("will-resize", {}, next);
+        cam.setBounds(next);
+        await c.advance(6500);
+        assert.deepEqual(cam.resizes.slice(before), [], "Never adjust the user's window mid-gesture");
+    }
+    cam.emit("resized");
+    await c.advance(9000);
+    assert.deepEqual(cam.resizes.slice(before), [{ width: 410, height: 308 }]);
+});
+
 test("simulated call · disabling snapping supersedes a pending desktop scan", async t => {
     const { c, cam, stream } = await cameraPair(t);
     const snapshot = c.desk.helper.snapshot;
@@ -2920,20 +2959,104 @@ for (const stale of [false, true]) test("simulated call · a watched share survi
     assert.ok(c.card(camera));
 });
 
-test("simulated call · late external close releases the RTC flag without touching the webcam", async t => {
+for (const delay of [700, 4800, 5200, 9500]) test("simulated call · late external close releases the RTC flag without touching the webcam at " + delay, async t => {
     const { c, stream, cam } = await cameraPair(t);
     cam.dragTo(240, 160);
     c.state.missingParticipant = screen;
     c.windows.delete(windowKey(screen));
     c.change();
-    await c.advance(700);
+    await c.advance(delay);
+    assert.ok(c.popped.has(screen), "Do not return a live window");
     stream.w.closed = true;
     stream.emit("closed");
-    await c.advance(5500);
+    await c.advance(6200);
     assert.ok(!c.popped.has(screen));
     assert.ok(c.popped.has(camera));
     c.click("Pop out", c.card(screen));
+    await c.advance(1800);
+    assert.ok(c.pop(screen) && c.pop(screen) !== stream);
+    assert.equal(c.pop(camera), cam);
 });
+
+for (const gap of ["at close", "while waiting", "between slow scans", "ended"]) test("simulated call · temporary share lookup gap " + gap, async t => {
+    const { c, stream, cam } = await cameraPair(t);
+    const slow = gap === "between slow scans";
+    if (slow) c.settings({ eco: true });
+    c.close();
+    c.windows.delete(windowKey(screen));
+    stream.w.closed = true;
+    stream.emit("closed");
+    if (gap === "while waiting") {
+        c.change();
+        await c.advance(2600);
+    }
+    c.states.delete("11");
+    c.change();
+    await c.advance(gap === "ended" ? 8000 : slow ? 4950 : 1500);
+    assert.ok(c.popped.has(screen), "Never return an unwatched share");
+    c.states.set("11", "ACTIVE");
+    if (!slow) c.change(); // Otherwise the next poll first sees the row after the deadline.
+    await c.advance(6500);
+    assert.equal(c.popped.has(screen), gap === "ended");
+    assert.equal(c.pop(camera), cam);
+    assert.ok(c.popped.has(camera));
+});
+
+for (const outcome of ["close", "replace", "leave"]) test("simulated call · missing share window with the manager closed · " + outcome, async t => {
+    const c = await call(t);
+    await popAll(c);
+    const original = c.pop(screen);
+    c.close();
+    c.windows.delete(windowKey(screen));
+    c.change();
+    await c.advance(6500);
+    assert.ok(c.popped.has(screen));
+    if (outcome === "replace") c.desk.open(windowKey(screen), c.state.destination);
+    if (outcome === "leave") c.state.channel = "8";
+    c.change();
+    await c.advance(800);
+    original.w.closed = true;
+    original.emit("closed");
+    // No more Discord events, camera windows or open manager to drive recovery.
+    await c.advance(3500);
+    assert.equal(c.popped.has(screen), outcome !== "close");
+    if (outcome === "replace") assert.ok(c.pop(screen) && !c.pop(screen).isDestroyed());
+});
+
+for (const end of ["snap", "away", "resize", "unpin", "close", "disable", "explicit"])
+    test("simulated call · a borrowed pin protects the camera throughout a gesture · " + end, async t => {
+        const { c, stream, cam } = await cameraPair(t);
+        c.click("Pin", c.card(screen));
+        await c.advance(700);
+        cam.dragTo(240, 160);
+        assert.ok(cam.pinned);
+        const changes = [];
+        cam.on("always-on-top-changed", record);
+        function record(_, value) { changes.push(value); }
+        try {
+            const resize = end === "resize";
+            cam.emit(resize ? "will-resize" : "will-move", {}, cam.getBounds());
+            if (resize) cam.setBounds({ ...cam.getBounds(), width: 350 });
+            else cam.w.moveTo(520, 410);
+            await c.advance(1600);
+            assert.ok(cam.pinned, "Camera dropped behind the pinned share during the gesture");
+            assert.ok(c.card(camera).querySelector('[aria-label="Pin"]'), "The temporary pin is not a user preference");
+            if (end === "close") stream.emit("closed");
+            if (end === "disable") c.settings({ snap: false });
+            if (end === "unpin") c.click("Unpin", c.card(screen));
+            if (end === "explicit") c.click("Pin", c.card(camera));
+            await c.advance(500);
+            if (["close", "disable", "unpin"].includes(end)) assert.ok(!cam.pinned);
+            if (end === "snap") cam.w.moveTo(1120, 160);
+            cam.emit(resize ? "resized" : "moved");
+            await c.advance(500);
+            assert.equal(cam.pinned, end === "snap" || end === "explicit");
+            assert.equal(follows(cam, stream), end === "snap");
+            if (end === "snap") assert.deepEqual(changes, [], "No temporary demotion on reattachment");
+        } finally {
+            cam.removeListener("always-on-top-changed", record);
+        }
+    });
 
 test("simulated call · a borrowed pin is released while the snapped camera is minimized", async t => {
     const { c, stream, cam } = await cameraPair(t);
@@ -2950,6 +3073,41 @@ test("simulated call · a borrowed pin is released while the snapped camera is m
     assert.ok(!stream.pinned && !cam.pinned);
 });
 
+for (const event of ["restore", "leave-full-screen", "always-on-top-changed"])
+    test("simulated call · manager stays above a lifted camera until blur · " + event, async t => {
+        const { c, stream, cam } = await cameraPair(t);
+        cam.dragTo(240, 160);
+        c.click("Pin", c.card(screen));
+        await c.advance(800);
+        const main = c.desk.host, order = [];
+        cam.moveTop = () => order.push("camera");
+        main.moveTop = () => order.push("manager");
+        const target = event === "always-on-top-changed" ? stream : cam;
+        assert.ok(main.focused && main.pinned);
+        target.emit(event);
+        assert.ok(order.includes("camera"));
+        assert.equal(order.at(-1), "manager");
+        main.emit("blur");
+        assert.ok(!main.pinned);
+        target.emit(event);
+        assert.equal(order.at(-1), "camera");
+    });
+
+test("simulated call · hidden popouts stay hidden during snap, pin and restore", async t => {
+    const { c, stream, cam } = await cameraPair(t);
+    stream.visible = cam.visible = false;
+    cam.dragTo(240, 160);
+    assert.ok(!cam.isVisible());
+    c.click("Pin", c.card(screen));
+    await c.advance(800);
+    cam.emit("restore");
+    assert.ok(stream.pinned && cam.pinned);
+    assert.ok(!stream.isVisible() && !cam.isVisible());
+    assert.ok(!c.desk.host.pinned);
+    stream.visible = cam.visible = true;
+    assert.ok(follows(cam, stream), "The camera must still rise when visible");
+});
+
 test("simulated call · manager stays above newly pinned attached cameras", async t => {
     const { c, cam } = await cameraPair(t);
     cam.dragTo(240, 160);
@@ -2961,6 +3119,31 @@ test("simulated call · manager stays above newly pinned attached cameras", asyn
     assert.ok(order.includes("camera"));
     assert.equal(order.at(-1), "manager");
 });
+
+for (const floating of [true, false]) for (const release of ["pointerup", "blur"])
+    test("simulated call · the idle grip wakes during a pending drag poll · " + release + ", floating=" + floating, async t => {
+        const { c, cam } = await cameraPair(t);
+        c.settings({ borderless: true, compactBar: true, floating });
+        await c.advance(2000);
+        cam.doc.hasFocus = () => true;
+        c.pointer(cam.doc.body, "pointermove");
+        cam.w.moveTo(80, 150);
+        await c.advance(2250);
+        const grip = cam.doc.getElementById("vc-stream-windows-grip");
+        assert.equal(grip.dataset.swIdle, "true");
+        if (release === "pointerup") c.pointer(cam.doc.body, release);
+        else cam.w.dispatchEvent(new cam.w.Event("blur"));
+        for (let i = 0; i < 5; i++) {
+            c.pointer(cam.doc.body, "pointermove");
+            await c.advance(0);
+            assert.equal(grip.dataset.swIdle, "false");
+            await c.advance(400);
+        }
+        await c.advance(1099);
+        assert.equal(grip.dataset.swIdle, "false");
+        await c.advance(1);
+        assert.equal(grip.dataset.swIdle, "true");
+    });
 
 test("simulated call · position checks expire when a native drag never delivers pointerup", async t => {
     const { c, cam } = await cameraPair(t);

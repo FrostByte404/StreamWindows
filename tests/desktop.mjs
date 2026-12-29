@@ -115,7 +115,7 @@ export function desktop(clock, errors) {
         pinned: false, minimized: false, focused: false, webContents: parent,
         isDestroyed: () => false, isMinimized: () => host.minimized, restore() { host.minimized = false; },
         isAlwaysOnTop: () => host.pinned, setAlwaysOnTop(value) { host.pinned = value; },
-        isFocused: () => host.focused, show() {}, moveTop() {}, focus() { host.focused = true; },
+        isVisible: () => !host.minimized, isFocused: () => host.focused, show() {}, moveTop() {}, focus() { host.focused = true; },
         getBounds: () => ({ x: 0, y: 0, width: 1920, height: 1080 })
     });
     const electron = {
@@ -159,7 +159,8 @@ export function desktop(clock, errors) {
             isDestroyed: () => w.closed, isMinimized: () => win.minimized, isMaximized: () => false,
             isAlwaysOnTop: () => win.pinned,
             setAlwaysOnTop(value) { win.pinned = value; win.emit("always-on-top-changed", {}, value); },
-            raises: 0, moveTop() { win.raises++; },
+            visible: true, isVisible: () => win.visible && !win.minimized,
+            raises: 0, moveTop() { win.raises++; win.visible = true; },
             parent: null,
             getParentWindow: () => win.parent,
             setParentWindow(parent) { win.parent = parent; },

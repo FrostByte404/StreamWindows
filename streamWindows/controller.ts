@@ -15,7 +15,7 @@ import { binding, handleShortcut } from "./shortcuts";
 import { Manager } from "./ui";
 import { cameraGapUntil, incompleteCameras, reconnecting, resetVideo, titleFor, voiceChannel, watched } from "./video";
 import { bar, borderlessCSS, bounds, clearReturning, desktop, detached, dispatch, getWindow, grip, initialized, liveDocument, measureScreens, nativeWindows, pending, pinned, planned, poppedOut, returning, sameValues, storedWindow, tracked, windowArea } from "./windowState";
-import { afterFirstMeasurement, cancelledOpens, cancelOpening, cancelTiling, historySaves, initialGrid, layoutAvailability, open, queueTile, refreshWindows, releaseWindows, resetWindows, returnTargets, tileWindows, trackWindows, undoPending, unmountedWindows, untrack } from "./windows";
+import { afterFirstMeasurement, cancelledOpens, cancelOpening, cancelTiling, closedShares, historySaves, initialGrid, layoutAvailability, open, queueTile, refreshWindows, releaseWindows, resetWindows, returnTargets, tileWindows, trackWindows, undoPending, unmountedWindows, untrack } from "./windows";
 
 function run(command: Command, selected?: Tile) {
     if (!enabled) return;
@@ -409,7 +409,7 @@ function refreshState() {
 function updatePolling() {
     const moving = !settings.store.autoTile && (profile.options.snap || profile.options.aspect);
     const audio = needsAudioPolling();
-    const statusNeeded = unmountedWindows.size || cancelledOpens.size || (cameraGapUntil > Date.now() && tracked.size) || (moving || activeDisplayList() || desktop() || profile.options.restore) && tracked.size
+    const statusNeeded = unmountedWindows.size || cancelledOpens.size || closedShares.size || (cameraGapUntil > Date.now() && tracked.size) || (moving || activeDisplayList() || desktop() || profile.options.restore) && tracked.size
         || recovery.size || pending.size || managerKey || focusView || delayedWindows.size || audio;
     const needed = enabled && account && IS_DISCORD_DESKTOP && (statusNeeded || historySaves.size);
     const ms = !needed ? 0 : !statusNeeded ? (profile.options.eco ? 2400 : 900)

@@ -28,7 +28,7 @@ export async function checkMix(engine, meter, solo) {
 
 // Keep the baseline independent of the observed TAP counts so a missing
 // group of tests cannot qualify two equally incomplete runs.
-const minimumCalls = 246;
+const minimumCalls = 275;
 export const frameStyles = ["framed", "frameless", "thin", "transparent"];
 
 export function verifyRuns(runs) {
@@ -42,6 +42,22 @@ export function verifyRuns(runs) {
     }
     const results = ({ checks, calls, windows }) => JSON.stringify({ checks, calls, windows });
     if (results(runs[0]) !== results(runs[1])) throw Error("Clean runs disagree");
+}
+
+// Scratch disposal is separate from verifying the plugin's own cleanup.
+export function finishReport(report, removeScratch) {
+    try {
+        removeScratch();
+        report.scratchCleanup = "passed";
+    } catch {
+        report.scratchCleanup = "warning";
+    }
+    const summary = ["## " + report.client + " · " + report.status, report.integration, report.revision || "Setup incomplete"];
+    for (const r of report.runs)
+        summary.push("- Run " + r.attempt + " · " + (r.calls || 0) + " call tests · " + (r.windows || 0) +
+            " frame styles · desktop " + r.desktop + (r.error ? " · failed" : ""));
+    if (report.scratchCleanup === "warning") summary.push("Warning: scratch cleanup failed. Temporary files may remain.");
+    return summary.join("\n") + "\n";
 }
 
 export function suiteCount(tap) {

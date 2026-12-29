@@ -9,7 +9,7 @@ import { type Area, focusAreas, grid, sameArea, slotOwner, type Tile, valid } fr
 import { account, currentAccount, generation, profile, ready, settings } from "./profiles";
 import { enabled, invalidate, later, managerKey, notify, resetPulse, safely, scheduleSync, timers } from "./runtime";
 import { voiceChannel, watched } from "./video";
-import { bounds, desktop, detached, dispatch, firstBounds, getWindow, initialized, liveDocument, nativeWindows, participant, pending, pinned, planned, poppedOut, rendererBounds, returning, titleVisible, tracked, windowArea, workArea } from "./windowState";
+import { bounds, desktop, detached, dispatch, firstBounds, getWindow, initialized, liveDocument, nativeWindows, participant, pending, pinned, planned, poppedOut, rendererBounds, returning, storedWindow, titleVisible, tracked, windowArea, workArea } from "./windowState";
 
 let layoutTimer: number | undefined;
 let tilingSerial = 0;
@@ -152,19 +152,32 @@ export function returnTargets(tiles: Tile[]) {
 
 // Discord sometimes leaves the RTC popout flag set after an external
 // close. Never return a pending opening, a replacement or a different call.
-const closedShares = new Map<string, Window>();
-function checkClosedShare({ tile, w }: WindowIdentity) {
-    if (tile.camera || pending.has(tile.key) || !poppedOut(tile)) return;
-    closedShares.set(tile.key, w);
-    const session = generation;
-    later(() => {
-        if (closedShares.get(tile.key) !== w) return;
-        closedShares.delete(tile.key);
-        if (!w.closed || session !== generation || currentAccount() !== account || voiceChannel() !== tile.channelId ||
-            pending.has(tile.key) || getWindow(tile) || !poppedOut(tile) || !watched().some(t => t.key === tile.key)) return;
+export const closedShares = new Map<string, { tile: Tile; w: Window; after: number; missingUntil?: number; }>();
+
+function recoverClosedShares(windows: Map<string, Window | undefined>, channel: string | undefined) {
+    const now = Date.now();
+    for (const [key, entry] of closedShares) {
+        const { tile, w, after } = entry;
+        const current = storedWindow(tile);
+        if (tile.channelId !== channel || currentAccount() !== account || pending.has(key) ||
+            (current && current !== w) || windows.get(key) || !poppedOut(tile)) {
+            closedShares.delete(key);
+            continue;
+        }
+        // Allow a short gap in stream data, but never return an unwatched share.
+        if (!windows.has(key)) {
+            entry.missingUntil ??= now + openingTimeout;
+            if (now >= entry.missingUntil) closedShares.delete(key);
+            continue;
+        }
+        entry.missingUntil = undefined;
+        // The store can drop a live window well before its actual close.
+        // Use the normal status pulse to recheck after the opening grace period.
+        if (!w.closed || now < after) continue;
+        closedShares.delete(key);
         dispatch("CHANNEL_RTC_RETURN_PARTICIPANT", participant(tile));
         scheduleSync();
-    }, openingTimeout);
+    }
 }
 
 export function trackWindows(tiles: Tile[]) {
@@ -181,12 +194,14 @@ export function trackWindows(tiles: Tile[]) {
     }
     for (const [key, entry] of tracked) {
         if (windows.get(key) === entry.w && entry.doc === liveDocument(entry.w)) continue;
-        if (!windows.get(key)) checkClosedShare(entry);
+        if (!entry.tile.camera && !windows.get(key) && poppedOut(entry.tile) && !pending.has(key))
+            closedShares.set(key, { tile: entry.tile, w: entry.w, after: Date.now() + openingTimeout });
         if (!windows.has(key) && originalWindow(entry, channel))
             unmountedWindows.set(key, { tile: entry.tile, w: entry.w, doc: entry.doc });
         changed = true;
         untrack(key);
     }
+    recoverClosedShares(windows, channel);
     for (const t of tiles) {
         const w = windows.get(t.key);
         if (!w || tracked.has(t.key)) continue;

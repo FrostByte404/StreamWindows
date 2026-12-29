@@ -807,12 +807,15 @@ function usePointerIdle(host: HTMLElement | null, control: "launcher" | "grip", 
         const release = () => { nativeDrag = false; };
         const reveal = () => {
             if (timer == null && hidden()) return;
-            if (nativeDrag) {
+            const now = view.performance.now();
+            // A release can clear nativeDrag while the idle position poll
+            // is still pending. Don't extend a hidden handle's deadline.
+            if (timer != null && (nativeDrag || (grip && now >= deadline))) {
                 view.clearTimeout(timer);
                 timer = undefined;
             }
             release();
-            deadline = view.performance.now() + delay;
+            deadline = now + delay;
             if (timer != null) return;
             if (grip) {
                 lastPlacement = placement();

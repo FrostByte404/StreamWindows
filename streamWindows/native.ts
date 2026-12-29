@@ -109,7 +109,7 @@ export function manager(event: IpcMainInvokeEvent, open: boolean, keys: string[]
         if (main.isDestroyed() || main.isMinimized()) return;
         const a = main.getBounds();
         const covers = [...windows].some(win => {
-            if (!win || win.isDestroyed() || win.isMinimized() || !win.isAlwaysOnTop()) return false;
+            if (!win || win.isDestroyed() || !win.isVisible() || win.isMinimized() || !win.isAlwaysOnTop()) return false;
             const b = win.getBounds();
             return a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height;
         });
@@ -141,7 +141,7 @@ export function manager(event: IpcMainInvokeEvent, open: boolean, keys: string[]
         },
         raise() {
             update(match(parent, currentKeys).values());
-            if (main.isAlwaysOnTop()) main.moveTop();
+            if (!main.isDestroyed() && main.isVisible() && !main.isMinimized() && main.isFocused()) main.moveTop();
         }
     });
     main.once("blur", stop);
@@ -168,7 +168,7 @@ export function manager(event: IpcMainInvokeEvent, open: boolean, keys: string[]
 
 // Only watch a camera while the same Discord frame owns an eligible share.
 // Windows reports will-move for a user's drag, never for Tile or Apply.
-type CameraSnap = { streams: Map<string, BrowserWindow>; stream?: BrowserWindow; lift?: () => void; borrowed?: boolean; detachedFrom?: Area; detachment?: number; dispose(): void; };
+type CameraSnap = { streams: Map<string, BrowserWindow>; stream?: BrowserWindow; gesture?: "move" | "resize"; lift?: () => void; borrowed?: boolean; detachedFrom?: Area; detachment?: number; dispose(): void; };
 const cameraSnaps = new WeakMap<WebContents, { cameras: Map<BrowserWindow, CameraSnap>; stop(): void; }>();
 function stopCameraSnaps(parent: WebContents) {
     cameraSnaps.get(parent)?.stop();
@@ -197,12 +197,28 @@ function available(win: BrowserWindow) {
 
 let detachment = 0;
 function watchCamera(parent: WebContents, key: string, camera: BrowserWindow, streams: Map<string, BrowserWindow>): CameraSnap {
-    let dragging = false;
-    let release: (() => void) | undefined;
-    const start = () => { release?.(); dragging = true; };
+    let release: ((transfer?: boolean) => void) | undefined;
+    const start = () => { state.gesture = "move"; };
+    const resize = () => { state.gesture = "resize"; };
+    const resized = () => {
+        if (state.gesture !== "resize") return;
+        state.gesture = undefined;
+        release?.();
+    };
+    function returnPin() {
+        if (state.borrowed && !camera.isDestroyed()) camera.setAlwaysOnTop(false);
+        state.borrowed = false;
+    }
     function finish() {
-        if (!dragging) return;
-        dragging = false;
+        if (state.gesture !== "move") return;
+        state.gesture = undefined;
+        // Keep the temporary pin through the native drag and transfer it
+        // directly to the next corner. An ordinary drop gives it back.
+        release?.(true);
+        try { snap(); }
+        finally { if (!state.stream) returnPin(); }
+    }
+    function snap() {
         if (parent.isDestroyed() || !available(camera) || camera.isMaximized() || camera.getParentWindow()) return;
         // Do not trust a previous scan after a navigation, replacement or
         // duplicate popout. Match the actual windows again on mouse release.
@@ -218,7 +234,7 @@ function watchCamera(parent: WebContents, key: string, camera: BrowserWindow, st
         let placing = false;
         let expected = source;
         const moved = () => {
-            if (placing || !available(camera)) return;
+            if (placing || state.gesture || !available(camera)) return;
             const rect = camera.getBounds();
             if (rect.x !== expected.x || rect.y !== expected.y || rect.width !== expected.width || rect.height !== expected.height) unlink();
         };
@@ -233,11 +249,14 @@ function watchCamera(parent: WebContents, key: string, camera: BrowserWindow, st
                 camera.setAlwaysOnTop(false);
                 state.borrowed = false;
             }
-            if (available(camera) && !stream.isMinimized()) camera.moveTop();
+            if (available(camera) && camera.isVisible() && !stream.isMinimized()) {
+                camera.moveTop();
+                managers.get(parent)?.raise();
+            }
         };
         const follow = () => {
             if (ownedKey(parent, camera) !== key || ownedKey(parent, stream) !== streamKey) return unlink();
-            if (stream.isMinimized() || !available(camera)) return;
+            if (state.gesture || stream.isMinimized() || !available(camera)) return;
             const rect = stream.getBounds();
             // Shrink oversized popouts proportionally, keeping a smaller webcam
             // at its original size when the stream grows again.
@@ -260,7 +279,7 @@ function watchCamera(parent: WebContents, key: string, camera: BrowserWindow, st
             follow();
             state.lift?.();
         };
-        function unlink() {
+        function unlink(transfer = false) {
             release = undefined;
             state.stream = undefined;
             // A share can shrink between two snapshots. The last bounds we
@@ -278,12 +297,14 @@ function watchCamera(parent: WebContents, key: string, camera: BrowserWindow, st
             stream.removeListener("always-on-top-changed", lift);
             stream.removeListener("closed", unlink);
             state.lift = undefined;
-            if (state.borrowed && !camera.isDestroyed()) camera.setAlwaysOnTop(false);
-            state.borrowed = false;
+            if (transfer !== true) returnPin();
         }
         release = unlink;
         state.lift = lift;
         state.stream = stream;
+        // A new attachment supersedes the previous manual resize baseline.
+        // A later drag must not advertise an older corner's dimensions.
+        state.detachedFrom = undefined;
         stream.on("move", follow);
         stream.on("resize", follow);
         stream.on("restore", restored);
@@ -303,11 +324,15 @@ function watchCamera(parent: WebContents, key: string, camera: BrowserWindow, st
             release?.();
             camera.removeListener("will-move", start);
             camera.removeListener("moved", finish);
+            camera.removeListener("will-resize", resize);
+            camera.removeListener("resized", resized);
             camera.removeListener("closed", state.dispose);
         }
     };
     camera.on("will-move", start);
     camera.on("moved", finish);
+    camera.on("will-resize", resize);
+    camera.on("resized", resized);
     camera.on("closed", state.dispose);
     return state;
 }
@@ -376,7 +401,9 @@ export function snapshot(event: IpcMainInvokeEvent, keys: string[], cameras: str
         windows.push({
             key, id: win.id, ...(supportsStreamWindowSplit && { supportsStreamWindowSplit }),
             ...(border && { splitBorder: border }), full: win.isFullScreen(), pinned: !snap?.borrowed && win.isAlwaysOnTop(), minimized: win.isMinimized(),
-            ...(snap?.stream ? { attached: true } : snap?.detachedFrom && { detachedFrom: snap.detachedFrom, detachment: snap.detachment }),
+            // Suppress automatic aspect correction until a native resize ends.
+            // During a move the grip still needs to see a manual drag.
+            ...(snap?.stream && snap.gesture !== "move" ? { attached: true } : snap?.detachedFrom && { detachedFrom: snap.detachedFrom, detachment: snap.detachment }),
             display: screen.getDisplayMatching(rect).id,
             area: { left: rect.x - border, top: rect.y, width: rect.width + 2 * border, height: rect.height + border }
         });
@@ -404,7 +431,8 @@ export function pin(event: IpcMainInvokeEvent, key: string, id: number, value: b
     const snap = cameraSnaps.get(parent)?.cameras.get(win);
     if (snap) snap.borrowed = false;
     if (win.isAlwaysOnTop() !== value) win.setAlwaysOnTop(value);
-    if (value) win.moveTop?.();
+    // On Windows, moveTop() can also show a hidden window.
+    if (value && win.isVisible() && !win.isMinimized()) win.moveTop();
     // Discord can change the flag before our confirmation. Keep borrowers
     // in sync even when the confirmation itself fires no change event.
     for (const item of cameraSnaps.get(parent)?.cameras.values() ?? [])

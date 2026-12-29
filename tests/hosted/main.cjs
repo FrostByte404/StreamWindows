@@ -83,11 +83,22 @@ async function exercise() {
     const prefs = { session: local, backgroundThrottling: false, sandbox: true, contextIsolation: true, nodeIntegration: false };
     const home = screen.getPrimaryDisplay(), area = home.workArea;
     result.display = { width: area.width, height: area.height, scale: home.scaleFactor };
+    const errors = [];
+    if (!visible) app.on("browser-window-created", (_event, win) => {
+        // moveTop can make a hidden window visible without a normal show event.
+        // Also check visibility at every gesture and before disposing a window.
+        win.once("show", () => errors.push("Unexpected window in hidden simulator"));
+        win.once("close", () => { if (win.isVisible()) errors.push("Closing a visible window in hidden simulator"); });
+    });
     const host = new BrowserWindow({ show: false, width: 840, height: 620, webPreferences: {
         ...prefs, preload: join(__dirname, "preload.cjs"), additionalArguments: visible ? ["--visible-fixture"] : []
     } });
     host.center();
-    const wc = host.webContents, children = new Map(), errors = [];
+    const wc = host.webContents, children = new Map();
+    function checkVisibility() {
+        if (!visible) assert.ok(!host.isVisible(), "Hidden manager became visible");
+        for (const win of children.values()) assert.equal(win.isVisible(), visible, "Unexpected popout visibility");
+    }
     wc.on("console-message", info => {
         if (info.level === "error") errors.push(info.message);
     });
@@ -116,7 +127,7 @@ async function exercise() {
         const keys = await run("start()");
         const [stream, camera] = keys.map(key => children.get(key));
         assert.equal(children.size, 2);
-        assert.equal(stream.isVisible(), visible);
+        checkVisibility();
         passed("video");
         await until(() => camera.listenerCount("will-move") > 0, "Missing client helper snap listeners");
         stream.setBounds({ x: area.x + 48, y: area.y + 40, width: 760, height: 500 });
@@ -137,6 +148,7 @@ async function exercise() {
             };
             drag({ ...corner(), x: corner().x + (right ? -26 : 26) });
             await until(aligned, "Camera did not snap");
+            checkVisibility();
             if (!right && !bottom) await run("loseRow()");
             const b = stream.getBounds();
             stream.setBounds({ ...b, x: b.x + 12, y: b.y + 8, width: b.width - 8, height: b.height - 8 });
@@ -146,9 +158,21 @@ async function exercise() {
             assert.ok(!aligned(), "Camera did not detach");
         }
         passed("snapping");
-        await run("click('Pin', true)");
-        await until(() => stream.isAlwaysOnTop(), "Pin did not reach Electron");
+        // Exercise hidden windows even on the interactive runner.
         if (visible) {
+            camera.hide();
+            stream.hide();
+        }
+        const rect = stream.getBounds();
+        drag({ x: rect.x + 20, y: rect.y, width: 240, height: 150 });
+        await until(() => camera.getBounds().x === rect.x, "Hidden camera did not snap");
+        assert.ok(!camera.isVisible(), "Snapping showed the hidden camera");
+        await run("click('Pin', true)");
+        await until(() => stream.isAlwaysOnTop() && camera.isAlwaysOnTop(), "Pin did not reach Electron");
+        assert.ok(!stream.isVisible() && !camera.isVisible(), "Pin showed a hidden popout");
+        if (visible) {
+            stream.showInactive();
+            camera.showInactive();
             await run("dismiss()");
             // Only an overlapping pinned window should raise the manager.
             host.setBounds(stream.getBounds());
@@ -158,18 +182,40 @@ async function exercise() {
             assert.ok(a.x < b.x + b.width && b.x < a.x + a.width &&
                 a.y < b.y + b.height && b.y < a.y + a.height, "Manager fixture does not overlap share");
             above(stream, host);
+            // Only inject the gesture events. Check the real Windows z-order
+            // before the drag, while crossing the share, and after release.
+            const left = { x: b.x, y: b.y, width: 240, height: 150 };
+            drag(left);
+            await until(() => camera.isAlwaysOnTop(), "Camera did not borrow the share pin");
+            above(camera, stream);
+            camera.emit("will-move", {}, left);
+            camera.setBounds({ ...left, x: b.x + 200, y: b.y + 120 });
+            await wait(240);
+            above(camera, stream);
+            assert.ok(camera.isAlwaysOnTop(), "Camera lost priority mid-drag");
+            camera.setBounds({ ...left, x: b.x + b.width - left.width });
+            camera.emit("moved");
+            above(camera, stream);
             await run("reopen()");
             await until(() => host.isFocused() && host.isAlwaysOnTop(), "Manager did not regain priority");
             await wait(350);
             above(host, stream);
             above(host, camera);
+            for (const event of ["restore", "leave-full-screen"]) {
+                camera.emit(event);
+                await wait(150);
+                assert.ok(host.isFocused(), "Camera activation stole manager focus");
+                above(host, camera);
+                above(camera, stream);
+            }
             passed("priority");
         }
         await run("click('Unpin', true)");
-        await until(() => !stream.isAlwaysOnTop() && !host.isAlwaysOnTop(), "Priority leaked after Unpin");
+        await until(() => !stream.isAlwaysOnTop() && !camera.isAlwaysOnTop() && !host.isAlwaysOnTop(), "Priority leaked after Unpin");
         await run("click('Tile windows')");
         await wait(5200);
         result.tile = verifyTile(area, [stream, camera].map(painted));
+        checkVisibility();
         passed("tile");
         if (visible) {
             const fullListeners = stream.listenerCount("enter-full-screen");
@@ -190,10 +236,12 @@ async function exercise() {
         await until(() => !nextCamera.isDestroyed() && nextCamera.listenerCount("will-move") > 0,
             "Missing snap observer before shutdown");
         assert.ok(!nextStream.isDestroyed());
+        checkVisibility();
         await run("stop()");
         await until(() => wc.listenerCount("did-create-window") === listeners &&
             nextCamera.listenerCount("will-move") === 0, "Native listeners survived stop");
         assert.ok(!nextStream.isDestroyed() && !nextCamera.isDestroyed(), "Stop closed Discord windows");
+        checkVisibility();
         passed("cleanup");
         assert.deepEqual(errors, []);
         if (visible) result.desktop = "passed";

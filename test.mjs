@@ -1891,6 +1891,7 @@ test("native helper authenticates the opener, rejects ambiguous or replaced chil
         id: 34, isDestroyed: () => false, isMaximized: () => false, isMinimized: () => false,
         setBounds(a) { rect = a; }, getBounds: () => rect,
         isAlwaysOnTop: () => pinned, setAlwaysOnTop(value) { pinned = value; },
+        isVisible: () => true, moveTop() {},
         once(name, fn) { listeners.set(name, fn); },
         removeListener(name, fn) { assert.equal(listeners.get(name), fn); listeners.delete(name); },
         focus() {}, isFullScreen: () => active,

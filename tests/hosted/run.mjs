@@ -8,7 +8,7 @@ import { join, resolve } from "node:path";
 import { buildDesktop, checkoutClient, clients, clientRevision, inspect, latestClient } from "../../installer.mjs";
 import { compileProbe } from "../electron/probe.mjs";
 import { buildHarness } from "./build.mjs";
-import { suiteCount, verifyRuns } from "./contract.mjs";
+import { finishReport, suiteCount, verifyRuns } from "./contract.mjs";
 
 const [name, mode, ...extra] = process.argv.slice(2);
 const desktop = mode === "--desktop";
@@ -91,13 +91,8 @@ try {
     report.error = report.runs.length ? error.message : "Setup or client build failed. See job log.";
     process.exitCode = 1;
 } finally {
+    const summary = finishReport(report, () => rmSync(work, { recursive: true, force: true, maxRetries: 5 }));
     save();
-    if (process.env.GITHUB_STEP_SUMMARY) {
-        const summary = ["## " + name + " · " + report.status, report.integration, report.revision || "Setup incomplete"];
-        for (const r of report.runs)
-            summary.push("- Run " + r.attempt + " · " + (r.calls || 0) + " call tests · " + (r.windows || 0) +
-                " frame styles · desktop " + r.desktop + (r.error ? " · failed" : ""));
-        appendFileSync(process.env.GITHUB_STEP_SUMMARY, summary.join("\n") + "\n");
-    }
-    rmSync(work, { recursive: true, force: true, maxRetries: 5 });
+    if (report.scratchCleanup === "warning") console.warn("Simulator scratch cleanup failed. Temporary files may remain.");
+    if (process.env.GITHUB_STEP_SUMMARY) appendFileSync(process.env.GITHUB_STEP_SUMMARY, summary);
 }
