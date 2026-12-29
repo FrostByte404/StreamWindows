@@ -22,7 +22,7 @@ Save the Windows EXE and `SHA256SUMS.txt` from the [same release](https://github
 ```powershell
 & {
     $folder = Join-Path $HOME 'Downloads'
-    $file = 'StreamWindows-1.2.10-Windows.exe'
+    $file = 'StreamWindows-1.2.11-Windows.exe'
     $actual = (Get-FileHash -Algorithm SHA256 -LiteralPath (Join-Path $folder $file) -ErrorAction Stop).Hash
     $expected = Get-Content -LiteralPath (Join-Path $folder 'SHA256SUMS.txt') -ErrorAction Stop
     if ($expected -contains "$actual  $file") {
@@ -94,9 +94,9 @@ Use the method that installed your current copy. Installing twice can put two co
 
 Fully quit and reopen Discord so it loads the new desktop helper. Check the version under **Stream Manager → Advanced**. **Update client** is a separate operation that changes your managed Vencord or Equicord revision.
 
-**Standard** can upgrade unchanged builds of v0.5.0, v0.7.0, v0.8.0, v0.9.0, v1.0.0, v1.1.0, v1.1.1, v1.1.2, v1.1.3, v1.1.4, v1.1.5, v1.2.0, v1.2.1, v1.2.2, v1.2.3, v1.2.4, v1.2.5, v1.2.6, v1.2.7, v1.2.8 and v1.2.9 in place. The v1.2.10 installer also recognizes unchanged v1.1.1 Windows previews through Test Build 6, both v1.1.2 test builds and the first v1.1.2 release candidate. If setup detects edited source files, keep those edits and choose a separate source folder under **Advanced**.
+**Standard** can upgrade unchanged builds of v0.5.0, v0.7.0, v0.8.0, v0.9.0, v1.0.0, v1.1.0, v1.1.1, v1.1.2, v1.1.3, v1.1.4, v1.1.5, v1.2.0, v1.2.1, v1.2.2, v1.2.3, v1.2.4, v1.2.5, v1.2.6, v1.2.7, v1.2.8, v1.2.9 and v1.2.10 in place. The v1.2.11 installer also recognizes unchanged v1.1.1 Windows previews through Test Build 6, both v1.1.2 test builds and the first v1.1.2 release candidate. If setup detects edited source files, keep those edits and choose a separate source folder under **Advanced**.
 
-## Standard setup in v1.2.10
+## Standard setup in v1.2.11
 
 New managed copies start with a [tested client revision](compatibility.md#what-the-checks-cover). Existing checkouts keep their client revision when you update only StreamWindows.
 
@@ -110,7 +110,7 @@ The installer opens in **Standard**. It checks Git, Node.js, npm, and the detect
 
 **Details** shows the detected build and opens automatically after a failed operation. Choose **Open full log**. Review private paths before sharing logs.
 
-After a Discord update, **Repair connection** reuses a verified v1.2.10 build. If verification failed, choose **Rebuild and repair**. In **Advanced**, select an existing source first for repair, removal, client updates or either restore action.
+After a Discord update, **Repair connection** reuses a verified v1.2.11 build. If verification failed, choose **Rebuild and repair**. In **Advanced**, select an existing source first for repair, removal, client updates or either restore action.
 
 **Build only** hides the Discord location. It can still change a connected checkout. Quit Discord before rebuilding the copy it uses. Switch back to **Standard** for a fresh check.
 
@@ -137,7 +137,7 @@ Quit Discord first. In Advanced, select the same client and source folder you us
 | **Remove plugin** | Removes recognized StreamWindows files and rebuilds. Keeps the client and other plugins installed. |
 | **Update client** | Review the latest upstream revision and build a new managed copy with the bundled StreamWindows plugin. Quit Discord first. |
 | **Restore previous** | Recover the complete saved build from before an **Update client** operation without downloading or rebuilding the client. |
-| **Restore 0.3.0** | Rebuilds from a verified 0.3.0 plugin backup for the same client. Requires an unchanged 1.2.10 plugin. The client version and Discord settings stay in place. |
+| **Restore 0.3.0** | Rebuilds from a verified 0.3.0 plugin backup for the same client. Requires an unchanged 1.2.11 plugin. The client version and Discord settings stay in place. |
 
 If another modification is detected, use its own installer to remove it before reconnecting. If setup refuses to overwrite edited plugin files, keep a copy of your changes and use a separate trusted checkout.
 

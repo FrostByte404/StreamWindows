@@ -1,5 +1,5 @@
-StreamWindows  |  Source package 1.2.10
-Bundled plugin 1.2.10  •  Vencord and Equicord
+StreamWindows  |  Source package 1.2.11
+Bundled plugin 1.2.11  •  Vencord and Equicord
 
 LOOKING FOR THE INSTALLER?
 Download the Windows EXE and SHA256SUMS.txt from the same release.
@@ -14,7 +14,7 @@ See docs/development.md for command-line setup and testing.
 
 WINDOWS  •  Windows 10 or 11, x64 or ARM64, Discord desktop (Electron)
 Open “Build Windows Installer.cmd” to compile and launch
-dist/StreamWindows-1.2.10-Windows.exe. The unsigned EXE runs on its own.
+dist/StreamWindows-1.2.11-Windows.exe. The unsigned EXE runs on its own.
 The build uses the .NET Framework 4.8 C# compiler. Install Git for Windows
 if needed. Web, mobile and Phoenix are unsupported.
 
