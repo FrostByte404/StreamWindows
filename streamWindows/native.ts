@@ -116,7 +116,9 @@ function watchCamera(parent: WebContents, key: string, camera: BrowserWindow, st
         };
         const follow = () => {
             if (ownedKey(parent, camera) !== key || ownedKey(parent, stream) !== streamKey) return unlink();
-            if (!available(stream) || !available(camera)) return;
+            // An existing child follows the owner's fullscreen resize. Only
+            // move the camera, and leave it alone during its own fullscreen.
+            if (stream.isMinimized() || !available(camera)) return;
             const rect = stream.getBounds();
             // Shrink oversized popouts proportionally, keeping a smaller webcam
             // at its original size when the stream grows again.

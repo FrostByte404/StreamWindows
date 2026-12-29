@@ -1762,6 +1762,27 @@ for (const side of ["left", "right"]) for (const edge of ["top", "bottom"])
         assert.deepEqual(stream.eventNames(), []);
     });
 
+test("simulated call · a snapped webcam follows its stream into and out of fullscreen", async t => {
+    const { c, stream, cam } = await cameraPair(t);
+    const windowed = stream.getBounds();
+    cam.dragTo(1117, 775);
+    assert.ok(cam.getParentWindow() === stream);
+    c.click("Fullscreen", c.card(screen));
+    await c.advance(1500);
+    assert.ok(stream.full);
+    stream.setBounds({ x: 0, y: 0, width: 2560, height: 1440 });
+    await c.advance(1800);
+    assert.deepEqual(cam.getBounds(), { x: 2240, y: 1260, width: 320, height: 180 });
+    assert.ok(cam.getParentWindow() === stream && !cam.pinned && !cam.full);
+    stream.setBounds(windowed);
+    c.click("Exit fullscreen", c.card(screen));
+    await c.advance(1500);
+    assert.ok(!stream.full);
+    assert.deepEqual(cam.getBounds(), { x: 1120, y: 780, width: 320, height: 180 });
+    cam.dragTo(1800, 150);
+    assert.deepEqual(stream.eventNames(), []);
+});
+
 test("simulated call · camera snapping requires a drag near both edges, respects Pin and releases on Return", async t => {
     const { c, stream, cam } = await cameraPair(t);
     cam.w.moveTo(240, 160);
@@ -1895,6 +1916,23 @@ test("simulated call · a snapped webcam keeps its aspect and detaches for focus
     assert.ok(cam.getParentWindow() === null);
     cam.dragTo(stream.getBounds().x, stream.getBounds().y);
     assert.ok(cam.getParentWindow() === null);
+});
+
+for (const eco of [false, true]) test("simulated call · first manual resize of a snapped webcam matches video shape, eco=" + eco, async t => {
+    const { c, cam, stream } = await cameraPair(t);
+    c.settings({ aspect: true, eco });
+    cam.setBounds({ x: 1610, y: 400, width: 320, height: 240 });
+    await c.advance(4500);
+    cam.dragTo(244, 165);
+    await c.advance(4500);
+    assert.ok(cam.getParentWindow() === stream);
+    const before = cam.resizes.length;
+    cam.setBounds({ ...cam.getBounds(), width: 400 });
+    assert.ok(cam.getParentWindow() === null);
+    await c.advance(8000);
+    assert.deepEqual(cam.getBounds(), { x: 240, y: 160, width: 400, height: 300 });
+    await c.advance(6000);
+    assert.deepEqual(cam.resizes.slice(before), [{ width: 400, height: 300 }]);
 });
 
 test("simulated call · disabling snapping supersedes a pending desktop scan", async t => {

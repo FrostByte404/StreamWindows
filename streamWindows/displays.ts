@@ -661,7 +661,14 @@ export function checkFocus(tiles: Tile[]) {
 // Wait for movement to settle. Never fight a drag, a tile operation or fullscreen.
 export const positions = new WeakMap<Window, { last: Area; before?: Area; settleUntil?: number; verify?: () => void; }>();
 export function adjust(w: Window, areas: Map<Window, Area>) {
-    if (focusView?.originals.has(w) || nativeWindows.get(w)?.attached) { positions.delete(w); return; }
+    if (focusView?.originals.has(w)) { positions.delete(w); return; }
+    const state = nativeWindows.get(w);
+    if (state?.attached) {
+        // The renderer can see the user's resize before the next snapshot
+        // reports detachment. Keep the last size confirmed by the helper.
+        if (state.area) positions.set(w, { last: state.area });
+        return;
+    }
     const a = areas.get(w)!, s = windowArea(w), prev = positions.get(w);
     const same = (b?: Area) => b && b.left === a.left && b.top === a.top && b.width === a.width && b.height === a.height;
     // A new or programmatically positioned window must settle before we
@@ -704,7 +711,6 @@ export function adjust(w: Window, areas: Map<Window, Area>) {
     if (!old) return;
     // A camera can settle before the snapshot reporting its new parent.
     // Never run aspect correction against that older measurement.
-    const state = nativeWindows.get(w);
     if (profile.options.snap && state?.area && tracked.get(state.key)?.tile.camera && !sameArea(state.observed, rendererBounds(w))) {
         void scanDesktop(true);
         return;
