@@ -213,6 +213,9 @@ export function refreshWindows() {
         tracked.delete(key);
         safely(() => watchWindow(entry.tile, entry.w));
     }
+    // Applying a layout turns off Auto-tile and replaces the tracked entries.
+    // A first scan tied to the old entries can no longer supply their margins.
+    if (awaitingFirstMeasurement()) void scanDesktop(true);
     invalidate();
     scheduleSync();
 }

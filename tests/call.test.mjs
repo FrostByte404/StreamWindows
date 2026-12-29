@@ -693,10 +693,10 @@ function applyTemplate(c, mode) {
     c.click("Streams");
 }
 
-for (const [mode, wait, scanDelay] of [
+for (const autoTile of [false, true]) for (const [mode, wait, scanDelay] of [
     ["Side by side", 300, 350], ["Side by side", 425, 950], ["Vertical stack", 425, 950]
-]) test("simulated call · Apply " + mode + " during the first " + scanDelay + " ms scan of mounted popouts", async t => {
-    const { c, frames, windows } = await freshGroup(t, 2, { wait, scanDelay });
+]) test("simulated call · Apply " + mode + " during the first " + scanDelay + " ms scan of mounted popouts, Auto-tile=" + autoTile, async t => {
+    const { c, frames, windows } = await freshGroup(t, 2, { wait, scanDelay, autoTile });
     applyTemplate(c, mode);
     await c.advance(8500);
     assert.match(layoutStatus(c), /Applied Test/);
