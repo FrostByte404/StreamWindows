@@ -14,6 +14,8 @@ const [name, mode, ...extra] = process.argv.slice(2);
 const desktop = mode === "--desktop";
 if (!Object.hasOwn(clients, name) || (!desktop && mode !== "--existing") || extra.length || process.platform !== "win32")
     throw Error("On Windows use node tests/hosted/run.mjs Vencord|Equicord --desktop|--existing");
+if (!desktop && !process.env.STREAMWINDOWS_TEST_ROOT)
+    throw Error("Set STREAMWINDOWS_TEST_ROOT to a separate built client checkout for --existing.");
 const work = realpathSync.native(mkdtempSync(join(tmpdir(), "sw-sim-")));
 const report = {
     client: name, pluginCommit: clientRevision(process.cwd()), node: process.version, windows: release(),

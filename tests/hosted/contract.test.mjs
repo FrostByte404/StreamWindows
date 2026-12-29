@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { spawnSync } from "node:child_process";
 import { mkdtempSync, readFileSync, rmSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -111,4 +112,12 @@ test("hosted · Tile fills the 1024 × 720 runner in rows and wide displays in c
         assert.throws(() => verifyTile(wide, [columns[0], { ...columns[1], width: 1280 + delta }]), /Tile/);
     }
     assert.throws(() => verifyTile(area, [rows[0], rows[0]]), /Tile/);
+});
+
+if (process.platform === "win32") test("hosted · missing local checkout reports the setting before starting Electron", () => {
+    const env = { ...process.env };
+    delete env.STREAMWINDOWS_TEST_ROOT;
+    const result = spawnSync(process.execPath, ["tests/hosted/run.mjs", "Vencord", "--existing"], { env, encoding: "utf8" });
+    assert.equal(result.status, 1);
+    assert.match(result.stderr, /Set STREAMWINDOWS_TEST_ROOT/);
 });

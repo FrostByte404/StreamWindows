@@ -95,7 +95,22 @@ export async function finish() {
     await checkMix(engine, meter, true);
     await click("Restore mix");
     await checkMix(engine, meter, false);
+
+    states.delete("12");
+    states.delete("13");
+    state.cameras = ["11"];
+    view();
+    rtc.emit();
+    await until(() => card("Camera 11") && !card("Stream 12") && !card("Stream 13"), "Pair did not return");
+    await click("Pop out all");
+    await until(() => windows.size === 2 && [...windows.values()].every(w =>
+        w.doc.querySelector(".vc-sw-launch")), "Missing launchers before shutdown");
+}
+
+export function stop() {
     plugin.stop();
+    if ([...windows.values()].some(w => w.w.closed || w.doc.querySelector(".vc-sw-layer")))
+        throw Error("Stop did not release the live popout layers");
     stopVideo();
     if (errors.length) throw Error(errors.join(", "));
     if (call.stores.some(store => store.listeners.size)) throw Error("Discord listener leak");

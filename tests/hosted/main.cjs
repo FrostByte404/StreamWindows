@@ -183,8 +183,17 @@ async function exercise() {
             passed("fullscreen");
         }
         await run("finish()");
-        await until(() => stream.isDestroyed() && camera.isDestroyed() &&
-            wc.listenerCount("did-create-window") === listeners, "Windows or listeners survived stop");
+        await until(() => stream.isDestroyed() && camera.isDestroyed(), "Windows survived Return all");
+
+        // Stop is different from Return all. Discord owns the new pair.
+        const [nextStream, nextCamera] = keys.map(key => children.get(key));
+        await until(() => !nextCamera.isDestroyed() && nextCamera.listenerCount("will-move") > 0,
+            "Missing snap observer before shutdown");
+        assert.ok(!nextStream.isDestroyed());
+        await run("stop()");
+        await until(() => wc.listenerCount("did-create-window") === listeners &&
+            nextCamera.listenerCount("will-move") === 0, "Native listeners survived stop");
+        assert.ok(!nextStream.isDestroyed() && !nextCamera.isDestroyed(), "Stop closed Discord windows");
         passed("cleanup");
         assert.deepEqual(errors, []);
         if (visible) result.desktop = "passed";

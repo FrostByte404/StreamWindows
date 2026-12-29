@@ -5,7 +5,7 @@ const { execFileSync } = require("node:child_process");
 const { readFileSync, writeFileSync } = require("node:fs");
 const { join } = require("node:path");
 const native = require("../../streamWindows/native.ts");
-const { checkSeam } = require("../hosted/contract.mjs");
+const { checkSeam, waitForSample } = require("../hosted/contract.mjs");
 const visible = process.env.STREAMWINDOWS_ELECTRON_VISIBLE === "1";
 
 app.setPath("userData", __dirname);
@@ -70,8 +70,7 @@ app.whenReady().then(async () => {
         host.setAlwaysOnTop(true);
         host.showInactive();
         host.moveTop();
-        for (let i = 0; i < 15 && marker() !== 33; i++) await wait(100);
-        assert.equal(marker(), 33, "Test backdrop is obscured");
+        await waitForSample(marker, n => n === 33, "test backdrop is obscured", wait);
         host.setAlwaysOnTop(false);
         for (const win of children.values()) win.moveTop();
     }
