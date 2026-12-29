@@ -6,21 +6,19 @@ import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { isAbsolute, join, resolve } from "node:path";
 import test from "node:test";
+import { compileProbe } from "./probe.mjs";
+import { frameStyles } from "../hosted/contract.mjs";
 
 const electron = process.env.STREAMWINDOWS_ELECTRON;
 if (!electron || !isAbsolute(electron)) throw Error("Set STREAMWINDOWS_ELECTRON to the full path of the Electron executable.");
 const { build } = createRequire(resolve(process.env.STREAMWINDOWS_TEST_ROOT, "package.json"))("esbuild");
 
-for (const style of ["framed", "frameless", "thin", "transparent"]) test("Electron · " + style + " splits from every display", async t => {
+for (const style of frameStyles) test("Electron · " + style + " splits from every display", async t => {
     const dir = mkdtempSync(join(tmpdir(), "StreamWindows Electron "));
     t.after(() => rmSync(dir, { recursive: true, force: true, maxRetries: 5 }));
     const main = join(dir, "main.cjs");
     copyFileSync(join(import.meta.dirname, "preload.cjs"), join(dir, "preload.cjs"));
-    if (process.platform === "win32") {
-        const csc = join(process.env.WINDIR, "Microsoft.NET", "Framework64", "v4.0.30319", "csc.exe");
-        execFileSync(csc, ["/nologo", "/out:" + join(dir, "FrameBounds.exe"), join(import.meta.dirname, "FrameBounds.cs")],
-            { windowsHide: true });
-    }
+    if (process.platform === "win32") compileProbe(dir);
     await build({
         entryPoints: ["tests/electron/main.cjs"], bundle: true, platform: "node",
         external: ["electron"], outfile: main

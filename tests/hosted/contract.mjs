@@ -16,12 +16,27 @@ export function verifyInputs(inputs, expected) {
         if (!inputs.includes(file)) throw Error("Missing client input " + file);
 }
 
+export async function checkMix(engine, meter, solo) {
+    for (const id of ["11", "12", "13"]) {
+        const expected = solo && id !== "11" ? 0 : 1;
+        if (await meter(id) !== expected) throw Error("Unexpected stream gain for " + id);
+    }
+    if (engine.voice.raw !== 73 || engine.unrelated.raw !== 0.6 ||
+        engine.writes.some(e => e.context !== "stream" || e.connection === engine.unrelated || e.connection.streamUserId !== e.owner))
+        throw Error("Unexpected write outside watched streams");
+}
+
+// Keep the baseline independent of the observed TAP counts so a missing
+// group of tests cannot qualify two equally incomplete runs.
+const minimumCalls = 246;
+export const frameStyles = ["framed", "frameless", "thin", "transparent"];
+
 export function verifyRuns(runs) {
     if (runs.length !== 2) throw Error("Two fresh runs required");
     const required = ["preflight", "video", "snapping", "priority", "tile", "fullscreen", "cleanup"];
     for (const [index, run] of runs.entries()) {
-        if (run.attempt !== index + 1 || run.error || run.desktop !== "passed" || run.windows !== 4 ||
-            !Number.isInteger(run.calls) || run.calls < 246 || !Array.isArray(run.checks) ||
+        if (run.attempt !== index + 1 || run.error || run.desktop !== "passed" || run.windows !== frameStyles.length ||
+            !Number.isInteger(run.calls) || run.calls < minimumCalls || !Array.isArray(run.checks) ||
             !required.every(name => run.checks.includes(name)))
             throw Error("Missing desktop or call checks");
     }

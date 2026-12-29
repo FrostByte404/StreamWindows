@@ -1,11 +1,12 @@
 // Run from the repository root. --existing uses an already built, isolated
 // client without installing anything. Only --desktop opens visible windows.
 import { execFileSync, spawnSync } from "node:child_process";
-import { appendFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { appendFileSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { release, tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { buildDesktop, checkoutClient, clients, clientRevision, inspect, latestClient } from "../../installer.mjs";
+import { compileProbe } from "../electron/probe.mjs";
 import { buildHarness } from "./build.mjs";
 import { suiteCount, verifyRuns } from "./contract.mjs";
 
@@ -13,7 +14,7 @@ const [name, mode, ...extra] = process.argv.slice(2);
 const desktop = mode === "--desktop";
 if (!Object.hasOwn(clients, name) || (!desktop && mode !== "--existing") || extra.length || process.platform !== "win32")
     throw Error("On Windows use node tests/hosted/run.mjs Vencord|Equicord --desktop|--existing");
-const work = mkdtempSync(join(tmpdir(), "sw-sim-"));
+const work = realpathSync.native(mkdtempSync(join(tmpdir(), "sw-sim-")));
 const report = {
     client: name, pluginCommit: clientRevision(process.cwd()), node: process.version, windows: release(),
     integration: "Source simulation with client plugin IPC. Desktop bundles built and verified separately.",
@@ -44,8 +45,7 @@ async function run() {
         if (clientRevision(root) !== report.upstream) throw Error("Checkout revision mismatch");
         buildDesktop(inspect(root, name), "build");
         execFileSync("git", ["diff", "--exit-code", "HEAD", "--", "package.json", "pnpm-lock.yaml", "pnpm-workspace.yaml"], { cwd: root });
-        const csc = join(process.env.WINDIR, "Microsoft.NET", "Framework64", "v4.0.30319", "csc.exe");
-        execFileSync(csc, ["/nologo", "/out:" + join(work, "FrameBounds.exe"), "tests/electron/FrameBounds.cs"]);
+        compileProbe(work);
     }
     process.env.STREAMWINDOWS_TEST_ROOT = root;
     process.env.STREAMWINDOWS_DOM_ROOT ||= process.cwd();

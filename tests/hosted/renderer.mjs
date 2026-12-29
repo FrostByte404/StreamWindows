@@ -1,7 +1,7 @@
 import plugin from "clientPlugin";
 import { share, windowKey } from "../fictional.mjs";
 import { call, connect, dismiss, errors, model, stopVideo, view, windows } from "./host.mjs";
-import { checkShare } from "./contract.mjs";
+import { checkMix, checkShare } from "./contract.mjs";
 
 const { state, states, rtc, engine } = call;
 const stream = windowKey(share("11")), camera = windowKey("11");
@@ -63,14 +63,14 @@ export async function reopen() {
 }
 
 // An offline signal path exercises connection gain without audio output.
-async function meter(owner, expected) {
+async function meter(owner) {
     const ctx = new OfflineAudioContext(1, 256, 48000);
     const input = ctx.createConstantSource(), gain = ctx.createGain();
     gain.gain.value = engine.live.get(owner).raw;
     input.connect(gain).connect(ctx.destination);
     input.start();
     const output = await ctx.startRendering();
-    if (output.getChannelData(0)[128] !== expected) throw Error("Unexpected stream gain");
+    return output.getChannelData(0)[128];
 }
 export async function finish() {
     await click("Return all");
@@ -92,12 +92,9 @@ export async function finish() {
     rtc.emit();
     await until(() => ["11", "12", "13"].every(id => card("Stream " + id)), "Three shares missing");
     await click("Solo", true);
-    await meter("11", 1);
-    await meter("12", 0);
+    await checkMix(engine, meter, true);
     await click("Restore mix");
-    await meter("12", 1);
-    if (engine.voice.raw !== 73 || engine.writes.some(e => e.context !== "stream" || e.connection === engine.unrelated))
-        throw Error("Unexpected write outside watched streams");
+    await checkMix(engine, meter, false);
     plugin.stop();
     stopVideo();
     if (errors.length) throw Error(errors.join(", "));

@@ -1,7 +1,9 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { readFileSync } from "node:fs";
-import { dispatcher } from "../fictional.mjs";
+import { mkdtempSync, readFileSync, rmSync, statSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { dispatcher, fictionalCall } from "../fictional.mjs";
 import { verifyInputs, verifyRuns, checkSeam, checkOrder, checkShare, suiteCount } from "./contract.mjs";
 
 test("hosted · require the selected client's source, entry and IPC inputs", () => {
@@ -27,11 +29,11 @@ test("hosted · incomplete, divergent and unavailable desktop runs cannot pass",
         calls: 246, windows: 4, desktop: "passed", attempt: 1 };
     const pair = [run, { ...run, attempt: 2 }];
     verifyRuns(pair);
-    assert.throws(() => verifyRuns([run]));
-    assert.throws(() => verifyRuns([run, structuredClone(run)]));
-    assert.throws(() => verifyRuns([run, { ...pair[1], calls: 247 }]));
-    for (const missing of [{ calls: 1 }, { checks: [] }, { checks: ["video"] }, { desktop: "unavailable" }, { windows: 3 }])
-        assert.throws(() => verifyRuns(pair.map(r => ({ ...r, ...missing }))));
+    assert.throws(() => verifyRuns([run]), /Two fresh runs/);
+    assert.throws(() => verifyRuns([run, structuredClone(run)]), /Missing desktop/);
+    assert.throws(() => verifyRuns([run, { ...pair[1], calls: 247 }]), /disagree/);
+    for (const missing of [{ calls: 245 }, { checks: [] }, { checks: ["video"] }, { desktop: "unavailable" }, { windows: 3 }])
+        assert.throws(() => verifyRuns(pair.map(r => ({ ...r, ...missing }))), /Missing desktop/);
 });
 
 test("hosted · swallowed Flux violations remain observable to both harnesses", () => {
@@ -69,4 +71,29 @@ test("hosted · manual Windows matrix runs the desktop checks without write perm
         "client: [Vencord, Equicord]", "node tests/hosted/run.mjs", "--desktop", "if: always()", "actions/upload-artifact@"])
         assert.ok(workflow.includes(text), text);
     assert.doesNotMatch(workflow, /write|secrets\.|continue-on-error|pull_request_target/);
+});
+
+test("hosted · a bad restore on any stream or a change outside the mix fails", async () => {
+    const { checkMix } = await import("./contract.mjs");
+    const { engine } = fictionalCall({ shares: ["11", "12", "13"], cameras: [], audio: "gain", windows: new Map() });
+    const meter = async id => engine.live.get(id).raw;
+    await checkMix(engine, meter, false);
+    for (const c of [engine.voice, ...engine.live.values()]) {
+        const before = c.raw;
+        c.raw = 0;
+        await assert.rejects(checkMix(engine, meter, false), /gain|outside/);
+        c.raw = before;
+    }
+    engine.live.get("12").raw = 0;
+    await assert.rejects(checkMix(engine, meter, true), /gain/);
+    engine.live.get("13").raw = 0;
+    await checkMix(engine, meter, true);
+});
+
+if (process.platform === "win32") test("hosted · compile the compositor probe from outside its source folder", async t => {
+    const { compileProbe } = await import("../electron/probe.mjs");
+    const dir = mkdtempSync(join(tmpdir(), "StreamWindows probe "));
+    t.after(() => rmSync(dir, { recursive: true, force: true, maxRetries: 5 }));
+    compileProbe(dir);
+    assert.ok(statSync(join(dir, "FrameBounds.exe")).size > 0);
 });
