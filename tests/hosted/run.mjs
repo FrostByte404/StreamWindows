@@ -45,8 +45,8 @@ async function run() {
         if (clientRevision(root) !== report.upstream) throw Error("Checkout revision mismatch");
         buildDesktop(inspect(root, name), "build");
         execFileSync("git", ["diff", "--exit-code", "HEAD", "--", "package.json", "pnpm-lock.yaml", "pnpm-workspace.yaml"], { cwd: root });
-        compileProbe(work);
     }
+    compileProbe(work);
     process.env.STREAMWINDOWS_TEST_ROOT = root;
     process.env.STREAMWINDOWS_DOM_ROOT ||= process.cwd();
     process.env.STREAMWINDOWS_ELECTRON_VISIBLE = desktop ? "1" : "0";

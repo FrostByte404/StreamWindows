@@ -21,6 +21,10 @@ const handle = win => win.getNativeWindowHandle().readBigUInt64LE().toString();
 const measure = (...args) => execFileSync(join(__dirname, "FrameBounds.exe"), args.map(String),
     { windowsHide: true, timeout: 5000 }).toString().trim();
 const above = (a, b) => checkOrder(measure(handle(a), handle(b)));
+function painted(win) {
+    const [x, y, width, height] = measure(handle(win)).split(" ").map(Number);
+    return screen.screenToDipRect(win, { x, y, width, height });
+}
 async function until(ready, message) {
     for (let i = 0; i < 100; i++) {
         if (ready()) return;
@@ -92,7 +96,9 @@ async function exercise() {
         if (url !== "about:blank" || !/^DISCORD_CALL_TILE_POPOUT_7_(guild:1:7:11|11)$/.test(frameName))
             return { action: "deny" };
         return { action: "allow", overrideBrowserWindowOptions: {
-            show: false, frame: false, thickFrame: false, webPreferences: prefs
+            // Keep the native resize frame. Without it Electron on Windows
+            // emulates fullscreen by resizing, so the widget never enters it.
+            show: false, frame: false, thickFrame: true, webPreferences: prefs
         } };
     });
     wc.on("did-create-window", (win, details) => {
@@ -163,13 +169,17 @@ async function exercise() {
         await until(() => !stream.isAlwaysOnTop() && !host.isAlwaysOnTop(), "Priority leaked after Unpin");
         await run("click('Tile windows')");
         await wait(5200);
-        result.tile = verifyTile(area, [stream.getBounds(), camera.getBounds()]);
+        result.tile = verifyTile(area, [stream, camera].map(painted));
         passed("tile");
         if (visible) {
+            const fullListeners = stream.listenerCount("enter-full-screen");
+            const exitListeners = stream.listenerCount("leave-full-screen");
             await run("click('Fullscreen', true)");
             await until(() => stream.isFullScreen(), "Fullscreen entry failed");
             await run("click('Exit fullscreen', true)");
             await until(() => !stream.isFullScreen(), "Fullscreen exit failed");
+            await until(() => stream.listenerCount("enter-full-screen") === fullListeners &&
+                stream.listenerCount("leave-full-screen") === exitListeners, "Fullscreen listeners leaked");
             passed("fullscreen");
         }
         await run("finish()");
