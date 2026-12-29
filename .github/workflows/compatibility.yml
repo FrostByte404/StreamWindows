@@ -2,10 +2,8 @@ name: Client compatibility
 on:
   push:
     branches: [main, feature/standalone-installers, feature/v1.2.8]
-    paths-ignore: ['docs/**', '*.md', '.github/ISSUE_TEMPLATE/**']
   pull_request:
     branches: [main]
-    paths-ignore: ['docs/**', '*.md', '.github/ISSUE_TEMPLATE/**']
   schedule:
     - cron: "17 10 * * 1"
   workflow_dispatch:
@@ -15,7 +13,36 @@ concurrency:
 permissions:
   contents: read
 jobs:
+  metadata:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      build: ${{ steps.changes.outputs.build }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+      - run: node scripts/release.mjs check
+      - name: Decide whether the client builds are needed
+        id: changes
+        env:
+          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: |
+          set -euo pipefail
+          build=true
+          if [[ "$GITHUB_EVENT_NAME" == pull_request || ( "$GITHUB_EVENT_NAME" == push && "$GITHUB_REF" == refs/heads/main ) ]] &&
+             [[ "$BASE" =~ ^[0-9a-f]{40}$ ]] &&
+             git diff --quiet --no-renames "$BASE" HEAD -- . ':(exclude,glob)docs/**' ':(exclude,glob)*.md' ':(exclude,glob).github/ISSUE_TEMPLATE/**'; then
+            build=false
+          fi
+          echo "build=$build" >> "$GITHUB_OUTPUT"
   build:
+    needs: metadata
+    if: needs.metadata.outputs.build == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 25
     strategy:

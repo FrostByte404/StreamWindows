@@ -1174,19 +1174,22 @@ test("leaving focus waits for a fullscreen window before restoring its bounds",a
 
 test("update checks are opt-in, use numeric versions and safely handle offline GitHub",async()=>{
     const f=fixture();await settled();const m=inside(f,"model");
+    const [major, minor, patch] = "1.2.8".split(".").map(Number);
+    const future = "v" + major + "." + (minor + 10) + ".0";
     let calls=0;
     f.ctx.fetch=async(url,options)=>{
         calls++;
         assert.equal(url,"https://api.github.com/repos/FrostByte404/StreamWindows/releases/latest");
         assert.equal(options.credentials,"omit");
-        return {ok:true,json:async()=>({tag_name:"v1.12.0"})};
+        return {ok:true,json:async()=>({tag_name:future})};
     };
     f.flush();m.openManager();assert.equal(calls,0);
     await Promise.all([m.checkUpdates(),m.checkUpdates()]);
-    assert.equal(calls,1);assert.match(m.updateStatus,/Update available.*1.12.0/);
+    assert.equal(calls,1);assert.match(m.updateStatus,/Update available/);
+    assert.ok(m.updateStatus.includes(future.slice(1)));
     assert.match(inside(f,'releaseStatus("v1.2.8")'),/latest stable/);
     assert.match(inside(f,'releaseStatus("v1.2.7")'),/Latest stable release/);
-    assert.match(inside(f,'releaseStatus("v1.2.9")'),/Update available/);
+    assert.match(inside(f,`releaseStatus("v${major}.${minor}.${patch + 1}")`),/Update available/);
     assert.match(inside(f,'releaseStatus("v0.99.0")'),/Latest stable release/);
     assert.throws(()=>inside(f,'releaseStatus("v1.0.1-alpha")'));
     f.ctx.fetch=async()=>{throw Error("offline");};

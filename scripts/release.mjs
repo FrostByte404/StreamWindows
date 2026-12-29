@@ -15,7 +15,7 @@ const code = version => version.replaceAll(".", "");
 const escaped = version => version.replaceAll(".", "\\.");
 const filename = version => "StreamWindows-" + version + "-Windows.exe";
 const digest = bytes => createHash("sha256").update(bytes).digest("hex");
-const stable = /^(?:0|[1-9]\d*)(?:\.(?:0|[1-9]\d*)){2}$/;
+const stable = /^(?:0|[1-9]\d{0,5})(?:\.(?:0|[1-9]\d{0,5})){2}$/;
 const files = ["Setup.cmd", "START-HERE.txt", "streamWindows/index.ts", "streamWindows/ui.tsx",
     "streamWindows/diagnostics.ts", "streamWindows/native.ts", "native/windows/Installer.cs",
     "native/windows/package.cmd", ".github/workflows/native.yml", ".github/workflows/compatibility.yml",
@@ -39,10 +39,14 @@ export function check(get = read) {
     expect("streamWindows/native.ts", "SW_NATIVE_" + marker);
     expect("streamWindows/ui.tsx", "StreamWindows " + v);
     expect("native/windows/Installer.cs", 'AssemblyVersion("' + v + '.0")', 'new Version("' + v + '")');
-    expect("installer.mjs", '?? "' + marker + '"', "StreamWindows " + escaped(v));
+    expect("installer.mjs", '?? "' + marker + '"', "StreamWindows " + escaped(v),
+        'if (matches(inventory(dirname(source)))) return "' + v + '";');
+    expect("native/worker.mjs", 'if (plugin === "' + v + '") verifyRenderer(name, project.dist);',
+        'if (installedVersion(project.installed) !== "' + v + '")');
     expect("native/test.mjs", "SW_RENDERER_" + marker, "SW_NATIVE_" + marker);
     expect("native/TESTING.md", "SW_RENDERER_" + marker);
-    expect(workflow, "paths: [releases/v" + v + ".md]", "tag=v" + v + "\n", "concurrency: release-v" + v.replaceAll(".", "-"));
+    expect(workflow, "paths: [releases/v" + v + ".md]", "tag=v" + v + "\n", "concurrency: release-v" + v.replaceAll(".", "-"),
+        'cp releases/v' + v + '.md "$RUNNER_TEMP/notes.md"', "':(exclude)releases/v" + v + ".md'");
     expect(".github/workflows/native.yml", "dist/" + exe + " $folder", "path: dist/" + exe, "file=" + exe);
     for (const file of ["START-HERE.txt", "native/windows/package.cmd", "docs/setup.md", workflow, ".github/workflows/native.yml"]) {
         expect(file, exe);
@@ -54,9 +58,12 @@ export function check(get = read) {
     requireThat(missing !== !!pins && (release.match(/^ +(?:TESTED_SHA|NATIVE_RUN|CLIENT_RUN|WINDOWS_SHA256):/gm) || []).length === (missing ? 0 : 4),
         "Missing or partial release pins");
     if (pins) {
-        const base = "https://github.com/FrostByte404/StreamWindows/releases/download/v" + v + "/";
-        expect("README.md", base + exe, base + "SHA256SUMS.txt");
-        expect("docs/compatibility.md", v, pins[1], "runs/" + pins[2], "runs/" + pins[3], pins[4]);
+        const project = "https://github.com/FrostByte404/StreamWindows/";
+        const base = project + "releases/download/v" + v + "/";
+        expect("README.md", base + exe + ")", base + "SHA256SUMS.txt)", project + "releases/tag/v" + v + '"',
+            project + "releases/tag/v" + v + ")");
+        expect("docs/compatibility.md", v, project + "commit/" + pins[1] + ")",
+            ...pins.slice(2, 4).map(run => project + "actions/runs/" + run + ")"), "\n" + pins[4] + "\n");
     }
     const table = [...get("docs/development.md").matchAll(/^\| `STREAMWINDOWS_(\w+)` \| `([0-9a-f]{7})`/gm)];
     requireThat(table.length >= 20 && new Set(table.map(row => row[1])).size === table.length &&
@@ -129,10 +136,17 @@ function prepare(manifest, next) {
     edit("native/test.mjs", text => {
         const end = "\n};\nconst fixtureFor";
         text = replaceOnce(text, end, ",\n    " + prior + ": process.env.STREAMWINDOWS_RELEASE" + previous + end);
+        const anchor = "const bundle127 =";
+        text = replaceOnce(text, anchor, 'const bundle' + previous + ' = bundle.replace("' + next + '","' + old
+            + '").replace("' + id + '_RELEASE","' + previous + '_RELEASE");\n' + anchor);
+        const tableEnd = "\n    ]) {\n        test(name + \" upgrades and restores a published v\"";
+        text = replaceOnce(text, tableEnd, ',\n        ["' + old + '", bundle' + previous + ', "SW_NATIVE_' + previous + '_RELEASE"]' + tableEnd);
         return replaceOnce(text, "].includes(version);", ", " + prior + "].includes(version);");
     });
-    edit("test.mjs", text => text.replace(/releaseStatus\("v[\d.]+"\)'\),\/Update available\//,
-        'releaseStatus("v' + next.replace(/\d+$/, n => String(Number(n) + 1)) + '")\'),/Update available/'));
+    const future = next.replace(/\d+$/, n => String(Number(n) + 1));
+    requireThat(stable.test(future), "Choose a version with room for a later patch in the installer smoke test");
+    edit("native/windows/Installer.cs", text => text.replace(/ReleaseMessage\("v[\d.]+"\).Contains\("available"\)/,
+        'ReleaseMessage("v' + future + '").Contains("available")'));
     edit("native/windows/Preview.cs", text => text.replace(/\d+\.\d+\.\d+-stable/, old + "-stable"));
     edit("docs/setup.md", text => text.replace(/ and (v[\d.]+) in place/, ", $1 and v" + old + " in place"));
     edit("native/TESTING.md", text => replaceOnce(text, "Test upgrades from ", "Test upgrades from v" + old + ", "));

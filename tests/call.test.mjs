@@ -725,13 +725,18 @@ for (const delay of [650, 4450]) test("simulated call · returning one window du
     await c.advance(80);
     c.click("Tile windows");
     await c.advance(140);
+    const returned = c.pop(share("12"));
     c.click("Return", c.card(share("12")));
     await c.advance(8500);
+    assert.equal(c.pop(share("12")), undefined);
+    assert.ok(returned.isDestroyed());
+    assert.deepEqual(returned.eventNames(), []);
+    assert.match(c.card(share("12")).textContent, /In call/);
     assert.equal(c.windows.size, 2);
     c.click("Tile windows");
     await c.advance(6500);
     assert.equal(c.windows.size, 2);
-    assert.deepEqual(["11", "13"].map(id => painted(c.pop(share(id)).getBounds())), [
+    assert.deepEqual(["11", "13"].map(id => painted(c.pop(share(id)).getBounds())).sort((a, b) => a.x - b.x), [
         { x: 0, y: 0, width: 1280, height: 1392 }, { x: 1280, y: 0, width: 1280, height: 1392 }
     ]);
 });

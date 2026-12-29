@@ -43,8 +43,8 @@ test("CI pins actions, accepts read-only pull requests and still tests release p
         assert.match(text, /persist-credentials: false/);
         if (name === "compatibility") {
             assert.match(text, /push:\n    branches: \[main, feature\/standalone-installers,/);
-            assert.match(text, /paths-ignore:.*docs\/\*\*/);
-            assert.doesNotMatch(text, /paths-ignore:.*(?:releases|\*\*\/\*\.md)/);
+            assert.doesNotMatch(text, /paths-ignore:/);
+            assert.match(text, /node scripts\/release.mjs check/);
         }
     }
     assert.match(read(".github/dependabot.yml"), /package-ecosystem: github-actions/);
@@ -184,12 +184,18 @@ test("release check detects drift in the real installer, manager, workflow and d
         ["streamWindows/native.ts", /SW_NATIVE_\d+_RELEASE/],
         ["streamWindows/diagnostics.ts", /SW_RENDERER_\d+_RELEASE/],
         ["native/windows/Installer.cs", /AssemblyVersion\("[0-9.]+"\)/],
+        ["installer.mjs", /if \(matches\(inventory\(dirname\(source\)\)\)\) return "[\d.]+"/],
+        ["native/worker.mjs", /if \(plugin === "[\d.]+"\) verifyRenderer\(name, project.dist\)/],
+        [".github/workflows/release.yml", /cp releases\/v[\d.]+\.md/],
         [".github/workflows/native.yml", /StreamWindows-[0-9.]+-Windows.exe/],
         ...(workflow.includes("Release pins pending") ? [] : [["README.md", /releases\/download\/v[0-9.]+\/StreamWindows-/]]),
+        ...(workflow.includes("Release pins pending") ? [] : [["README.md", /releases\/tag\/v[\d.]+/]]),
         ["docs/setup.md", /StreamWindows-[0-9.]+-Windows.exe/],
         ["release.json", /"RELEASE111": "[a-f0-9]+"/],
         ["release.json", /"LEGACY": "[a-f0-9]{7}[a-f0-9]{33}"/]
     ]) assert.throws(() => check(file => file === path ? read(path).replace(value, "wrong") : read(file)), Error, path);
+    if (!workflow.includes("Release pins pending"))
+        assert.throws(() => check(file => file === "docs/compatibility.md" ? read(file).replace(/runs\/\d+/g, "$&0") : read(file)), /compatibility/);
 });
 
 test("prepare and pin use a tagged fixture, preserve upgrade hashes and reject unrelated changes", async t => {
@@ -219,6 +225,13 @@ test("prepare and pin use a tagged fixture, preserve upgrade hashes and reject u
     assert.throws(() => run("prepare", v, "--write"), /newer/);
     run("prepare", next);
     assert.equal(git("status", "--porcelain"), "");
+    for (const future of ["1.10.0", "2.0.0"].filter(ver => ver.localeCompare(v, "en", { numeric: true }) > 0)) {
+        run("prepare", future, "--write");
+        const cs = readFileSync(join(dir, "native/windows/Installer.cs"), "utf8");
+        assert.ok(!cs.includes('ReleaseMessage("v' + future + '").Contains("available")'));
+        assert.ok(!readFileSync(join(dir, "test.mjs"), "utf8").includes('tag_name:"v1.12.0"'));
+        git("restore", ".");
+    }
     run("prepare", next, "--write");
     run("check");
     const at = f => readFileSync(join(dir, f), "utf8");
@@ -229,6 +242,7 @@ test("prepare and pin use a tagged fixture, preserve upgrade hashes and reject u
     assert.notEqual(installer.installedVersion(hashes), v + "-stable");
     assert.match(at("native/worker.mjs"), new RegExp("snapshot" + key));
     assert.ok(at("native/test.mjs").includes("STREAMWINDOWS_RELEASE" + key));
+    assert.ok(at("native/test.mjs").includes('["' + v + '", bundle' + key + ', "SW_NATIVE_' + key + '_RELEASE"]'));
     assert.ok(!at(".github/workflows/release.yml").includes("WINDOWS_SHA256: '"));
     commit();
     const file = join(dir, nextFile);
@@ -238,7 +252,9 @@ test("prepare and pin use a tagged fixture, preserve upgrade hashes and reject u
     assert.ok(at(".github/workflows/release.yml").includes(checksum));
     mkdirSync(join(dir, "releases"));
     writeFileSync(join(dir, "releases", "v" + next + ".md"), "Release notes");
-    writeFileSync(join(dir, "docs/compatibility.md"), [next, checksum, git("rev-parse", "HEAD"), "runs/101", "runs/102"].join("\n"));
+    const project = "https://github.com/FrostByte404/StreamWindows/";
+    writeFileSync(join(dir, "docs/compatibility.md"), [next, checksum, project + "commit/" + git("rev-parse", "HEAD") + ")",
+        project + "actions/runs/101)", project + "actions/runs/102)"].join("\n"));
     writeFileSync(join(dir, ".git/info/exclude"), "*.exe\n");
     commit();
     run("check", "--final");
@@ -271,4 +287,38 @@ test("the Windows download and checksum precede the AI disclosure and issue form
         assert.match(form, /Equicord/);
         assert.match(form, /private/i);
     }
+});
+
+test("docs-only changes still get metadata checks, and every candidate push and release gets client builds", t => {
+    const body = shell(read(".github/workflows/compatibility.yml"), "build=false");
+    const cwd = mkdtempSync(join(tmpdir(), "sw-paths-"));
+    t.after(() => rmSync(cwd, { recursive: true, force: true }));
+    const git = (...args) => execFileSync("git", ["-c", "user.name=Fixture", "-c", "user.email=test@example.invalid",
+        "-c", "commit.gpgSign=false", ...args], { cwd, encoding: "utf8" }).trim();
+    git("init", "-q");
+    git("commit", "--allow-empty", "-qm", "base");
+    const base = git("rev-parse", "HEAD");
+    const check = (event, ref, build, before = base) => {
+        writeFileSync(join(cwd, "result"), "");
+        execFileSync(bash, ["--noprofile", "--norc", "-c", body], { cwd,
+            env: { PATH: process.env.PATH, SystemRoot: process.env.SystemRoot || "", GITHUB_OUTPUT: "result",
+                GITHUB_REF: ref, GITHUB_EVENT_NAME: event, BASE: before } });
+        assert.equal(readFileSync(join(cwd, "result"), "utf8").trim(), "build=" + build);
+    };
+    mkdirSync(join(cwd, "docs"));
+    writeFileSync(join(cwd, "docs/setup.md"), "docs");
+    writeFileSync(join(cwd, "README.md"), "docs");
+    git("add", "docs", "README.md");
+    git("commit", "-qm", "docs");
+    check("push", "refs/heads/main", false);
+    check("pull_request", "refs/pull/1/merge", false);
+    check("push", "refs/heads/feature/standalone-installers", true);
+    check("workflow_dispatch", "refs/heads/main", true);
+    check("schedule", "refs/heads/main", true);
+    check("push", "refs/heads/main", true, "");
+    mkdirSync(join(cwd, "releases"));
+    writeFileSync(join(cwd, "releases", tag + ".md"), "release");
+    git("add", "releases");
+    git("commit", "-qm", "release");
+    check("push", "refs/heads/main", true);
 });

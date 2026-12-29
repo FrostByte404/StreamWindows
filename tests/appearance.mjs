@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { resolve } from "node:path";
+import { fileURLToPath } from "node:url";
 import test from "node:test";
 import { call, share } from "./call.mjs";
 
@@ -248,7 +249,8 @@ if (process.env.STREAMWINDOWS_SCREENSHOTS === "1") test("refresh the manager scr
         </style><main>${html}</main>`);
         const clipped = await page.locator("section").evaluate(n => n.scrollWidth > n.clientWidth || n.scrollHeight > n.clientHeight);
         assert.equal(clipped, false, name);
-        await page.locator("main").screenshot({ path: resolve("docs", name + ".png"), animations: "disabled" });
+        const path = fileURLToPath(new URL("../docs/" + name + ".png", import.meta.url));
+        await page.locator("main").screenshot({ path, animations: "disabled" });
     };
     for (const id of ["11", "12"]) {
         c.click("Pop out", c.card(share(id)));

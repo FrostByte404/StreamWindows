@@ -1206,7 +1206,7 @@ for (const name of ["Vencord", "Equicord"]) {
             writeFileSync(f.renderer, previous);
             writeFileSync(helper, marker);
             f.point(f.loader);
-            const source = join(f.plugin, "displays.ts");
+            const source = join(f.plugin, "diagnostics.ts");
             const original = readFileSync(source);
             assert.equal(f.check().version, version + "-stable");
             assert.equal(f.check().action, "update");
