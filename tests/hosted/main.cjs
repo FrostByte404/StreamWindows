@@ -5,7 +5,7 @@ const { execFileSync } = require("node:child_process");
 const { readFileSync, writeFileSync } = require("node:fs");
 const { join } = require("node:path");
 const { setTimeout: wait } = require("node:timers/promises");
-const { checkOrder, checkSeam, waitForSample } = require("./contract.mjs");
+const { checkOrder, checkSeam, verifyTile, waitForSample } = require("./contract.mjs");
 
 const visible = process.argv.includes("--visible-fixture");
 const result = { desktop: visible ? "unavailable" : "hidden", checks: [], electron: process.versions.electron };
@@ -163,9 +163,7 @@ async function exercise() {
         await until(() => !stream.isAlwaysOnTop() && !host.isAlwaysOnTop(), "Priority leaked after Unpin");
         await run("click('Tile windows')");
         await wait(5200);
-        const [a, b] = [stream, camera].map(w => w.getBounds()).sort((a,b) => a.x - b.x);
-        assert.equal(a.x + a.width, b.x, "Tile seam");
-        assert.equal(a.width + b.width, area.width, "Tile did not cover work area");
+        result.tile = verifyTile(area, [stream.getBounds(), camera.getBounds()]);
         passed("tile");
         if (visible) {
             await run("click('Fullscreen', true)");

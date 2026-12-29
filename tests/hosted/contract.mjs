@@ -66,3 +66,19 @@ export async function waitForSample(sample, accepts, label, delay) {
     }
     throw Error("Desktop unavailable: " + label + " (" + reason + ")");
 }
+
+// For two 16:9 videos the larger fit switches orientation at 16:9.
+// Check all four edges of each half independently of the plugin's grid code.
+export function verifyTile(area, windows) {
+    const columns = area.width * 9 >= area.height * 16;
+    const origin = columns ? "x" : "y", dimension = columns ? "width" : "height";
+    const half = Math.round(area[dimension] / 2);
+    const cells = [
+        { ...area, [dimension]: half },
+        { ...area, [origin]: area[origin] + half, [dimension]: area[dimension] - half }
+    ];
+    const sorted = [...windows].sort((a, b) => a[origin] - b[origin]);
+    if (sorted.length !== 2 || cells.some((cell, i) => Object.keys(cell).some(k => sorted[i][k] !== cell[k])))
+        throw Error("Tile did not fill the work area with two exact halves: " + JSON.stringify(sorted));
+    return columns ? "columns" : "rows";
+}

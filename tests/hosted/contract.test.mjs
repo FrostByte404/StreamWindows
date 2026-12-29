@@ -97,3 +97,18 @@ if (process.platform === "win32") test("hosted · compile the compositor probe f
     compileProbe(dir);
     assert.ok(statSync(join(dir, "FrameBounds.exe")).size > 0);
 });
+
+test("hosted · Tile fills the 1024 × 720 runner in rows and wide displays in columns", async () => {
+    const { verifyTile } = await import("./contract.mjs");
+    const area = { x: 0, y: 0, width: 1024, height: 720 };
+    const rows = [{ ...area, height: 360 }, { ...area, height: 360, y: 360 }];
+    assert.equal(verifyTile(area, rows), "rows");
+    const wide = { x: -2561, y: 80, width: 2561, height: 1392 };
+    const columns = [{ ...wide, width: 1281 }, { ...wide, width: 1280, x: -1280 }];
+    assert.equal(verifyTile(wide, [...columns].reverse()), "columns");
+    for (const delta of [1, -1]) {
+        assert.throws(() => verifyTile(area, [rows[0], { ...rows[1], y: 360 + delta }]), /Tile/);
+        assert.throws(() => verifyTile(wide, [columns[0], { ...columns[1], width: 1280 + delta }]), /Tile/);
+    }
+    assert.throws(() => verifyTile(area, [rows[0], rows[0]]), /Tile/);
+});
