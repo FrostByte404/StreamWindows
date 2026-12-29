@@ -1,8 +1,8 @@
 [← StreamWindows](../README.md) · [Setup](setup.md) · [Manager guide](manager.md)
 
-# Updates and recovery in v1.2.10
+# Updates and recovery in v1.2.11
 
-[Windows installer and checksum](https://github.com/FrostByte404/StreamWindows/releases/tag/v1.2.10) · [Build results](#what-the-checks-cover) · [Known limitations](#known-limitations)
+[Windows installer and checksum](https://github.com/FrostByte404/StreamWindows/releases/tag/v1.2.11) · [Build results](#what-the-checks-cover) · [Known limitations](#known-limitations)
 
 ## Choose the right action
 
@@ -26,7 +26,7 @@ Each update uses a hidden `.sw-<client>-…` folder under the StreamWindows clie
 
 The [client compatibility workflow](https://github.com/FrostByte404/StreamWindows/actions/workflows/compatibility.yml) builds each baseline and the current upstream main commit. It tests identical revisions once. It uses each project's pinned pnpm and a frozen lockfile, verifies the renderer and desktop patcher, runs plugin tests and records the revision in the job summary. Passing a run does not automatically change the installer baseline.
 
-The workflow runs every Monday at 10:17 UTC, on pull requests targeting `main` and on pushes to `main`, `feature/standalone-installers` and `feature/v1.2.10`. For pull requests and pushes to `main`, changes limited to root Markdown files, `docs/` and issue forms can skip client builds. Metadata checks still run. Changes to `START-HERE.txt`, `native/TESTING.md` or release notes trigger both builds.
+The workflow runs every Monday at 10:17 UTC, on pull requests targeting `main` and on pushes to `main`, `feature/standalone-installers` and `feature/v1.2.11`. For pull requests and pushes to `main`, changes limited to root Markdown files, `docs/` and issue forms can skip client builds. Metadata checks still run. Changes to `START-HERE.txt`, `native/TESTING.md` or release notes trigger both builds.
 
 For Equicord builds using pnpm 12, setup verifies the exact pnpm version in `package.json` and manages that version itself. An older pnpm entry in `pnpm-lock.yaml` can stay in place. Dependency mismatches still stop the frozen install. The workflow checks that the build leaves the manifest, lockfile and workspace settings unchanged on both clients.
 
@@ -37,44 +37,42 @@ For Equicord builds using pnpm 12, setup verifies the exact pnpm version in `pac
 
 Starting with v1.2.4, the supported platform is Windows. The installer workflow checks the Windows EXE in isolation and verifies the downloaded file against the startup check’s SHA-256. Both client builds remain required.
 
-### v1.2.10 results
+### v1.2.11 results
 
-The three candidate workflows tested [the same source commit](https://github.com/FrostByte404/StreamWindows/commit/01e369637f2f73c05b8de8f2585bbdee6d6e92e0). The [release commit](https://github.com/FrostByte404/StreamWindows/commit/222ed3e7e7a5f4494cddf9effa4fcf4929a38653) added the publication details and documentation. The plugin and installer sources are identical.
+All three workflows passed on [the same candidate](https://github.com/FrostByte404/StreamWindows/commit/b0e5e28bf520edba1678b76c69a647de4f43a638). The release commit adds the download links, notes and verification details. It keeps the tested installer and plugin source unchanged.
 
-The [client compatibility run](https://github.com/FrostByte404/StreamWindows/actions/runs/52544247688) built both clients at the baselines above and at the upstream revisions of [Vencord](https://github.com/Vendicated/Vencord/commit/39263b01c71bc93d0c31dab5df4d28dfc99f29aa) and [Equicord](https://github.com/Equicord/Equicord/commit/3da8577e4f10acaf1a170c0e4b2bcac9771b7f47). Each revision passed 443 tests, including TypeScript, with no skips.
+The [client compatibility run](https://github.com/FrostByte404/StreamWindows/actions/runs/52578697970) built both installer baselines and the upstream revisions of [Vencord](https://github.com/Vendicated/Vencord/commit/39263b01c71bc93d0c31dab5df4d28dfc99f29aa) and [Equicord](https://github.com/Equicord/Equicord/commit/3da8577e4f10acaf1a170c0e4b2bcac9771b7f47). Each revision passed 482 tests on Ubuntu, including TypeScript, with no skips.
 
-The [Windows installer run](https://github.com/FrostByte404/StreamWindows/actions/runs/52544247740) and the local Windows run each passed all 622 tests with no skips. They included 280 simulated call tests and checked upgrades and restores from v1.2.9 for both clients.
+The [Windows installer run](https://github.com/FrostByte404/StreamWindows/actions/runs/52578698050) and the local Windows run each passed 664 tests with no skips. They included 318 simulated call tests and verified upgrades and restores from v1.2.10 on both clients.
 
-The EXE started without companion files. A second job downloaded the package and verified the extracted installer against the startup checksum. To [verify your download](setup.md#verify-your-download), compare the SHA-256 of `StreamWindows-1.2.10-Windows.exe` with this value.
-
-```text
-c5c96967f13006a005d7ce2b870681bcd11984f231a95fb0375171a1d9a47f0c
-```
-
-The [Windows call simulator](https://github.com/FrostByte404/StreamWindows/actions/runs/52544247580) ran twice per upstream client. Each pass ran 280 simulated call tests and checked four Electron window styles at 1024 × 720 and 100% scaling with Electron 44.13.2. All four passes verified video rendering, webcam snapping, window priority, tiling, fullscreen and cleanup.
+The [Windows call simulator](https://github.com/FrostByte404/StreamWindows/actions/runs/52578697998) ran twice per upstream client with fresh profiles. Each run passed 318 simulated call tests and checked four window styles on Electron 44.13.2 at 1024 × 720 and 100% scaling. The scenarios covered video, webcam snapping, foreground order, tiling, fullscreen and cleanup. The mixer tests checked that **Restore mix** returned three shares to 44%, 100% and 137% after **Solo**.
 
 ### Published downloads and plugin files
 
-| Verification | Result |
-| --- | --- |
-| [Publish v1.2.10](https://github.com/FrostByte404/StreamWindows/actions/runs/52548886614) | The public EXE matched the 665,600-byte tested installer and the published checksum. It started on its own and all 21 embedded files matched the source. |
-| [Compatibility](https://github.com/FrostByte404/StreamWindows/actions/runs/52548886207) and [simulator](https://github.com/FrostByte404/StreamWindows/actions/runs/52548886423) on the release commit | Both clients passed again at the revisions above. The simulator completed two runs per client with fresh profiles. |
-| [Plugin repository sync](https://github.com/FrostByte404/StreamWindows-Plugin/actions/runs/52548992620) | Six sync tests and all three installation paths passed. All 17 files in the [tagged plugin](https://github.com/FrostByte404/StreamWindows-Plugin/tree/v1.2.10) matched the [recorded source](https://github.com/FrostByte404/StreamWindows-Plugin/blob/v1.2.10/.github/release.json). |
+The [Windows installer](https://github.com/FrostByte404/StreamWindows/releases/download/v1.2.11/StreamWindows-1.2.11-Windows.exe) is unsigned. The 674,816-byte EXE started without companion files. A second job downloaded the archive and verified the extracted EXE against the Windows job’s checksum. All 21 embedded files matched the tested source.
+
+To [verify your download](setup.md#verify-your-download), compare the SHA-256 of `StreamWindows-1.2.11-Windows.exe` with [SHA256SUMS.txt](https://github.com/FrostByte404/StreamWindows/releases/download/v1.2.11/SHA256SUMS.txt) and the value below.
+
+```text
+57826ffe58b414598895a1a5af55bc28b1acc32614de611dc5dce860c4d7e612
+```
+
+The [plugin sync workflow](https://github.com/FrostByte404/StreamWindows-Plugin/actions/workflows/sync.yml) checks the latest stable release after publication. Its [release mapping](https://github.com/FrostByte404/StreamWindows-Plugin/blob/main/.github/release.json) identifies the tag, source commit and plugin directory tree for the 17 files in the companion repository.
 
 ### What still needs a live check
 
-The [simulator](development.md#run-simulated-calls-on-github) uses each client’s plugin bridge with simulated Discord events, media and connections. Desktop bundles are built and verified separately. Real playback during a missing participant update, app switching and dragging between monitors at different scales still need [manual testing](../native/TESTING.md#windows-and-equicord-regression-checks).
+The [simulator](development.md#run-simulated-calls-on-github) uses each client’s plugin bridge with simulated Discord events, media and connections. Desktop bundles are built and verified separately. Playback after a missing participant update, switching apps by clicking or pressing Alt+Tab and dragging between displays still need [live testing](../native/TESTING.md#windows-and-equicord-regression-checks).
 
-In the published v1.2.10 run, the hosted Electron scenario started all shares at the same volume and checked a detached camera before moving the share again. Separate simulated call tests checked restoring different levels and moving the share after detachment.
+Separate Windows tests moved a share and its snapped webcam between displays at 100%, 175% and 200%. They checked the camera after a single layout request. The direct-move test sets the share’s position twice before measuring, so it can miss a problem on the first move.
 
 The Windows installer keeps the main actions visible while you scroll through setup and history. At 1280 × 672 and 200% scaling, Advanced, Rescan and Open full log fit without horizontal scrolling. The tests also check that you can reach every action on narrower displays, including 1024 × 672 and 800 × 600.
 
 ## Known limitations
 
-- **Webcam pins.** In a simulated call, changing a snapped camera’s pin outside StreamWindows could leave it behind a pinned share or lose the change on detach. Use the [camera card in Stream Manager](manager.md#snap-a-webcam-to-a-share) to pin or unpin it. This has not been confirmed in a live call.
+- **Webcam pins.** Simulated calls checked that a snapped webcam keeps its own pin when you minimize the share or detach the camera. Confirm changes from Discord’s pin control in a live call. If the camera falls behind, set its pin from the [camera card in Stream Manager](manager.md#snap-a-webcam-to-a-share).
 - **App switching.** The manager released temporary priority in tests. If Discord still covers another app, report whether you switched by clicking or using Alt+Tab and which videos were pinned.
 
-The v1.2.10 installer checks that the desktop build includes both Stream Manager and its matching Electron helper. Fully quit and reopen Discord after upgrading so it loads both parts. The helper lists displays and handles movement, webcam snapping, pinning and fullscreen for call popouts.
+The v1.2.11 installer checks that the desktop build includes both Stream Manager and its matching Electron helper. Fully quit and reopen Discord after upgrading so it loads both parts. The helper lists displays and handles movement, webcam snapping, pinning and fullscreen for call popouts.
 
 The plugin checks for required stream, account and window functions at startup and pauses stream actions when it detects an incompatibility. Diagnostics list affected functions without raw Discord errors. Independent audio still depends on Discord exposing a usable connection for a stream. Test a real voice call after updating, including opening and returning a stream, moving windows, and changing stream volume.
 

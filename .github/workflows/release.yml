@@ -28,7 +28,10 @@ jobs:
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
-          # Release pins pending
+          TESTED_SHA: 'b0e5e28bf520edba1678b76c69a647de4f43a638'
+          NATIVE_RUN: '52578698050'
+          CLIENT_RUN: '52578697970'
+          WINDOWS_SHA256: '57826ffe58b414598895a1a5af55bc28b1acc32614de611dc5dce860c4d7e612'
         run: |
           set -euo pipefail
           tag=v1.2.11
