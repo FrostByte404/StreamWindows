@@ -3397,6 +3397,32 @@ for (const floating of [false, true]) for (const pause of [2200, 11900])
         assert.equal(grip.dataset.swIdle, "false");
     });
 
+for (const floating of [false, true]) for (const helper of [false, true])
+    test("simulated call · paused grip with a closed manager, helper=" + helper + ", floating=" + floating, async t => {
+        const c = await call(t, { cameras: [camera], helper });
+        c.settings({ borderless: true, compactBar: true, floating });
+        await popAll(c);
+        c.close();
+        for (const id of [screen, camera]) {
+            const win = c.pop(id);
+            win.doc.hasFocus = () => true;
+            const grip = win.doc.getElementById("vc-stream-windows-grip");
+            c.pointer(win.doc.body, "pointermove");
+            win.w.moveTo(80, 150);
+            await c.advance(11900);
+            assert.equal(grip.dataset.swIdle, "true");
+            win.w.moveTo(125, 200);
+            await c.advance(1000);
+            assert.equal(grip.dataset.swIdle, "false");
+            await c.advance(11900);
+            if (id === camera) win.w.dispatchEvent(new win.w.Event("blur"));
+            else c.pointer(win.doc.body, "pointerup");
+            win.w.moveTo(80, 150);
+            await c.advance(1000);
+            assert.equal(grip.dataset.swIdle, "true");
+        }
+    });
+
 test("simulated call · position checks expire when a native drag never delivers pointerup", async t => {
     const { c, cam } = await cameraPair(t);
     c.settings({ borderless: true, compactBar: true });

@@ -65,7 +65,7 @@ The [Windows call simulator](https://github.com/FrostByte404/StreamWindows/actio
 
 The [simulator](development.md#run-simulated-calls-on-github) uses each client’s plugin bridge with simulated Discord events, media and connections. Desktop bundles are built and verified separately. Real playback during a missing participant update, app switching and dragging between monitors at different scales still need [manual testing](../native/TESTING.md#windows-and-equicord-regression-checks).
 
-The hosted Electron scenario starts all shares at the same volume and checks a detached camera before moving the share again. Separate simulated call tests check restoring different levels and moving the share after detachment.
+In the published v1.2.10 run, the hosted Electron scenario started all shares at the same volume and checked a detached camera before moving the share again. Separate simulated call tests checked restoring different levels and moving the share after detachment.
 
 The Windows installer keeps the main actions visible while you scroll through setup and history. At 1280 × 672 and 200% scaling, Advanced, Rescan and Open full log fit without horizontal scrolling. The tests also check that you can reach every action on narrower displays, including 1024 × 672 and 800 × 600.
 
