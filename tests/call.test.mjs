@@ -395,7 +395,7 @@ test("simulated call · discover empty displays, race native moves, unplug and r
 
 // Replay the first cross-monitor write on Windows. Electron can apply the
 // old DPI to the requested size until the window reaches its new display.
-async function mixedDpiMove(t, scale, back, width = 820, height = 510) {
+async function mixedDpiMove(t, scale, back, width = 820, height = 510, holdScale = false) {
     const c = await call(t, { cameras: [camera] });
     const primary = display(70, 0, 0, [2560, 1392], 1);
     const secondary = scale === 2 ? display(71, 2560, 0, [2560, 1344], 2) : display(72, -1463, 0, [2560, 1356], 1.75);
@@ -414,7 +414,9 @@ async function mixedDpiMove(t, scale, back, width = 820, height = 510) {
     for (const win of [stream, cam]) {
         const set = win.setBounds;
         win.setBounds = rect => {
-            win.setBounds = set;
+            if (holdScale && win === stream) {
+                if (rect.x >= 0 || win.w.devicePixelRatio === scale) return set(rect);
+            } else win.setBounds = set;
             const factor = target.scaleFactor / source.scaleFactor;
             set({ ...rect, width: Math.round(rect.width * factor), height: Math.round(rect.height * factor) });
         };
@@ -441,6 +443,112 @@ test("simulated call · Move corrects a first write that overlaps more of the ol
     assert.deepEqual(cam.getBounds(), { x: -351, y: 598, width: 260, height: 160 });
     assert.ok(c.desk.moves[0].verified);
 });
+
+test("simulated call · Move escapes the old DPI when the enlarged share keeps it on the original display", async t => {
+    const { c, stream, cam } = await mixedDpiMove(t, 1.75, false, 1280, 740, true);
+    await c.advance(2500);
+    assert.deepEqual(stream.getBounds(), { x: -1371, y: 18, width: 1280, height: 740 });
+    assert.deepEqual(cam.getBounds(), { x: -351, y: 598, width: 260, height: 160 });
+    assert.deepEqual(c.desk.moves, [{ destination: 72, verified: true }]);
+    assert.match(manager(c).textContent, /Moved stream/);
+});
+
+async function startMove(t, width = 600, height = 400) {
+    const c = await call(t);
+    Object.assign(c.displays[0], display(70, 0, 0, [2560, 1392], 1));
+    c.displays[1] = display(72, -1463, 0, [2560, 1356], 1.75);
+    c.settings({ autoTile: false, snap: false, aspect: false });
+    await popAll(c);
+    const win = c.pop(screen), set = win.setBounds;
+    const initial = { x: 100, y: 90, width, height };
+    set(initial);
+    await c.advance(900);
+    return { c, win, set, initial };
+}
+
+for (const kind of ["refused", "rounding", "center arrived"]) {
+    test("simulated call · Move restores the original bounds when the destination never accepts the requested size · " + kind, async t => {
+        const small = kind === "center arrived";
+        const { c, win, set, initial } = await startMove(t, small ? 600 : 1280, small ? 400 : 740);
+        let attempts = 0;
+        win.setBounds = rect => {
+            if (rect.x >= 0) return set(rect);
+            const extra = kind === "rounding" && ++attempts === 2 ? 1 : 0;
+            set({ ...rect, width: (small ? 1050 : 2240) + extra, height: small ? 700 : 1295 });
+        };
+        move(c, screen, 1);
+        await c.advance(2500);
+        assert.deepEqual(win.getBounds(), initial);
+        assert.match(manager(c).textContent, /Could not move/);
+    });
+}
+
+for (const event of ["will-move", "will-resize"]) {
+    test("simulated call · no renderer retry when " + event + " precedes the native arrival", async t => {
+        const { c, win } = await startMove(t);
+        win.setBounds = () => {};
+        let retries = 0;
+        win.w.moveTo = win.w.moveBy = () => { retries++; };
+        move(c, screen, 1);
+        await c.advance(20);
+        win.emit(event);
+        await c.advance(1500);
+        assert.equal(retries, 0);
+    });
+}
+
+for (const action of ["wait", "drag", "resize", "new move", "stop"]) {
+    test("simulated call · a late enlarged arrival after Move and " + action, async t => {
+        const { c, win, set, initial } = await startMove(t);
+        win.setBounds = rect => {
+            win.setBounds = set;
+            win.w.setTimeout(() => set({ ...rect, width: 1050, height: 700 }), 60);
+        };
+        move(c, screen, 1);
+        await c.advance(100);
+        if (action === "drag") win.dragTo(-1220, 50);
+        if (action === "resize") win.emit("will-resize");
+        if (action === "new move") move(c, screen, 0);
+        const chosen = win.getBounds();
+        if (action === "stop") {
+            c.stop();
+            await c.advance(0);
+            assert.deepEqual(win.eventNames(), []);
+            return;
+        }
+        await c.advance(1500);
+        assert.deepEqual(win.getBounds(), action === "wait" ? initial : chosen);
+        assert.match(manager(c).textContent, action === "new move" ? /Moved stream/ : /Could not move/);
+    });
+}
+
+for (const action of ["normal", "maximized", "drag", "stop"]) {
+    test("simulated call · verify a delayed reverse DPI correction during " + action, async t => {
+        const { c, win, set, initial } = await startMove(t);
+        let maximized = action === "maximized";
+        const maximizations = [];
+        win.isMaximized = () => maximized;
+        win.getNormalBounds = () => initial;
+        win.unmaximize = () => { maximized = false; };
+        win.maximize = () => { maximized = true; maximizations.push(win.getBounds()); };
+        win.setBounds = rect => {
+            if (rect.x < 0) {
+                win.w.setTimeout(() => set({ ...rect, width: 1051, height: 700 }), 60);
+            } else {
+                win.setBounds = set;
+                win.w.setTimeout(() => set({ ...rect, width: 343, height: 229 }), 60);
+            }
+        };
+        move(c, screen, 1);
+        await c.advance(260);
+        if (action === "drag") win.dragTo(800, 500);
+        if (action === "stop") c.stop();
+        const chosen = win.getBounds();
+        await c.advance(1200);
+        assert.deepEqual(win.getBounds(), action === "drag" || action === "stop" ? chosen : initial);
+        assert.deepEqual(maximizations, action === "maximized" ? [initial] : []);
+    });
+}
 
 test("simulated call · fractional Move rounding never compounds or masks a manual resize", async t => {
     const { c, stream } = await mixedDpiMove(t, 1.75, true);
@@ -3621,6 +3729,60 @@ for (const action of ["detach", "minimize", "share unpin"]) test("simulated call
     assert.equal(stream.pinned, action !== "share unpin");
     assert.equal(attempts, 2);
     assert.ok(c.card(camera).querySelector('[aria-label="Pin"]'));
+});
+
+function ignoreUnpins(cam, drops) {
+    const set = cam.setAlwaysOnTop;
+    let attempts = 0;
+    cam.setAlwaysOnTop = value => { if (value || ++attempts > drops) set(value); };
+    return () => attempts;
+}
+
+test("simulated call · a detached webcam gives back its borrowed pin after two ignored unpins", async t => {
+    const { c, cam, stream } = await pinnedPair(t);
+    ignoreUnpins(cam, 2);
+    cam.dragTo(1640, 420);
+    await c.advance(6000);
+    assert.equal(cam.pinned, false);
+    assert.ok(stream.pinned);
+    assert.ok(c.card(camera).querySelector('[aria-label="Pin"]'));
+});
+
+for (const action of ["minimize", "share unpin", "stop", "disable", "reattach"]) {
+    test("simulated call · two ignored webcam unpins during " + action, async t => {
+        const { c, stream, cam } = await pinnedPair(t);
+        const attempts = ignoreUnpins(cam, 2);
+        if (action === "minimize") {
+            stream.minimized = true;
+            stream.emit("minimize");
+        } else if (action === "share unpin") c.click("Unpin", c.card(screen));
+        else if (action === "stop") c.stop();
+        else if (action === "disable") c.settings({ snap: false });
+        else {
+            cam.dragTo(1640, 420);
+            cam.dragTo(240, 160);
+        }
+        await c.advance(6000);
+        if (action === "reattach") {
+            assert.ok(cam.pinned);
+            assert.equal(attempts(), 2, "The camera needs its pin again");
+            cam.dragTo(1640, 420);
+        }
+        assert.equal(cam.pinned, false);
+        assert.equal(attempts(), 3);
+    });
+}
+
+test("simulated call · persistent webcam unpin refusal leaves a working Unpin control", async t => {
+    const { c, cam } = await pinnedPair(t);
+    const attempts = ignoreUnpins(cam, Infinity);
+    cam.dragTo(1640, 420);
+    await c.advance(15000);
+    assert.equal(attempts(), 3, "Stop after the final check");
+    assert.ok(cam.pinned);
+    c.click("Unpin", c.card(camera));
+    await c.advance(900);
+    assert.equal(cam.pinned, false);
 });
 
 for (const action of ["card", "card unpin", "external unpin", "external pin", "Discord pin"]) test("simulated call · attached camera pin via " + action, async t => {

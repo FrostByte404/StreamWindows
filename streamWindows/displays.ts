@@ -519,7 +519,7 @@ export function moveToDisplay(w: Window, screen: Area, interactive = false) {
             if (!desktopAreas?.includes(screen)) return feedback("Displays changed. Choose the destination again.");
             // Only retry a missed move. Recentering a changed window can
             // overwrite a drag or accept an inflated size as the new target.
-            if (!sameArea(bounds(w), before)) return failed();
+            if (moved === null || !sameArea(bounds(w), before)) return failed();
             center();
         });
         return;

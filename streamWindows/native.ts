@@ -54,6 +54,7 @@ function observe(parent: WebContents) {
         parent.removeListener("destroyed", stop);
         parent.removeListener("did-navigate", stop);
         parent.removeListener("render-process-gone", stop);
+        for (const move of pendingMoves.values()) if (move.parent === parent) move.cancel();
         for (const win of BrowserWindow.getAllWindows()) if (edges.get(win)?.parent === parent) releaseEdge(win);
     };
     parent.once("destroyed", stop);
@@ -189,6 +190,7 @@ type CameraSnap = {
     borrowed?: boolean;
     detachedFrom?: Area;
     detachment?: number;
+    settlePin(): void;
     dispose(): void;
 };
 const cameraSnaps = new WeakMap<WebContents, { cameras: Map<BrowserWindow, CameraSnap>; stop(): void; }>();
@@ -238,12 +240,21 @@ function watchCamera(parent: WebContents, key: string, camera: BrowserWindow, st
         release?.();
     };
     let changingPin = false;
-    function borrowPin(value: boolean) {
+    function borrowPin(value: boolean, final = false) {
         changingPin = true;
         try {
-            if (!camera.isDestroyed()) setTopmost(camera, value);
-            state.borrowed = value && !camera.isDestroyed() && camera.isAlwaysOnTop();
+            if (!camera.isDestroyed()) setTopmost(camera, value, !final);
+            // A failed return is still our pin until the next native snapshot.
+            // After the final attempt expose the real flag so Unpin still works.
+            state.borrowed = !final && !camera.isDestroyed() && camera.isAlwaysOnTop();
         } finally { changingPin = false; }
+    }
+    function needsPin() {
+        const { stream } = state;
+        return stream && !stream.isDestroyed() && !stream.isMinimized() && stream.isAlwaysOnTop();
+    }
+    function settlePin() {
+        if (state.borrowed && !needsPin()) borrowPin(false, true);
     }
     function returnPin() {
         if (state.borrowed) borrowPin(false);
@@ -283,7 +294,7 @@ function watchCamera(parent: WebContents, key: string, camera: BrowserWindow, st
         // Keep the two windows independent and raise the camera on activation.
         const lift = () => {
             if (ownedKey(parent, camera) !== key || ownedKey(parent, stream) !== streamKey) return unlink();
-            if (stream.isMinimized() || !stream.isAlwaysOnTop()) returnPin();
+            if (!needsPin()) returnPin();
             else if (!camera.isAlwaysOnTop() && available(camera)) borrowPin(true);
             if (available(camera) && camera.isVisible() && !stream.isMinimized()) {
                 camera.moveTop();
@@ -398,8 +409,10 @@ function watchCamera(parent: WebContents, key: string, camera: BrowserWindow, st
     }
     const state: CameraSnap = {
         streams,
+        settlePin,
         dispose() {
             release?.();
+            settlePin();
             camera.removeListener("will-move", start);
             camera.removeListener("moved", finish);
             camera.removeListener("will-resize", resize);
@@ -450,6 +463,7 @@ function syncCameraSnaps(parent: WebContents, windows: Map<string, BrowserWindow
         const existing = snaps.get(cam);
         if (existing && (!existing.stream || [...streams.values()].includes(existing.stream))) {
             existing.streams = streams;
+            existing.settlePin();
             continue;
         }
         existing?.dispose();
@@ -552,19 +566,62 @@ function splitBorder(win: BrowserWindow, rect: Electron.Rectangle, resizeFrame: 
 // Fractional DPI can add a pixel to the reported size on every round trip.
 // Reuse the requested size only while that exact arrival is still on screen.
 const roundedMoves = new WeakMap<BrowserWindow, { requested: Electron.Rectangle; actual: Electron.Rectangle; }>();
+const pendingMoves = new Map<BrowserWindow, { parent: WebContents; cancel(): void; }>();
 
 function sameBounds(a: Electron.Rectangle, b: Electron.Rectangle) {
     return a.x === b.x && a.y === b.y && a.width === b.width && a.height === b.height;
 }
 
+// At fractional scales Windows rounds the leading and trailing edges separately.
+function matchesBounds(actual: Electron.Rectangle, target: Electron.Rectangle, scale = 1) {
+    const dx = actual.x - target.x, dy = actual.y - target.y;
+    return Math.abs(dx) <= 1 && Math.abs(dy) <= 1 &&
+        Math.abs(dx + actual.width - Math.round(target.width * scale)) <= 2 &&
+        Math.abs(dy + actual.height - Math.round(target.height * scale)) <= 2;
+}
+
+// A gesture, another placement or shutdown supersedes the pending verification.
+function waitForMove(win: BrowserWindow, parent: WebContents) {
+    return new Promise<boolean | null>(resolve => {
+        const cancel = () => finish(false);
+        // A gesture starts before the first new bounds. Block moveTo even
+        // if the renderer still sees the unchanged source rectangle.
+        const gesture = () => finish(null);
+        const timer = setTimeout(() => finish(true), 180);
+        function finish(current: boolean | null) {
+            clearTimeout(timer);
+            pendingMoves.delete(win);
+            win.removeListener("will-move", gesture);
+            win.removeListener("will-resize", gesture);
+            win.removeListener("closed", cancel);
+            resolve(current);
+        }
+        pendingMoves.set(win, { parent, cancel });
+        win.once("will-move", gesture);
+        win.once("will-resize", gesture);
+        win.once("closed", cancel);
+    });
+}
+
 function placeOnDisplay(win: BrowserWindow, destination: Electron.Display, bounds: Electron.Rectangle,
     onArrival?: (actual: Electron.Rectangle) => Electron.Rectangle) {
+    pendingMoves.get(win)?.cancel();
     const [minWidth, minHeight] = win.getMinimumSize?.() ?? [0, 0];
     if (bounds.width < minWidth || bounds.height < minHeight) return false;
     const rect = win.getBounds();
-    const crossing = screen.getDisplayMatching(rect).scaleFactor !== destination.scaleFactor;
+    const sourceScale = screen.getDisplayMatching(rect).scaleFactor;
+    const crossing = sourceScale !== destination.scaleFactor;
     const maximized = win.isMaximized();
     const previous = maximized && crossing ? win.getNormalBounds() : rect;
+    function rollback() {
+        win.setBounds(previous);
+        if (onArrival) {
+            // Split completes synchronously. Move verifies its return below.
+            if (!sameBounds(win.getBounds(), previous)) win.setBounds(previous);
+            if (maximized) win.maximize();
+        }
+        return null;
+    }
     const checks = crossing ? new Set<() => void>() : undefined;
     roundedMoves.delete(win);
     if (checks) placementChecks.set(win, checks);
@@ -577,16 +634,27 @@ function placeOnDisplay(win: BrowserWindow, destination: Electron.Display, bound
         const actual = win.getBounds();
         // An inflated window can still overlap more of the old display.
         // Correct at the requested origin, but leave a delayed move alone.
-        if (screen.getDisplayMatching(actual).id !== destination.id &&
-            (Math.abs(actual.x - bounds.x) > 1 || Math.abs(actual.y - bounds.y) > 1)) return true;
+        const stillOutside = screen.getDisplayMatching(actual).id !== destination.id;
+        if (stillOutside && (Math.abs(actual.x - bounds.x) > 1 || Math.abs(actual.y - bounds.y) > 1)) return true;
         const target = onArrival?.(actual) ?? bounds;
-        if (target.width < minWidth || target.height < minHeight) {
-            win.setBounds(previous);
-            if (!sameBounds(win.getBounds(), previous)) win.setBounds(previous);
-            if (maximized) win.maximize();
-            return false;
-        }
+        if (target.width < minWidth || target.height < minHeight) return rollback();
         if (!sameBounds(actual, target)) win.setBounds(target);
+        // An oversized share can keep most of its area on the old display,
+        // so repeating the same bounds never switches DPI. Fit it inside the
+        // destination first, then request its normal size at the new scale.
+        if (onArrival || destination.scaleFactor <= sourceScale) return true;
+        const zoom = destination.scaleFactor / sourceScale;
+        const corrected = win.getBounds();
+        if (matchesBounds(corrected, target) || !matchesBounds(corrected, target, zoom)) return true;
+        if (screen.getDisplayMatching(corrected).id === destination.id) return rollback();
+        win.setBounds({
+            ...target,
+            width: Math.max(minWidth, Math.floor(target.width / zoom)),
+            height: Math.max(minHeight, Math.floor(target.height / zoom))
+        });
+        if (screen.getDisplayMatching(win.getBounds()).id !== destination.id) return rollback();
+        win.setBounds(target);
+        if (!matchesBounds(win.getBounds(), target)) return rollback();
         return true;
     } finally {
         if (checks) {
@@ -631,25 +699,46 @@ export async function move(event: IpcMainInvokeEvent, key: string, id: number, d
     const destination = screen.getAllDisplays().find(d => d.id === display);
     if (!destination || win.isFullScreen() || win.isMinimized()) return false;
     const area = destination.workArea;
-    const before = win.isMaximized() ? win.getNormalBounds() : win.getBounds();
+    const maximized = win.isMaximized();
+    const before = maximized ? win.getNormalBounds() : win.getBounds();
+    const source = screen.getDisplayMatching(before);
     const previous = roundedMoves.get(win);
     const size = previous && sameBounds(previous.actual, before) ? previous.requested : before;
     const width = Math.min(size.width, area.width), height = Math.min(size.height, area.height);
     const x = area.x + Math.round((area.width - width) / 2);
     const y = area.y + Math.round((area.height - height) / 2);
     const requested = { x, y, width, height };
-    if (!placeOnDisplay(win, destination, requested)) return false;
-    // Fractional scales round the leading and trailing edges independently.
-    const matches = (a: Electron.Rectangle) => Math.abs(a.x - x) <= 1 && Math.abs(a.y - y) <= 1 &&
-        Math.abs(a.x + a.width - x - width) <= 2 && Math.abs(a.y + a.height - y - height) <= 2;
-    if (!Number.isInteger(destination.scaleFactor)) {
-        const actual = win.getBounds();
-        if (matches(actual) && !sameBounds(actual, requested)) roundedMoves.set(win, { requested, actual });
+    const zoom = destination.scaleFactor / source.scaleFactor;
+    const canRestore = () => available(win) && !win.isMaximized() && match(event.sender, [key]).get(key) === win &&
+        screen.getAllDisplays().some(d => d.id === source.id && d.scaleFactor === source.scaleFactor && sameBounds(d.workArea, source.workArea));
+    async function verifyReturn() {
+        // The reverse crossing can also be delayed and use the wrong scale.
+        // Only correct that specific arrival, and never maximize on the way.
+        if (!matchesBounds(win.getBounds(), before)) {
+            if (!await waitForMove(win, event.sender) || !canRestore()) return null;
+            const returned = win.getBounds();
+            if (!matchesBounds(returned, before) && matchesBounds(returned, before, 1 / zoom)) win.setBounds(before);
+        }
+        if (maximized && canRestore() && matchesBounds(win.getBounds(), before)) win.maximize();
+        return null;
     }
-    await new Promise(resolve => setTimeout(resolve, 180));
+    const placed = placeOnDisplay(win, destination, requested);
+    if (placed === null) return verifyReturn();
+    if (!placed) return false;
+    const applied = win.getBounds();
+    if (!Number.isInteger(destination.scaleFactor) && matchesBounds(applied, requested) && !sameBounds(applied, requested))
+        roundedMoves.set(win, { requested, actual: applied });
+    const current = await waitForMove(win, event.sender);
+    if (!current) return current;
     if (win.isDestroyed() || win.isMinimized() || win.isFullScreen()) return false;
     const actual = win.getBounds();
-    return matches(actual) && screen.getDisplayMatching(actual).id === display &&
+    // Only undo a late old-scale echo, never a different position or size.
+    if (zoom > 1 && sameBounds(applied, before) && !matchesBounds(actual, requested) &&
+        matchesBounds(actual, requested, zoom) && canRestore()) {
+        if (placeOnDisplay(win, source, before)) return verifyReturn();
+        return null;
+    }
+    return matchesBounds(actual, requested) && screen.getDisplayMatching(actual).id === display &&
         screen.getDisplayNearestPoint({ x: Math.round(actual.x + actual.width / 2), y: Math.round(actual.y + actual.height / 2) }).id === display;
 }
 

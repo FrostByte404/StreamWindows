@@ -85,7 +85,8 @@ export type DesktopWindow = {
 };
 type Desktop = {
     snapshot(keys: string[], cameras?: string[]): Promise<{ displays: (Area & { id: number; scaleFactor?: number; })[]; windows: DesktopWindow[]; }>;
-    move(key: string, id: number, display: number): Promise<boolean>;
+    // A rollback or manual gesture returns null. Only an ordinary miss can use moveTo.
+    move(key: string, id: number, display: number): Promise<boolean | null>;
     split?(key: string, id: number, display: number, cell: Split, resizeFrame?: boolean): Promise<boolean>;
     pin?(key: string, id: number, value: boolean): Promise<boolean>;
     fullscreen(key: string, id: number, full: boolean): Promise<boolean | { full: boolean; changed: boolean; }>;
