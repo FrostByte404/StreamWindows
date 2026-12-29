@@ -1,4 +1,4 @@
-# Updates and recovery in v1.2.9
+# Updates and recovery in v1.2.10
 
 ## Choose the right action
 
@@ -22,7 +22,7 @@ Each update uses a hidden `.sw-<client>-…` folder under the StreamWindows clie
 
 The [client compatibility workflow](https://github.com/FrostByte404/StreamWindows/actions/workflows/compatibility.yml) builds each baseline and the current upstream main commit. It tests identical revisions once. It uses each project's pinned pnpm and a frozen lockfile, verifies the renderer and desktop patcher, runs plugin tests and records the revision in the job summary. Passing a run does not automatically change the installer baseline.
 
-The workflow runs every Monday at 10:17 UTC, on pull requests targeting `main` and on pushes to `main`, `feature/standalone-installers` and `feature/v1.2.9`. Documentation-only updates can skip the client builds on pull requests and `main`. Release notes still trigger both builds.
+The workflow runs every Monday at 10:17 UTC, on pull requests targeting `main` and on pushes to `main`, `feature/standalone-installers` and `feature/v1.2.10`. Documentation-only updates can skip the client builds on pull requests and `main`. Release notes still trigger both builds.
 
 For Equicord builds using pnpm 12, setup verifies the exact pnpm version in `package.json` and manages that version itself. An older pnpm entry in `pnpm-lock.yaml` can stay in place. Dependency mismatches still stop the frozen install. The workflow checks that the build leaves the manifest, lockfile and workspace settings unchanged on both clients.
 
@@ -33,25 +33,27 @@ For Equicord builds using pnpm 12, setup verifies the exact pnpm version in `pac
 
 Starting with v1.2.4, the supported platform is Windows. The installer workflow checks the Windows EXE in isolation and verifies the downloaded file against the startup check’s SHA-256. Both client builds remain required.
 
-### v1.2.9 results
+### v1.2.10 results
 
-The [client compatibility run](https://github.com/FrostByte404/StreamWindows/actions/runs/52442897237) built both clients at the baselines above and at the upstream revisions of [Vencord](https://github.com/Vendicated/Vencord/commit/39263b01c71bc93d0c31dab5df4d28dfc99f29aa) and [Equicord](https://github.com/Equicord/Equicord/commit/3da8577e4f10acaf1a170c0e4b2bcac9771b7f47). Each revision passed 354 tests, including TypeScript, with no skips.
+All three workflows tested [the same source commit](https://github.com/FrostByte404/StreamWindows/commit/01e369637f2f73c05b8de8f2585bbdee6d6e92e0).
 
-The [Windows installer run](https://github.com/FrostByte404/StreamWindows/actions/runs/52442897250) and the local Windows run each passed all 525 tests with no skips. They included 202 simulated call tests and checked upgrades and restores from v1.2.8 for both clients. Both GitHub workflows tested [the same source commit](https://github.com/FrostByte404/StreamWindows/commit/7a378d3beb44812c702674464f9a978f222569fe).
+The [client compatibility run](https://github.com/FrostByte404/StreamWindows/actions/runs/52544247688) built both clients at the baselines above and at the upstream revisions of [Vencord](https://github.com/Vendicated/Vencord/commit/39263b01c71bc93d0c31dab5df4d28dfc99f29aa) and [Equicord](https://github.com/Equicord/Equicord/commit/3da8577e4f10acaf1a170c0e4b2bcac9771b7f47). Each revision passed 443 tests, including TypeScript, with no skips.
 
-The EXE started without companion files. A second job downloaded the package and verified the extracted installer against the startup checksum. To [verify your download](setup.md#verify-your-download), compare the SHA-256 of `StreamWindows-1.2.9-Windows.exe` with this value.
+The [Windows installer run](https://github.com/FrostByte404/StreamWindows/actions/runs/52544247740) and the local Windows run each passed all 622 tests with no skips. They included 280 simulated call tests and checked upgrades and restores from v1.2.9 for both clients.
+
+The EXE started without companion files. A second job downloaded the package and verified the extracted installer against the startup checksum. To [verify your download](setup.md#verify-your-download), compare the SHA-256 of `StreamWindows-1.2.10-Windows.exe` with this value.
 
 ```text
-0f9c8ba75298328be668599a8e1d22d1bfbfe5979ca7d9bb8fafe08f109868a9
+c5c96967f13006a005d7ce2b870681bcd11984f231a95fb0375171a1d9a47f0c
 ```
 
-Simulated calls covered returning a window during **Tile windows** and snapping webcams to all four corners of a share. They also checked fullscreen transitions, the first manual camera resize and dragging the camera away just after the share shrinks. Chromium tests checked that the hidden drag handle lets clicks reach the video.
+The [Windows call simulator](https://github.com/FrostByte404/StreamWindows/actions/runs/52544247580) ran twice per upstream client. Each pass ran 280 simulated call tests and opened four Electron 44.13.2 windows at 1024 × 720 and 100% scaling. All four passes verified video rendering, webcam snapping, window priority, tiling, fullscreen and cleanup.
 
-On Windows, isolated Electron 44.13.2 tests used hidden windows on three displays at 100% scaling. They simulated the drag, then checked that the camera followed the stream between displays and stayed open when the stream closed. A physical drag in a live Discord call, visible stacking and mixed-DPI camera movement still need testing.
+The simulator uses each client's plugin IPC with simulated Discord events, media and connections. It builds and verifies the desktop bundles separately. Live calls and dragging between physical monitors at different scales still need manual testing.
 
 The Windows installer keeps the main actions visible while you scroll through setup and history. At 1280 × 672 and 200% scaling, Advanced, Rescan and Open full log fit without horizontal scrolling. The tests also check that you can reach every action on narrower displays, including 1024 × 672 and 800 × 600.
 
-The v1.2.9 installer checks that the desktop build includes both Stream Manager and its matching Electron helper. Fully quit and reopen Discord after upgrading so it loads both parts. The helper lists displays and handles movement, webcam snapping, pinning and fullscreen for call popouts.
+The v1.2.10 installer checks that the desktop build includes both Stream Manager and its matching Electron helper. Fully quit and reopen Discord after upgrading so it loads both parts. The helper lists displays and handles movement, webcam snapping, pinning and fullscreen for call popouts.
 
 The plugin checks for required stream, account and window functions at startup and pauses stream actions when it detects an incompatibility. Diagnostics list affected functions without raw Discord errors. Independent audio still depends on Discord exposing a usable connection for a stream. Test a real voice call after updating, including opening and returning a stream, moving windows, and changing stream volume.
 
