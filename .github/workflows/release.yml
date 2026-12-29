@@ -1,10 +1,10 @@
-name: Publish StreamWindows v1.2.7
+name: Publish StreamWindows v1.2.8
 on:
   push:
     branches: [main]
-    paths: [releases/v1.2.7.md]
+    paths: [releases/v1.2.8.md]
 permissions: {}
-concurrency: release-v1-2-7
+concurrency: release-v1-2-8
 jobs:
   publish:
     if: github.repository == 'FrostByte404/StreamWindows'
@@ -22,14 +22,11 @@ jobs:
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
-          TESTED_SHA: '2017ef9e631f4e0a3885cc9c8ac407701a8ab76e'
-          NATIVE_RUN: '52414734653'
-          CLIENT_RUN: '52414734613'
-          WINDOWS_SHA256: '34bcd573fac4832770c7eecf1990aae30707eea24ef82a5185ef0e41c5e91afb'
+          # Pin TESTED_SHA, NATIVE_RUN, CLIENT_RUN and WINDOWS_SHA256 here in the release commit.
         run: |
           set -euo pipefail
-          tag=v1.2.7
-          file=StreamWindows-1.2.7-Windows.exe
+          tag=v1.2.8
+          file=StreamWindows-1.2.8-Windows.exe
           tested="${TESTED_SHA:?Missing tested source commit}"
           run="${NATIVE_RUN:?Missing Windows workflow run}"
           compatibility="${CLIENT_RUN:?Missing client workflow run}"
@@ -40,19 +37,19 @@ jobs:
             echo "Checking the published assets against the pinned checksum."
           else
             [[ "$(git rev-parse HEAD^)" == "$tested" ]]
-            git diff --exit-code "$tested" HEAD -- . ':(exclude)README.md' ':(exclude)docs/compatibility.md' ':(exclude)releases/v1.2.7.md' ':(exclude).github/workflows/release.yml'
+            git diff --exit-code "$tested" HEAD -- . ':(exclude)README.md' ':(exclude)docs/compatibility.md' ':(exclude)releases/v1.2.8.md' ':(exclude).github/workflows/release.yml'
             build=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run" --jq '[.head_sha,.conclusion,.head_branch,.name] | join("|")')
             [[ "$build" == "$tested|success|feature/standalone-installers|Standalone installers" ]]
             clients=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$compatibility" --jq '[.head_sha,.conclusion,.head_branch,.name] | join("|")')
             [[ "$clients" == "$tested|success|feature/standalone-installers|Client compatibility" ]]
             gh run download "$run" --name StreamWindows-Windows --dir packages
-            cp releases/v1.2.7.md "$RUNNER_TEMP/notes.md"
+            cp releases/v1.2.8.md "$RUNNER_TEMP/notes.md"
             printf '\n[Build and launch checks](https://github.com/%s/actions/runs/%s)\n' "$GITHUB_REPOSITORY" "$run" >> "$RUNNER_TEMP/notes.md"
             cp SHA256SUMS.txt packages/
             cd packages
             test -s "$file" && test ! -L "$file" || exit 1
             sha256sum --check --strict SHA256SUMS.txt
-            gh release create "$tag" --target "$GITHUB_SHA" --title "StreamWindows 1.2.7" \
+            gh release create "$tag" --target "$GITHUB_SHA" --title "StreamWindows 1.2.8" \
               --notes-file "$RUNNER_TEMP/notes.md" --latest "$file" SHA256SUMS.txt
             cd ..
           fi
