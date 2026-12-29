@@ -360,6 +360,28 @@ export function tileWindows(tiles: Tile[], quiet = false) {
     if (!moved && !quiet) notify("Open at least two non-fullscreen stream windows on one monitor.");
 }
 
+// A manual layout can arrive after the document mounts but before the first
+// Electron snapshot. Recompute display groups and slots only after that scan.
+export function afterFirstMeasurement(tiles: Tile[], arrange: () => void, cancelled?: () => void) {
+    if (!awaitingFirstMeasurement()) return arrange();
+    const session = generation, serial = tilingSerial;
+    const unchanged = tiles.map(tile => {
+        const w = getWindow(tile);
+        if (!w) return () => !getWindow(tile);
+        const doc = liveDocument(w), before = rendererBounds(w);
+        const placement = placements.get(w), move = moves.get(w);
+        return () => getWindow(tile) === w && liveDocument(w) === doc && sameArea(before, rendererBounds(w))
+            && placements.get(w) === placement && moves.get(w) === move;
+    });
+    function check(remaining: number) {
+        if (!enabled || generation !== session || serial !== tilingSerial || !unchanged.every(current => current()))
+            return cancelled?.();
+        if (remaining && awaitingFirstMeasurement()) later(() => check(remaining - 1), 100);
+        else arrange();
+    }
+    check(40);
+}
+
 // A popout can mount before Electron reports its frame margins. Give the
 // first scan time to settle, with a bounded fallback if the helper stalls.
 function scheduleGrid(arrange: () => void, mounted = () => true) {

@@ -675,6 +675,58 @@ for (const autoTile of [false, true]) test("simulated call · wait for the first
     assert.ok(windows.every(win => !win.resizes.length), "No provisional renderer resize");
 });
 
+for (const count of [2, 3]) test("simulated call · manual Tile windows waits for " + count + " mounted popouts to be measured", async t => {
+    const { c, frames, windows } = await freshGroup(t, count, { wait: 425, scanDelay: 950 });
+    c.click("Tile windows");
+    await c.advance(8500);
+    assert.deepEqual(frames(), count === 3 ? threeCells : [[0, 0, 1280, 1392], [1280, 0, 1280, 1392]]);
+    assert.ok(windows.every(win => !win.resizes.length));
+});
+
+function applyTemplate(c, mode) {
+    c.click("Layouts");
+    c.click("Design layout");
+    c.input(manager(c).querySelector('[aria-label="Design name"]'), "Test");
+    c.input(manager(c).querySelector('[aria-label="Template for display 1"]'), mode);
+    c.click("Save layout");
+    c.click("Apply");
+    c.click("Streams");
+}
+
+for (const [mode, wait, scanDelay] of [
+    ["Side by side", 300, 350], ["Side by side", 425, 950], ["Vertical stack", 425, 950]
+]) test("simulated call · Apply " + mode + " during the first " + scanDelay + " ms scan of mounted popouts", async t => {
+    const { c, frames, windows } = await freshGroup(t, 2, { wait, scanDelay });
+    applyTemplate(c, mode);
+    await c.advance(8500);
+    assert.match(layoutStatus(c), /Applied Test/);
+    assert.deepEqual(frames(), mode === "Vertical stack"
+        ? [[0, 0, 2560, 696], [0, 696, 2560, 696]] : [[0, 0, 1280, 1392], [1280, 0, 1280, 1392]]);
+    assert.ok(windows.every(win => !win.resizes.length));
+});
+
+test("simulated call · a drag cancels a pending manual grid during the first scan", async t => {
+    const { c, windows } = await freshGroup(t, 3, { wait: 425, scanDelay: 950 });
+    c.click("Tile windows");
+    const moved = { ...windows[0].getBounds(), x: 430 };
+    windows[0].setBounds(moved);
+    await c.advance(6500);
+    assert.deepEqual(windows[0].getBounds(), moved);
+    assert.equal(windows[1].getBounds().x, 80);
+});
+
+for (const last of ["Tile windows", "Apply"]) test("simulated call · last layout wins during measurement, " + last, async t => {
+    const { c, frames } = await freshGroup(t, 2, { wait: 425, scanDelay: 950 });
+    if (last === "Apply") c.click("Tile windows");
+    applyTemplate(c, "Vertical stack");
+    if (last === "Tile windows") c.click("Tile windows");
+    await c.advance(6500);
+    assert.deepEqual(frames(), last === "Apply"
+        ? [[0, 0, 2560, 696], [0, 696, 2560, 696]] : [[0, 0, 1280, 1392], [1280, 0, 1280, 1392]]);
+    if (last === "Apply") assert.match(layoutStatus(c), /Applied Test/);
+    else assert.doesNotMatch(layoutStatus(c), /Applied Test|Could not place/);
+});
+
 test("simulated call · Electron 44 fresh group respects a drag before the first grid", async t => {
     const { c, windows } = await freshGroup(t, 2, { wait: 300 });
     const moved = { ...windows[0].getBounds(), x: 430 };
@@ -708,13 +760,7 @@ for (const [mode, expected] of [
     ["Ultrawide", [[640, 0, 1280, 1392], [0, 0, 640, 1392], [1920, 0, 640, 1392]]]
 ]) test("simulated call · Electron 44 painted edges for " + mode, async t => {
     const { c, frames } = await freshGroup(t, expected.length);
-    c.click("Layouts");
-    c.click("Design layout");
-    c.input(manager(c).querySelector('[aria-label="Design name"]'), "Test");
-    c.input(manager(c).querySelector('[aria-label="Template for display 1"]'), mode);
-    c.click("Save layout");
-    c.click("Apply");
-    c.click("Streams");
+    applyTemplate(c, mode);
     await c.advance(6500);
     const order = cells => cells.toSorted(([x, y], [u, v]) => y - v || x - u);
     assert.deepEqual(order(frames()), order(expected), layoutStatus(c));
