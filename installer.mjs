@@ -313,7 +313,26 @@ const preview111g = new Map([
     ["ui.tsx", "55f3ccc8ec6e2cc4350d79bd54d8dbb8826e4ec91b69518cb66514a6059d13ea"]
 ]);
 const previews111 = [preview111, preview111b, preview111c, preview111d, preview111e, preview111f, preview111g];
-export function installedVersion(current) {
+
+// New releases need one entry here. Keep the original labels for saved backups.
+export const currentVersion = "1.2.9";
+const releases = new Map([
+    ["1.2.8-stable", shipped128],
+    ["1.2.7-stable", shipped127],
+    ["1.2.6-stable", shipped126],
+    ["1.2.5-stable", shipped125],
+    ["1.2.4-stable", shipped124],
+    ["1.2.3-stable", shipped123],
+    ["1.2.2-stable", shipped122],
+    ["1.2.1-stable", shipped121],
+    ["1.2.0-stable", shipped120],
+    ["1.1.5", shipped115],
+    ["1.1.4-stable", shipped114],
+    ["1.1.3", shipped113],
+    ["1.1.2-stable", shipped112]
+]);
+
+export function installedVersion(current, packaged) {
     if (!current.size) return "None";
     const matches = ref => current.size === ref.size && [...ref].every(([file, hash]) => current.get(file) === hash);
     if (matches(candidate112)) return "1.1.2-rc1";
@@ -327,20 +346,8 @@ export function installedVersion(current) {
     if (matches(shipped08)) return "0.8.0";
     if (matches(shipped07)) return "0.7.0";
     if (matches(shipped05)) return "0.5.0";
-    if (matches(inventory(dirname(source)))) return "1.2.9";
-    if (matches(shipped128)) return "1.2.8-stable";
-    if (matches(shipped127)) return "1.2.7-stable";
-    if (matches(shipped126)) return "1.2.6-stable";
-    if (matches(shipped125)) return "1.2.5-stable";
-    if (matches(shipped124)) return "1.2.4-stable";
-    if (matches(shipped123)) return "1.2.3-stable";
-    if (matches(shipped122)) return "1.2.2-stable";
-    if (matches(shipped121)) return "1.2.1-stable";
-    if (matches(shipped120)) return "1.2.0-stable";
-    if (matches(shipped115)) return "1.1.5";
-    if (matches(shipped114)) return "1.1.4-stable";
-    if (matches(shipped113)) return "1.1.3";
-    if (matches(shipped112)) return "1.1.2-stable";
+    if (matches(packaged ?? inventory(dirname(source)))) return currentVersion;
+    for (const [label, hashes] of releases) if (matches(hashes)) return label;
     if (current.size === 1 && current.get("index.ts") === stableHash) return "0.3.0";
     return "Older or incomplete";
 }
@@ -430,10 +437,11 @@ function checkSource(dir) {
     if (packaged.size !== files.length) throw Error("Extract the complete StreamWindows archive.");
     if (existsSync(dir) && readdirSync(dir).some(file => !current.has(file)))
         throw Error("Unexpected files in StreamWindows. Preserve this folder and choose a separate build.");
-    if (current.size === 1 && previous.has(current.get("index.ts"))) return current;
-    if (installedVersion(current) === "Older or incomplete")
+    const plugin = installedVersion(current, packaged);
+    const legacy = current.size === 1 && previous.has(current.get("index.ts"));
+    if (plugin === "Older or incomplete" && !legacy)
         throw Error("Unrecognized edits or incomplete StreamWindows files. Choose a separate build.");
-    return current;
+    return { installed: current, plugin };
 }
 export function inspect(root, name) {
     if (!Object.hasOwn(clients, name)) throw Error("Unknown client");
@@ -449,9 +457,9 @@ export function inspect(root, name) {
         if (lstatSync(path, { throwIfNoEntry: false })?.isSymbolicLink()) throw Error("Refusing to write through a linked path: " + path);
     }
     const target = join(root, relative);
-    const installed = checkSource(dirname(target));
+    const { installed, plugin } = checkSource(dirname(target));
     const oldHash = installed.get("index.ts") ?? null;
-    return { name, root, version: pin(manifest.packageManager), target, oldHash, installed, dist: join(root, "dist"), script: manifest.scripts?.build };
+    return { name, root, version: pin(manifest.packageManager), target, oldHash, installed, plugin, dist: join(root, "dist"), script: manifest.scripts?.build };
 }
 
 export function discover(name, home = homedir(), folder = here) {
@@ -544,6 +552,23 @@ export function rendererPath(name, dist) {
     return name === "Equicord" ? join(dist, "desktop", "renderer.js") : join(dist, "renderer.js");
 }
 
+// Early previews shared version numbers but differed in their markers and idle controls.
+const builds = [
+    { label: "1.1.1", action: "snapshot111", marker: "111_RELEASE" },
+    { label: "1.1.2-test1", action: "snapshot112a", marker: "112_TEST1" },
+    { label: "1.1.2-test2", action: "snapshot112b", marker: "112_TEST2" },
+    { label: "1.1.2-rc1", action: "snapshot112rc1", marker: "112_RELEASE", idle: false }
+];
+for (const label of [currentVersion, ...releases.keys()]) {
+    const id = label.split("-")[0].replaceAll(".", "");
+    const action = label === currentVersion ? "install" : "snapshot" + id;
+    builds.push({ label, action, marker: id + "_RELEASE", idle: true });
+}
+
+export function snapshotAction(plugin) {
+    return builds.find(build => build.label === plugin)?.action;
+}
+
 export function verifyRenderer(name, dist, action = "install") {
     const renderer = rendererPath(name, dist), patcher = join(dirname(renderer), "patcher.js");
     if (lstatSync(dirname(renderer), { throwIfNoEntry: false })?.isSymbolicLink())
@@ -559,37 +584,20 @@ export function verifyRenderer(name, dist, action = "install") {
     const markers = (source, pattern) => new Set(source.match(pattern) ?? []);
     const natives = markers(helper, /SW_NATIVE_[A-Z0-9_]+/g);
     const renderers = markers(bundle, /SW_RENDERER_[A-Z0-9_]+/g);
-    const build = ({
-        snapshot111: "111_RELEASE", snapshot112a: "112_TEST1", snapshot112b: "112_TEST2",
-        snapshot112rc1: "112_RELEASE", snapshot112: "112_RELEASE", snapshot113: "113_RELEASE", snapshot114: "114_RELEASE",
-        snapshot115: "115_RELEASE", snapshot120: "120_RELEASE", snapshot121: "121_RELEASE", snapshot122: "122_RELEASE", snapshot123: "123_RELEASE",
-        snapshot124: "124_RELEASE",
-        snapshot125: "125_RELEASE",
-        snapshot126: "126_RELEASE",
-        snapshot127: "127_RELEASE",
-        snapshot128: "128_RELEASE"
-    })[action] ?? "129_RELEASE";
-    const version = build === "111_RELEASE" ? /StreamWindows 1\.1\.1(?![.\d])/
-        : build.startsWith("112_") ? /StreamWindows 1\.1\.2(?![.\d])/
-        : build === "113_RELEASE" ? /StreamWindows 1\.1\.3(?![.\d])/
-        : build === "114_RELEASE" ? /StreamWindows 1\.1\.4(?![.\d])/
-        : build === "115_RELEASE" ? /StreamWindows 1\.1\.5(?![.\d])/
-        : build === "120_RELEASE" ? /StreamWindows 1\.2\.0(?![.\d])/
-        : build === "121_RELEASE" ? /StreamWindows 1\.2\.1(?![.\d])/
-        : build === "122_RELEASE" ? /StreamWindows 1\.2\.2(?![.\d])/
-        : build === "123_RELEASE" ? /StreamWindows 1\.2\.3(?![.\d])/
-        : build === "124_RELEASE" ? /StreamWindows 1\.2\.4(?![.\d])/
-        : build === "125_RELEASE" ? /StreamWindows 1\.2\.5(?![.\d])/
-        : build === "126_RELEASE" ? /StreamWindows 1\.2\.6(?![.\d])/
-        : build === "127_RELEASE" ? /StreamWindows 1\.2\.7(?![.\d])/
-        : build === "128_RELEASE" ? /StreamWindows 1\.2\.8(?![.\d])/ : /StreamWindows 1\.2\.9(?![.\d])/;
-    const valid = action === "remove" || action === "rollback"
-        ? grip === (action === "rollback") && !manager && !natives.size && !renderers.size
-        : grip && manager && version.test(bundle) && natives.size === 1 && natives.has("SW_NATIVE_" + build)
-            && renderers.size === 1 && renderers.has("SW_RENDERER_" + build)
-            && bundle.includes("supportsStreamWindowSplit") === helper.includes("supportsStreamWindowSplit")
-            && (!["112_RELEASE", "113_RELEASE", "114_RELEASE", "115_RELEASE", "120_RELEASE", "121_RELEASE", "122_RELEASE", "123_RELEASE", "124_RELEASE", "125_RELEASE", "126_RELEASE", "127_RELEASE", "128_RELEASE", "129_RELEASE"].includes(build) || bundle.includes("data-sw-idle") === (action !== "snapshot112rc1"));
-    if (!valid) throw Error("Unexpected StreamWindows version in " + renderer + " or " + patcher);
+    const unexpected = () => Error("Unexpected StreamWindows version in " + renderer + " or " + patcher);
+    if (action === "remove" || action === "rollback") {
+        if (grip !== (action === "rollback") || manager || natives.size || renderers.size) throw unexpected();
+        return;
+    }
+    const build = builds.find(entry => entry.action === action);
+    if (!build) throw unexpected();
+    const version = build.label.split("-")[0].replaceAll(".", "\\.");
+    if (!grip || !manager || !new RegExp("StreamWindows " + version + "(?![.\\d])").test(bundle)
+        || natives.size !== 1 || !natives.has("SW_NATIVE_" + build.marker)
+        || renderers.size !== 1 || !renderers.has("SW_RENDERER_" + build.marker)
+        || bundle.includes("supportsStreamWindowSplit") !== helper.includes("supportsStreamWindowSplit")
+        || (build.idle !== undefined && bundle.includes("data-sw-idle") !== build.idle))
+        throw unexpected();
 }
 
 export function buildDesktop(project, action, progress = () => {}) {
@@ -622,7 +630,7 @@ export function replaceAndBuild(project, build, backupDir = join(base, "backups"
     const { name, target, dist } = project;
     const dir = dirname(target);
     const hadBuild = existsSync(dist), hadDir = existsSync(dir);
-    const before = checkSource(dir);
+    const { installed: before } = checkSource(dir);
     if (JSON.stringify([...before]) !== JSON.stringify([...project.installed]))
         throw Error("The plugin changed during setup. Please retry.");
 

@@ -177,6 +177,19 @@ test("sync sends credentials only to the companion workflow and fails on a refus
     assert.equal(sent, 3);
 });
 
+test("release check reads each input once and requires exact fixture names", async () => {
+    const { check } = await import("../scripts/release.mjs");
+    const inputs = [];
+    check(file => {
+        inputs.push(file);
+        return read(file);
+    });
+    assert.equal(inputs.length, new Set(inputs).size);
+    assert.throws(() => check(file => file === "native/test.mjs"
+        ? read(file).replace("process.env.STREAMWINDOWS_RELEASE128", "$&_typo")
+        : read(file)), /RELEASE128/);
+});
+
 test("release check detects drift in the real installer, manager, workflow and download links", async () => {
     const { check } = await import("../scripts/release.mjs");
     check(read);
@@ -184,8 +197,8 @@ test("release check detects drift in the real installer, manager, workflow and d
         ["streamWindows/native.ts", /SW_NATIVE_\d+_RELEASE/],
         ["streamWindows/diagnostics.ts", /SW_RENDERER_\d+_RELEASE/],
         ["native/windows/Installer.cs", /AssemblyVersion\("[0-9.]+"\)/],
-        ["installer.mjs", /if \(matches\(inventory\(dirname\(source\)\)\)\) return "[\d.]+"/],
-        ["native/worker.mjs", /if \(plugin === "[\d.]+"\) verifyRenderer\(name, project.dist\)/],
+        ["installer.mjs", /export const currentVersion = "[\d.]+"/],
+        ["native/worker.mjs", /snapshotAction\(plugin\)/],
         [".github/workflows/release.yml", /cp releases\/v[\d.]+\.md/],
         [".github/workflows/native.yml", /StreamWindows-[0-9.]+-Windows.exe/],
         ...(workflow.includes("Release pins pending") ? [] : [["README.md", /releases\/download\/v[0-9.]+\/StreamWindows-/]]),
@@ -248,9 +261,10 @@ test("prepare and pin use a tagged fixture, preserve upgrade hashes and reject u
     assert.equal(installer.installedVersion(hashes), v + "-stable");
     hashes.set("native.ts", "edited");
     assert.notEqual(installer.installedVersion(hashes), v + "-stable");
-    assert.match(at("native/worker.mjs"), new RegExp("snapshot" + key));
-    assert.ok(at("native/test.mjs").includes("STREAMWINDOWS_RELEASE" + key));
-    assert.ok(at("native/test.mjs").includes('["' + v + '", bundle' + key + ', "SW_NATIVE_' + key + '_RELEASE"]'));
+    assert.equal(installer.snapshotAction(v + "-stable"), "snapshot" + key);
+    assert.equal(installer.snapshotAction(next), "install");
+    assert.equal(installer.snapshotAction("unknown"), undefined);
+    assert.ok(at("native/test.mjs").includes('"' + v + '-stable": process.env.STREAMWINDOWS_RELEASE' + key + ','));
     assert.doesNotMatch(at("native/TESTING.md"), /In v[\d.]+ the first request can be cancelled silently/);
     assert.ok(!at(".github/workflows/release.yml").includes("WINDOWS_SHA256: '"));
     commit();

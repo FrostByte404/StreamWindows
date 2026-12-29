@@ -19,13 +19,18 @@ const stable = /^(?:0|[1-9]\d{0,5})(?:\.(?:0|[1-9]\d{0,5})){2}$/;
 const files = ["Setup.cmd", "START-HERE.txt", "streamWindows/index.ts", "streamWindows/ui.tsx",
     "streamWindows/diagnostics.ts", "streamWindows/native.ts", "native/windows/Installer.cs",
     "native/windows/package.cmd", ".github/workflows/native.yml", ".github/workflows/compatibility.yml",
-    "docs/setup.md", "native/TESTING.md", "native/worker.mjs", "installer.mjs", "native/test.mjs", "test.mjs", workflow];
+    "docs/setup.md", "native/TESTING.md", "installer.mjs", "native/test.mjs", "test.mjs", workflow];
 
 function requireThat(valid, reason) {
     if (!valid) throw Error(reason);
 }
 
-export function check(get = read) {
+export function check(load = read) {
+    const inputs = new Map();
+    function get(file) {
+        if (!inputs.has(file)) inputs.set(file, load(file));
+        return inputs.get(file);
+    }
     const manifest = JSON.parse(get("release.json"));
     const { version: v, fixtures } = manifest;
     requireThat(stable.test(v), "Expected a stable release version");
@@ -39,10 +44,8 @@ export function check(get = read) {
     expect("streamWindows/native.ts", "SW_NATIVE_" + marker);
     expect("streamWindows/ui.tsx", "StreamWindows " + v);
     expect("native/windows/Installer.cs", 'AssemblyVersion("' + v + '.0")', 'new Version("' + v + '")');
-    expect("installer.mjs", '?? "' + marker + '"', "StreamWindows " + escaped(v),
-        'if (matches(inventory(dirname(source)))) return "' + v + '";');
-    expect("native/worker.mjs", 'if (plugin === "' + v + '") verifyRenderer(name, project.dist);',
-        'if (installedVersion(project.installed) !== "' + v + '")');
+    expect("installer.mjs", 'export const currentVersion = "' + v + '";');
+    expect("native/worker.mjs", "snapshotAction(plugin)", "after.plugin !== currentVersion");
     expect("native/test.mjs", "SW_RENDERER_" + marker, "SW_NATIVE_" + marker);
     expect("native/TESTING.md", "SW_RENDERER_" + marker);
     expect(workflow, "paths: [releases/v" + v + ".md]", "tag=v" + v + "\n", "concurrency: release-v" + v.replaceAll(".", "-"),
@@ -68,9 +71,10 @@ export function check(get = read) {
     const table = [...get("docs/development.md").matchAll(/^\| `STREAMWINDOWS_(\w+)` \| `([0-9a-f]{7})`/gm)];
     requireThat(table.length >= 20 && new Set(table.map(row => row[1])).size === table.length &&
         table.length === Object.keys(fixtures).length, "Missing fixture history");
+    const fixtureKeys = new Set(Array.from(get("native/test.mjs").matchAll(/\bprocess\.env\.STREAMWINDOWS_(\w+)/g), match => match[1]));
     for (const [, key, short] of table) {
         requireThat(/^[0-9a-f]{40}$/.test(fixtures[key]) && fixtures[key].startsWith(short), "Wrong fixture " + key);
-        expect("native/test.mjs", "STREAMWINDOWS_" + key);
+        requireThat(fixtureKeys.has(key), "native/test.mjs missing STREAMWINDOWS_" + key);
     }
     return manifest;
 }
@@ -116,32 +120,12 @@ function prepare(manifest, next) {
         const anchor = "const preview112b = new Map([";
         const map = "const shipped" + previous + " = new Map([\n" + hashes.map(row => "    " + JSON.stringify(row)).join(",\n") + "\n]);\n";
         text = replaceOnce(text, anchor, map + anchor);
-        const latest = 'if (matches(inventory(dirname(source)))) return "' + next + '";';
-        text = replaceOnce(text, latest, latest + '\n    if (matches(shipped' + previous + ')) return "' + old + '-stable";');
-        const end = '\n    })[action] ?? "' + id + '_RELEASE";';
-        text = replaceOnce(text, end, ',\n        snapshot' + previous + ': "' + previous + '_RELEASE"' + end);
-        const pattern = " : /StreamWindows " + escaped(next) + "(?![.\\d])/;";
-        text = replaceOnce(text, pattern, '\n        : build === "' + previous + '_RELEASE" ? /StreamWindows ' + escaped(old) + "(?![.\\d])/" + pattern);
-        return replaceOnce(text, '"' + id + '_RELEASE"].includes(build)', '"' + previous + '_RELEASE", "' + id + '_RELEASE"].includes(build)');
-    });
-    const prior = '"' + old + '-stable"';
-    edit("native/worker.mjs", text => {
-        const tail = '"' + next + '"].includes(plugin)';
-        text = replaceOnce(text, tail, prior + ", " + tail);
-        const latest = '    if (plugin === "' + next + '") verifyRenderer(name, project.dist);';
-        text = replaceOnce(text, latest, '    if (plugin === ' + prior + ') verifyRenderer(name, project.dist, "snapshot' + previous + '");\n' + latest);
-        const compare = "    if (JSON.stringify(current)";
-        return replaceOnce(text, compare, '    if (current.plugin === ' + prior + ' && before.plugin === "' + old + '") current.plugin = before.plugin;\n' + compare);
+        const releases = "const releases = new Map([\n";
+        return replaceOnce(text, releases, releases + '    ["' + old + '-stable", shipped' + previous + '],\n');
     });
     edit("native/test.mjs", text => {
-        const end = "\n};\nconst fixtureFor";
-        text = replaceOnce(text, end, ",\n    " + prior + ": process.env.STREAMWINDOWS_RELEASE" + previous + end);
-        const anchor = "const bundle127 =";
-        text = replaceOnce(text, anchor, 'const bundle' + previous + ' = bundle.replace("' + next + '","' + old
-            + '").replace("' + id + '_RELEASE","' + previous + '_RELEASE");\n' + anchor);
-        const tableEnd = "\n    ]) {\n        test(name + \" upgrades and restores a published v\"";
-        text = replaceOnce(text, tableEnd, ',\n        ["' + old + '", bundle' + previous + ', "SW_NATIVE_' + previous + '_RELEASE"]' + tableEnd);
-        return replaceOnce(text, "].includes(version);", ", " + prior + "].includes(version);");
+        const anchor = "const releaseFixtures = {\n";
+        return replaceOnce(text, anchor, anchor + '    "' + old + '-stable": process.env.STREAMWINDOWS_RELEASE' + previous + ',\n');
     });
     const future = next.replace(/\d+$/, n => String(Number(n) + 1));
     requireThat(stable.test(future), "Choose a version with room for a later patch in the installer smoke test");

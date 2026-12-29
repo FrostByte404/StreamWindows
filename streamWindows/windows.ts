@@ -396,9 +396,10 @@ export function tileWindows(tiles: Tile[], quiet = false) {
     const byWindow = new Map(tiles.map(t => [getWindow(t), t]));
     for (const { area, windows } of windowGroups([...byWindow.keys()])) {
         tileCells(area, windows.length).forEach((cell, i) => {
-            const tile = byWindow.get(windows[i])!;
-            const keepPin = isPinned(tile);
-            if (placeTile(windows[i], cell, area, undefined, { count: windows.length, index: i })) {
+            const w = windows[i];
+            const tile = byWindow.get(w)!;
+            const keepPin = isPinned(tile, w);
+            if (placeTile(w, cell, area, undefined, { count: windows.length, index: i })) {
                 moved++;
                 if (keepPin) setPin(tile, true);
             }

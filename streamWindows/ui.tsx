@@ -107,7 +107,7 @@ function IconButton({ label, icon, pressed, onClick }: {
 }
 
 function WindowButtons({ model: m, tile, w, floating }: StreamProps & { w: Window; floating?: boolean; }) {
-    const pin = m.isPinned(tile), full = m.fullScreen(w), expanded = m.expanded(w);
+    const pin = m.isPinned(tile, w), full = m.fullScreen(w), expanded = m.expanded(w);
     return <>
         <IconButton label={pin ? "Unpin" : "Pin"} icon="pin" pressed={pin}
             onClick={() => m.act(() => m.setPin(tile, !pin))} />
@@ -177,7 +177,7 @@ function Card(props: CardProps) {
     const area = w && m.bounds(w);
     return React.useMemo(() => <StreamCard {...props} area={area} />, [
         t.key, owner, m.titleFor(owner), w, area?.width, area?.height, props.display, screens, single,
-        w && m.fullScreen(w), w && m.expanded(w), w && m.minimized(w), w && m.movable(w), w && m.isPinned(t), props.canFocus,
+        w && m.fullScreen(w), w && m.expanded(w), w && m.minimized(w), w && m.movable(w), w && m.isPinned(t, w), props.canFocus,
         !w && m.detached(t), !w && m.opening(t), m.focused === t.key, m.profile.friends.some(s => s.owner === owner),
         m.options.audio, m.level(t), m.solo === t.key, m.mixing, m.channelCount
     ]);

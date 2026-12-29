@@ -40,6 +40,34 @@ async function popAll(c) {
     counts(c, { opening: 0, windows: c.windows.size, popoutTargets: c.windows.size, popoutButtons: c.windows.size });
 }
 
+test("simulated call · duplicate share rows produce one card and one popout alongside the camera", async t => {
+    const c = await call(t, { cameras: [camera] });
+    const [share] = c.rtc.getStreamParticipants();
+    c.rtc.getStreamParticipants = () => [share, { ...share }];
+    c.change();
+    await c.advance();
+    counts(c, { streams: 1, cameras: 1, inlineButtons: 2 });
+    assert.equal(manager(c).querySelectorAll(".vc-sw-video").length, 2);
+    await popAll(c);
+    assert.equal(c.windows.size, 2);
+});
+
+test("simulated call · steady refresh reuses window lookups for recovery, controls and snapping", async t => {
+    const c = await call(t, { shares: three, cameras: [], helper: false });
+    c.settings({ autoTile: false, restore: true, floating: true, snap: true });
+    await popAll(c);
+    c.close();
+    await c.advance(3000);
+    const scans = t.mock.method(c.rtc, "getStreamParticipants");
+    const states = t.mock.method(c.streaming, "getActiveStreamForStreamKey");
+    const reads = t.mock.method(c.popouts, "getWindow");
+    await c.advance(1200);
+    const samples = scans.mock.callCount() * c.windows.size;
+    assert.ok(samples > 0);
+    assert.ok(reads.mock.callCount() <= 2 * samples, reads.mock.callCount() + " lookups for " + samples + " window samples");
+    assert.equal(states.mock.callCount(), samples, "one stream state lookup per share per refresh");
+});
+
 test("simulated call · media mounts survive grid, focus and fullscreen with a share and camera", async t => {
     const c = await call(t, { cameras: [camera, camera] });
     counts(c, { streams: 1, cameras: 1, inlineTargets: 2, inlineButtons: 2 });
@@ -3183,6 +3211,48 @@ test("simulated call · an external unpin immediately after a successful pin is 
     stream.setAlwaysOnTop(false);
     await c.advance(3000);
     assert.ok(!stream.pinned);
+});
+
+async function interruptShare(c) {
+    const stream = c.pop(screen);
+    c.states.set("11", "RECONNECTING");
+    stream.w.closed = true;
+    stream.emit("closed");
+    c.windows.delete(windowKey(screen));
+    c.popped.delete(screen);
+    c.change();
+    await c.advance(2200);
+}
+
+test("simulated call · recovery keeps the first usable window measurement", async t => {
+    const c = await call(t);
+    c.settings({ restore: true });
+    c.click("Pop out");
+    await c.advance(200);
+    counts(c, { opening: 0, windows: 1 });
+    await interruptShare(c);
+    c.states.set("11", "ACTIVE");
+    c.change();
+    await c.advance(1800);
+    counts(c, { opening: 0, windows: 1 });
+});
+
+for (const outcome of ["cancel", "timeout"]) test("simulated call · interrupted share stays returned after a late opening and " + outcome, async t => {
+    const c = await call(t);
+    c.settings({ restore: true });
+    await popAll(c);
+    await interruptShare(c);
+    // Deliver within five seconds of Cancel or of the automatic timeout.
+    c.state.openDelay = outcome === "cancel" ? 5000 : 5800;
+    c.click("Pop out");
+    c.states.set("11", "ACTIVE");
+    c.change();
+    await c.advance(400);
+    if (outcome === "cancel") c.click("Cancel", c.card(screen));
+    await c.advance(8200);
+    counts(c, { streams: 1, windows: 0, opening: 0 });
+    assert.ok(!c.popped.has(screen));
+    assert.equal(c.state.notifications.filter(message => message.includes("did not open")).length, outcome === "timeout" ? 1 : 0);
 });
 
 for (const delay of [4999, 5000, 5001]) test("simulated call · opening deadline at " + delay + " ms", async t => {

@@ -103,8 +103,7 @@ async function readDesktop(api: NonNullable<ReturnType<typeof desktop>>, serial:
 // Discord can publish a stale pin flag or drop the action entirely. Use one
 // state for cards, portals and saved slots, keyed by the actual popout.
 const pinRequests = new WeakMap<Window, { value: boolean; session: number; doc?: Document; }>();
-export function isPinned(t: Tile) {
-    const w = getWindow(t);
+export function isPinned(t: Tile, w = getWindow(t)) {
     const pending = w && pinRequests.get(w);
     if (w && pending?.session === generation && pending.doc === liveDocument(w)) return pending.value;
     return (w && nativeWindows.get(w)?.pinned) ?? storePin(t) ?? pinned.get(t.key) ?? false;
@@ -115,7 +114,7 @@ export function setPin(t: Tile, value: boolean) {
     const request = { value, session: generation, doc: liveDocument(w) };
     const current = () => enabled && request.session === generation && pinRequests.get(w) === request &&
         getWindow(t) === w && liveDocument(w) === request.doc;
-    const before = isPinned(t);
+    const before = isPinned(t, w);
     pinRequests.set(w, request);
     pinned.set(t.key, value);
     const sent = requestPin(t, value);
@@ -537,10 +536,11 @@ export function moveToDisplay(w: Window, screen: Area, interactive = false) {
         later(() => check(true), 450);
     }
 }
-export function snapshot(t: Tile): Slot | undefined {
-    const w = getWindow(t);
-    if (!w || !movable(w) || !valid(bounds(w))) return;
-    return { owner: slotOwner(t), area: bounds(w), pin: isPinned(t), screen: windowArea(w) };
+export function snapshot(t: Tile, w = getWindow(t)): Slot | undefined {
+    if (!w || !movable(w)) return;
+    const area = bounds(w);
+    if (!valid(area)) return;
+    return { owner: slotOwner(t), area, pin: isPinned(t, w), screen: windowArea(w) };
 }
 export function putSlot(t: Tile, slot: Slot, position = true, request?: LayoutRequest) {
     const w = getWindow(t);

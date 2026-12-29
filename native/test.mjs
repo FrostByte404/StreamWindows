@@ -1,7 +1,7 @@
 import test from "node:test";
 import "../tests/release.test.mjs";
 import assert from "node:assert/strict";
-import { cpSync, renameSync, readdirSync, realpathSync, mkdirSync, mkdtempSync, writeFileSync, readFileSync, existsSync, rmSync, copyFileSync, linkSync, symlinkSync } from "node:fs";
+import fs, { cpSync, renameSync, readdirSync, realpathSync, mkdirSync, mkdtempSync, writeFileSync, readFileSync, existsSync, rmSync, copyFileSync, linkSync, symlinkSync } from "node:fs";
 import { join, dirname, delimiter } from "node:path";
 import { tmpdir } from "node:os";
 import { fileURLToPath } from "node:url";
@@ -18,34 +18,37 @@ const recent = process.env.STREAMWINDOWS_RECENT;
 const stable = process.env.STREAMWINDOWS_STABLE;
 const currentRelease = process.env.STREAMWINDOWS_CURRENT;
 const preview = process.env.STREAMWINDOWS_PREVIEW;
+const releaseFixtures = {
+    "1.2.8-stable": process.env.STREAMWINDOWS_RELEASE128,
+    "1.2.7-stable": process.env.STREAMWINDOWS_RELEASE127,
+    "1.2.6-stable": process.env.STREAMWINDOWS_RELEASE126,
+    "1.2.5-stable": process.env.STREAMWINDOWS_RELEASE125,
+    "1.2.4-stable": process.env.STREAMWINDOWS_RELEASE124,
+    "1.2.3-stable": process.env.STREAMWINDOWS_RELEASE123,
+    "1.2.2-stable": process.env.STREAMWINDOWS_RELEASE122,
+    "1.2.1-stable": process.env.STREAMWINDOWS_RELEASE121,
+    "1.2.0-stable": process.env.STREAMWINDOWS_RELEASE120,
+    "1.1.5": process.env.STREAMWINDOWS_RELEASE115,
+    "1.1.4-stable": process.env.STREAMWINDOWS_RELEASE114,
+    "1.1.3": process.env.STREAMWINDOWS_RELEASE113,
+    "1.1.2-stable": process.env.STREAMWINDOWS_RELEASE112
+};
 const upgrades = {
     "0.5.0": legacy, "0.7.0": legacy, "0.8.0": previous, "0.9.0": recent,
     "1.0.0": stable, "1.1.0": currentRelease, "1.1.1-test": preview, "1.1.1": process.env.STREAMWINDOWS_RELEASE111,
-    "1.1.2-test2": process.env.STREAMWINDOWS_TEST112B, "1.1.2-stable": process.env.STREAMWINDOWS_RELEASE112,
-    "1.1.3": process.env.STREAMWINDOWS_RELEASE113, "1.1.4-stable": process.env.STREAMWINDOWS_RELEASE114,
-    "1.1.5": process.env.STREAMWINDOWS_RELEASE115, "1.2.0-stable": process.env.STREAMWINDOWS_RELEASE120,
-    "1.2.1-stable": process.env.STREAMWINDOWS_RELEASE121, "1.2.2-stable": process.env.STREAMWINDOWS_RELEASE122,
-    "1.2.3-stable": process.env.STREAMWINDOWS_RELEASE123, "1.2.4-stable": process.env.STREAMWINDOWS_RELEASE124,
-    "1.2.5-stable": process.env.STREAMWINDOWS_RELEASE125, "1.2.6-stable": process.env.STREAMWINDOWS_RELEASE126,
-    "1.2.7-stable": process.env.STREAMWINDOWS_RELEASE127,
-    "1.2.8-stable": process.env.STREAMWINDOWS_RELEASE128
+    "1.1.2-test2": process.env.STREAMWINDOWS_TEST112B,
+    ...releaseFixtures
 };
 const fixtureFor = version => upgrades[version];
 const bundle = "data-sw-idle vc-stream-windows-grip vc-stream-windows-manager StreamWindows 1.2.9 SW_RENDERER_129_RELEASE";
-const bundle128 = bundle.replace("1.2.9","1.2.8").replace("129_RELEASE","128_RELEASE");
-const bundle127 = bundle.replace("1.2.9","1.2.7").replace("129_RELEASE","127_RELEASE");
-const dev127 = bundle127.replace("127_RELEASE","127_DEV");
-const bundle126 = bundle.replace("1.2.9","1.2.6").replace("129_RELEASE","126_RELEASE");
-const bundle125 = bundle.replace("1.2.9","1.2.5").replace("129_RELEASE","125_RELEASE");
-const bundle124 = bundle.replace("1.2.9","1.2.4").replace("129_RELEASE","124_RELEASE");
-const bundle123 = bundle.replace("1.2.9","1.2.3").replace("129_RELEASE","123_RELEASE");
-const bundle122 = bundle.replace("1.2.9","1.2.2").replace("129_RELEASE","122_RELEASE");
-const bundle121 = bundle.replace("1.2.9","1.2.1").replace("129_RELEASE","121_RELEASE");
-const bundle120 = bundle.replace("1.2.9","1.2.0").replace("129_RELEASE","120_RELEASE");
-const bundle115 = bundle.replace("1.2.9","1.1.5").replace("129_RELEASE","115_RELEASE");
-const bundle114 = bundle.replace("1.2.9","1.1.4").replace("129_RELEASE","114_RELEASE");
-const bundle113 = bundle.replace("1.2.9","1.1.3").replace("129_RELEASE","113_RELEASE");
-const bundle112 = bundle.replace("1.2.9","1.1.2").replace("129_RELEASE","112_RELEASE");
+function releasedBundle(version) {
+    const marker = version.replaceAll(".", "") + "_RELEASE";
+    return bundle.replace("1.2.9", version).replace("129_RELEASE", marker);
+}
+const bundle127 = releasedBundle("1.2.7");
+const dev127 = bundle127.replace("127_RELEASE", "127_DEV");
+const bundle126 = releasedBundle("1.2.6");
+const bundle112 = releasedBundle("1.1.2");
 function fixture(t, name="Vencord") {
     const root = realpathSync(mkdtempSync(join(tmpdir(), "SW test & paths ")));
     t.after(() => rmSync(root, {recursive:true,force:true}));
@@ -165,16 +168,19 @@ function managedFixture(t,name) {
     const plugin=join(root,"src/userplugins/streamWindows");
     const renderer=rendererPath(name,join(root,"dist"));
     const loader=join(root,"dist",name==="Vencord"?"patcher.js":"desktop");
-    const copy=(version="")=>{
-        mkdirSync(plugin,{recursive:true});
-        const modules = pluginFiles.filter(file => !["index.ts","ui.tsx","style.css","layout.ts","native.ts"].includes(file));
-        const modular = ["1.1.2-test2", "1.1.2-stable", "1.1.3", "1.1.4-stable", "1.1.5", "1.2.0-stable", "1.2.1-stable", "1.2.2-stable", "1.2.3-stable", "1.2.4-stable", "1.2.5-stable", "1.2.6-stable", "1.2.7-stable", "1.2.8-stable"].includes(version);
-        const native = !version || version === "1.1.1" || modular;
-        if (version) for (const file of modules) rmSync(join(plugin,file),{force:true});
-        if (!native) rmSync(join(plugin,"native.ts"),{force:true});
-        for(const file of ["index.ts","ui.tsx","style.css","layout.ts",...(native ? ["native.ts"] : []),...(modular ? readdirSync(fixtureFor(version)).filter(file=>modules.includes(file)) : version ? [] : modules)]) {
-            const data=readFileSync(version ? join(fixtureFor(version),file) : new URL("../streamWindows/"+file,import.meta.url),"utf8");
-            writeFileSync(join(plugin,file),version==="0.5.0"?data.replace("StreamWindows 0.7.0","StreamWindows 0.5.0"):data);
+    const copy = version => {
+        mkdirSync(plugin, { recursive: true });
+        // The runner extracts exactly the files shipped by each historical build.
+        const source = version ? fixtureFor(version) : fileURLToPath(new URL("../streamWindows/", import.meta.url));
+        const files = new Set(version ? readdirSync(source) : pluginFiles);
+        for (const file of pluginFiles) {
+            const target = join(plugin, file);
+            if (!files.has(file)) {
+                rmSync(target, { force: true });
+                continue;
+            }
+            const data = readFileSync(join(source, file), "utf8");
+            writeFileSync(target, version === "0.5.0" ? data.replace("StreamWindows 0.7.0", "StreamWindows 0.5.0") : data);
         }
     };
     const build=()=>{
@@ -184,6 +190,33 @@ function managedFixture(t,name) {
     };
     return {...f,root,config,check,plugin,renderer,loader,copy,build};
 }
+
+test("setup inspects each bundled file once per probe and sees later edits", t => {
+    const f = managedFixture(t, "Vencord");
+    f.copy();
+    f.build();
+    const dir = fileURLToPath(new URL("../streamWindows/", import.meta.url));
+    const reads = [];
+    const original = fs.readFileSync;
+    const stub = t.mock.method(fs, "readFileSync", (path, ...args) => {
+        if (typeof path === "string" && path.startsWith(dir)) reads.push(path.slice(dir.length));
+        return original(path, ...args);
+    });
+    syncBuiltinESMExports();
+    try {
+        for (let i = 0; i < 2; i++) {
+            reads.length = 0;
+            assert.equal(f.check().action, "link");
+            assert.equal(reads.length, pluginFiles.length);
+            assert.deepEqual(reads.sort(), pluginFiles.toSorted());
+        }
+        writeFileSync(join(f.plugin, "index.ts"), "local edits");
+        assert.throws(f.check, /Unrecognized edits/);
+    } finally {
+        stub.mock.restore();
+        syncBuiltinESMExports();
+    }
+});
 
 function pnpmFixture(t, name, locked, failInstall = false) {
     const f = managedFixture(t, name);
@@ -1137,42 +1170,6 @@ test("v1.2.9 Windows metadata, filename and launcher match the plugin release", 
 });
 
 for (const name of ["Vencord", "Equicord"]) {
-    test(name + " upgrades the published v1.1.4 helper and restores an original snapshot", {skip: !fixtureFor("1.1.4-stable")}, t => {
-        const f = updateFixture(t, name);
-        f.copy("1.1.4-stable");
-        f.build();
-        const patcher = join(dirname(f.renderer), "patcher.js");
-        const review = () => reviewClient(f.root, name, f.parent, () => f.revision);
-        writeFileSync(f.renderer, bundle114);
-        assert.throws(review, /Unexpected StreamWindows version/);
-        writeFileSync(patcher, "SW_NATIVE_114_RELEASE");
-        assert.throws(() => verifyRenderer(name, join(f.root, "dist")), /Unexpected StreamWindows version/);
-        writeFileSync(f.renderer, bundle);
-        assert.throws(() => verifyRenderer(name, join(f.root, "dist")), /Unexpected StreamWindows version/);
-        writeFileSync(f.renderer, bundle114);
-        f.point(f.loader);
-        const helper = join(f.plugin, "native.ts");
-        const original = readFileSync(helper);
-        assert.equal(f.check().action, "update");
-        f.update();
-        assert.equal(f.check().action, "ready");
-        assert.equal(f.check().version, "1.2.9");
-        verifyRenderer(name, join(f.root, "dist"));
-        assert.deepEqual(readFileSync(helper), readFileSync(new URL("../streamWindows/native.ts", import.meta.url)));
-        // The original installer recorded its own version without the stable suffix.
-        const file = join(f.parent, readdirSync(f.parent).find(dir => dir.startsWith(".sw-")), "snapshot.json");
-        const saved = JSON.parse(readFileSync(file, "utf8"));
-        assert.equal(saved.plugin, "1.1.4-stable");
-        writeFileSync(file, JSON.stringify({ ...saved, plugin: "1.1.4" }));
-        restoreClient(f.root, name, f.parent);
-        assert.deepEqual(readFileSync(helper), original);
-        assert.equal(readFileSync(f.renderer, "utf8"), bundle114);
-        assert.equal(readFileSync(patcher, "utf8"), "SW_NATIVE_114_RELEASE");
-        assert.equal(f.check().version, "1.1.4-stable");
-        writeFileSync(helper, "edited helper");
-        assert.throws(f.check, /unrecognized edits/i);
-    });
-
     test(name + " rejects mixed v1.2.7 and v1.2.9 bundles and the unpublished v1.2.7 build", t => {
         const f = managedFixture(t, name);
         f.copy(); f.build();
@@ -1210,155 +1207,63 @@ for (const name of ["Vencord", "Equicord"]) {
         }
     });
 
-    for (const [version, previous, marker] of [
-        ["1.2.1", bundle121, "SW_NATIVE_121_RELEASE"],
-        ["1.2.2", bundle122, "SW_NATIVE_122_RELEASE"],
-        ["1.2.3", bundle123, "SW_NATIVE_123_RELEASE"],
-        ["1.2.4", bundle124, "SW_NATIVE_124_RELEASE"],
-        ["1.2.5", bundle125, "SW_NATIVE_125_RELEASE"],
-        ["1.2.6", bundle126, "SW_NATIVE_126_RELEASE"],
-        ["1.2.7", bundle127, "SW_NATIVE_127_RELEASE"],
-        ["1.2.8", bundle128, "SW_NATIVE_128_RELEASE"]
-    ]) {
-        test(name + " upgrades and restores a published v" + version + " layout build", {skip: !fixtureFor(version + "-stable")}, t => {
+    for (const [label, fixture] of Object.entries(releaseFixtures)) {
+        const version = label.split("-")[0];
+        const id = version.replaceAll(".", "");
+        const previous = releasedBundle(version);
+        const marker = "SW_NATIVE_" + id + "_RELEASE";
+
+        test(name + " upgrades and restores the published v" + version + " build", { skip: !fixture }, t => {
             const f = updateFixture(t, name);
-            f.copy(version + "-stable");
+            f.copy(label);
             const helper = join(dirname(f.renderer), "patcher.js");
+            const dist = join(f.root, "dist");
+            const review = () => reviewClient(f.root, name, f.parent, () => f.revision);
+
             // A partial upgrade can leave either half of the previous build.
             for (const [renderer, native] of [[previous, "SW_NATIVE_129_RELEASE"], [bundle, marker]]) {
                 writeFileSync(f.renderer, renderer);
                 writeFileSync(helper, native);
-                for (const action of ["install", "snapshot" + version.replaceAll(".", "")])
-                    assert.throws(() => verifyRenderer(name, join(f.root, "dist"), action), /Unexpected StreamWindows version/);
+                assert.throws(review, /Unexpected StreamWindows version/);
+                for (const action of ["install", "snapshot" + id])
+                    assert.throws(() => verifyRenderer(name, dist, action), /Unexpected StreamWindows version/);
             }
             writeFileSync(f.renderer, previous);
             writeFileSync(helper, marker);
-            f.point(f.loader);
-            const source = join(f.plugin, "diagnostics.ts");
-            const original = readFileSync(source);
-            assert.equal(f.check().version, version + "-stable");
-            assert.equal(f.check().action, "update");
+            if (name === "Equicord" && ["1.1.3", "1.1.5", "1.2.0"].includes(version))
+                directoryLoader(f, join(f.loader, "patcher.js"));
+            else if (version !== "1.1.2") f.point(f.loader);
+
+            const before = f.check();
+            assert.equal(before.version, label);
+            assert.equal(before.action, "update");
             f.update();
-            assert.equal(f.check().action, "ready");
-            assert.notDeepEqual(readFileSync(source), original);
+            const updated = f.check();
+            assert.equal(updated.version, "1.2.9");
+            assert.equal(updated.action, version === "1.1.2" ? "link" : "ready");
+            verifyRenderer(name, dist);
             assert.equal(readFileSync(f.renderer, "utf8"), bundle);
             assert.equal(readFileSync(helper, "utf8"), "new SW_NATIVE_129_RELEASE");
+            for (const file of pluginFiles)
+                assert.deepEqual(readFileSync(join(f.plugin, file)), readFileSync(new URL("../streamWindows/" + file, import.meta.url)));
+
+            // Older installers recorded their own version without the stable suffix.
             const file = join(f.parent, readdirSync(f.parent).find(dir => dir.startsWith(".sw-")), "snapshot.json");
             const saved = JSON.parse(readFileSync(file, "utf8"));
-            assert.equal(saved.plugin, version + "-stable");
-            writeFileSync(file, JSON.stringify({ ...saved, plugin: version }));
+            assert.equal(saved.plugin, label);
+            if (label !== version) writeFileSync(file, JSON.stringify({ ...saved, plugin: version }));
             restoreClient(f.root, name, f.parent);
-            assert.deepEqual(readFileSync(source), original);
+            assert.deepEqual(f.check(), before);
             assert.equal(readFileSync(f.renderer, "utf8"), previous);
             assert.equal(readFileSync(helper, "utf8"), marker);
-            assert.equal(f.check().action, "update");
+            assert.deepEqual(readdirSync(f.plugin).sort(), readdirSync(fixture).sort());
+            for (const file of readdirSync(fixture))
+                assert.deepEqual(readFileSync(join(f.plugin, file)), readFileSync(join(fixture, file)));
+
+            writeFileSync(join(f.plugin, version === "1.1.4" ? "native.ts" : "ui.tsx"), "local edits");
+            assert.throws(f.check, /unrecognized edits/i);
         });
     }
-
-    test(name + " upgrades the published v1.2.0 editor and restores its original snapshot", {skip: !fixtureFor("1.2.0-stable")}, t => {
-        const f = updateFixture(t, name);
-        f.copy("1.2.0-stable");
-        const helper = join(dirname(f.renderer), "patcher.js");
-        writeFileSync(f.renderer, bundle120);
-        const review = () => reviewClient(f.root, name, f.parent, () => f.revision);
-        assert.throws(review, /Unexpected StreamWindows version/);
-        writeFileSync(helper, "SW_NATIVE_120_RELEASE");
-        assert.throws(() => verifyRenderer(name, join(f.root, "dist")), /Unexpected StreamWindows version/);
-        if (name === "Equicord") directoryLoader(f, join(f.loader, "patcher.js"));
-        else f.point(f.loader);
-        const editor = join(f.plugin, "ui.tsx");
-        const old = readFileSync(editor);
-        assert.equal(f.check().version, "1.2.0-stable");
-        assert.equal(f.check().action, "update");
-        f.update();
-        assert.equal(f.check().action, "ready");
-        assert.equal(f.check().version, "1.2.9");
-        verifyRenderer(name, join(f.root, "dist"));
-        assert.deepEqual(readFileSync(editor), readFileSync(new URL("../streamWindows/ui.tsx", import.meta.url)));
-        const file = join(f.parent, readdirSync(f.parent).find(dir => dir.startsWith(".sw-")), "snapshot.json");
-        const saved = JSON.parse(readFileSync(file, "utf8"));
-        assert.equal(saved.plugin, "1.2.0-stable");
-        writeFileSync(file, JSON.stringify({ ...saved, plugin: "1.2.0" }));
-        restoreClient(f.root, name, f.parent);
-        assert.deepEqual(readFileSync(editor), old);
-        assert.equal(readFileSync(f.renderer, "utf8"), bundle120);
-        assert.equal(readFileSync(helper, "utf8"), "SW_NATIVE_120_RELEASE");
-        assert.equal(f.check().action, "update");
-        writeFileSync(editor, "user changes");
-        assert.throws(f.check, /unrecognized edits/i);
-    });
-
-    test(name + " upgrades the connected v1.1.5 build and restores its renderer and helper together", {skip: !fixtureFor("1.1.5")}, t => {
-        const f = updateFixture(t, name);
-        f.copy("1.1.5");
-        const helper = join(dirname(f.renderer), "patcher.js");
-        writeFileSync(f.renderer, bundle115);
-        const review = () => reviewClient(f.root, name, f.parent, () => f.revision);
-        assert.throws(review, /Unexpected StreamWindows version/);
-        writeFileSync(helper, "SW_NATIVE_115_RELEASE");
-        assert.throws(() => verifyRenderer(name, join(f.root, "dist")), /Unexpected StreamWindows version/);
-        if (name === "Equicord") directoryLoader(f, join(f.loader, "patcher.js"));
-        else f.point(f.loader);
-        assert.equal(f.check().action, "update");
-        assert.equal(f.check().version, "1.1.5");
-        f.update();
-        assert.equal(f.check().action, "ready");
-        assert.equal(f.check().version, "1.2.9");
-        restoreClient(f.root, name, f.parent);
-        assert.equal(f.check().version, "1.1.5");
-        assert.equal(readFileSync(f.renderer, "utf8"), bundle115);
-        assert.equal(readFileSync(helper, "utf8"), "SW_NATIVE_115_RELEASE");
-        writeFileSync(join(f.plugin, "ui.tsx"), "local edits");
-        assert.throws(f.check, /edited|modified|incomplete|unrecognized/i);
-    });
-
-    test(name + " upgrades the connected v1.1.3 build and restores its renderer and helper together", {skip: !fixtureFor("1.1.3")}, t => {
-        const f = updateFixture(t, name);
-        f.copy("1.1.3");
-        const helper = join(dirname(f.renderer), "patcher.js");
-        writeFileSync(f.renderer, bundle113);
-        const review = () => reviewClient(f.root, name, f.parent, () => f.revision);
-        assert.throws(review, /Unexpected StreamWindows version/);
-        writeFileSync(helper, "SW_NATIVE_113_RELEASE");
-        assert.throws(() => verifyRenderer(name, join(f.root, "dist")), /Unexpected StreamWindows version/);
-        if (name === "Equicord") directoryLoader(f, join(f.loader, "patcher.js"));
-        else f.point(f.loader);
-        assert.equal(f.check().action, "update");
-        assert.equal(f.check().version, "1.1.3");
-        f.update();
-        assert.equal(f.check().action, "ready");
-        assert.equal(f.check().version, "1.2.9");
-        restoreClient(f.root, name, f.parent);
-        assert.equal(f.check().version, "1.1.3");
-        assert.equal(readFileSync(f.renderer, "utf8"), bundle113);
-        assert.equal(readFileSync(helper, "utf8"), "SW_NATIVE_113_RELEASE");
-        writeFileSync(join(f.plugin, "ui.tsx"), "local edits");
-        assert.throws(f.check, /edited|modified|incomplete|unrecognized/i);
-    });
-
-    test(name + " v1.2.9 rejects mixed builds and restores an original v1.1.2 snapshot", {skip: !fixtureFor("1.1.2-stable")}, t => {
-        const f = updateFixture(t, name);
-        f.copy("1.1.2-stable");
-        const dir = dirname(f.renderer), helper = join(dir, "patcher.js");
-        writeFileSync(f.renderer, bundle112);
-        const review = () => reviewClient(f.root, name, f.parent, () => f.revision);
-        assert.throws(review, /Unexpected StreamWindows version/);
-        writeFileSync(helper, "SW_NATIVE_112_RELEASE");
-        assert.throws(() => verifyRenderer(name, join(f.root, "dist")), /Unexpected StreamWindows version/);
-        assert.equal(f.check().action, "update");
-        f.update();
-        assert.equal(f.check().version, "1.2.9");
-        verifyRenderer(name, join(f.root, "dist"));
-        // The original v1.1.2 installer wrote this version before the stable suffix was added.
-        const file = join(f.parent, readdirSync(f.parent).find(dir => dir.startsWith(".sw-")), "snapshot.json");
-        const saved = JSON.parse(readFileSync(file, "utf8"));
-        assert.equal(saved.plugin, "1.1.2-stable");
-        writeFileSync(file, JSON.stringify({ ...saved, plugin: "1.1.2" }));
-        restoreClient(f.root, name, f.parent);
-        assert.equal(f.check().version, "1.1.2-stable");
-        assert.equal(readFileSync(f.renderer, "utf8"), bundle112);
-        assert.equal(readFileSync(helper, "utf8"), "SW_NATIVE_112_RELEASE");
-    });
 }
 
 test("Test Build 1 requires all ten unmodified files and a matching native helper",t=>{

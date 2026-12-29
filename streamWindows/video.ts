@@ -10,30 +10,35 @@ import { getWindow, liveDocument, tracked } from "./windowState";
 
 export const incompleteCameras = new WeakSet<Tile[]>();
 let previousShares: Tile[] = [];
-function watching(id: string) {
-    const active = ApplicationStreamingStore.getActiveStreamForStreamKey(id);
-    return active && "state" in active && typeof active.state === "string" &&
-        ["ACTIVE", "PAUSED", "RECONNECTING"].includes(active.state);
-}
 function readTiles(channelId: string | undefined, self: string): Tile[] {
     if (!channelId || !self) return previousShares = [];
     const result: Tile[] = [];
-    for (const p of ChannelRTCStore.getStreamParticipants(channelId)) {
-        if (p.stream && (typeof p.id !== "string" || typeof p.stream.ownerId !== "string" || typeof p.stream.channelId !== "string"))
-            throw Error("Unexpected participant format");
-        if (!p.stream || p.stream.channelId !== channelId || p.stream.ownerId === self) continue;
-        if (!watching(p.id)) continue;
+    const seen = new Set<string>();
+    const shareOwners = new Set<string>();
+    const addShare = (participantId: string, ownerId: string) => {
+        if (seen.has(participantId)) return;
+        const active = ApplicationStreamingStore.getActiveStreamForStreamKey(participantId);
+        const state = active && "state" in active ? active.state : undefined;
+        if (state !== "ACTIVE" && state !== "PAUSED" && state !== "RECONNECTING") return;
+        seen.add(participantId);
+        shareOwners.add(ownerId);
         result.push({
-            channelId, participantId: p.id, ownerId: p.stream.ownerId,
-            key: `DISCORD_CALL_TILE_POPOUT_${channelId}_${p.id}`
+            channelId, participantId, ownerId, reconnecting: state === "RECONNECTING",
+            key: `DISCORD_CALL_TILE_POPOUT_${channelId}_${participantId}`
         });
+    };
+    for (const { id, stream } of ChannelRTCStore.getStreamParticipants(channelId)) {
+        if (!stream) continue;
+        if (typeof id !== "string" || typeof stream.ownerId !== "string" || typeof stream.channelId !== "string")
+            throw Error("Unexpected participant format");
+        if (stream.channelId === channelId && stream.ownerId !== self) addShare(id, stream.ownerId);
     }
     // Moving a popout can drop its RTC row while the watched stream is
     // still active. Revalidate only shares already seen in this call.
     if (self === account) {
         for (const tile of previousShares) {
-            if (tile.channelId === channelId && !result.some(t => t.ownerId === tile.ownerId) && watching(tile.participantId))
-                result.push({ ...tile });
+            if (tile.channelId === channelId && !shareOwners.has(tile.ownerId))
+                addShare(tile.participantId, tile.ownerId);
         }
         previousShares = result.slice();
     }
@@ -45,7 +50,6 @@ function readTiles(channelId: string | undefined, self: string): Tile[] {
     };
     const store = ChannelRTCStore as unknown as { getVideoParticipants?(id: string): VideoParticipant[]; };
     try {
-        const seen = new Set(result.map(t => t.participantId));
         const cameras = store.getVideoParticipants?.(channelId);
         if (!cameras) incompleteCameras.add(result);
         for (const p of cameras ?? []) {
@@ -60,11 +64,6 @@ function readTiles(channelId: string | undefined, self: string): Tile[] {
         }
     } catch { incompleteCameras.add(result); }
     return result;
-}
-
-
-export function reconnecting(t: Tile) {
-    return !t.camera && (ApplicationStreamingStore.getActiveStreamForStreamKey(t.participantId) as {state?: string})?.state === "RECONNECTING";
 }
 
 export function voiceChannel() {

@@ -5,7 +5,10 @@ import { openSync, readSync, closeSync, cpSync, mkdtempSync, renameSync, accessS
 import { basename, dirname, join, resolve, isAbsolute } from "node:path";
 import { pathToFileURL } from "node:url";
 import { spawnSync } from "node:child_process";
-import { acquireLock, checkoutClient, clientRevision, latestClient, rendererPath, base, managed, clients, clone, inspect, buildDesktop, verifyRenderer, installedVersion } from "../installer.mjs";
+import {
+    acquireLock, base, buildDesktop, checkoutClient, clientRevision, clients, clone, currentVersion,
+    inspect, latestClient, managed, rendererPath, snapshotAction, verifyRenderer
+} from "../installer.mjs";
 
 const denied = e => ["EPERM", "EACCES"].includes(e.code);
 const permissionHint = "Exit Discord from the system tray. Check folder permissions and retry.";
@@ -147,7 +150,7 @@ function candidates(parent) {
     });
 }
 function readyBuild(project) {
-    if (installedVersion(project.installed) !== "1.2.9") return false;
+    if (project.plugin !== currentVersion) return false;
     try {
         verifyRenderer(project.name, project.dist);
         return true;
@@ -191,7 +194,7 @@ export function plan(config, parent = dirname(managed("Vencord"))) {
             throw Object.assign(error, { client: name });
         }
     }
-    const version = project ? installedVersion(project.installed) : "None";
+    const version = project?.plugin ?? "None";
     const result = (action, message) => ({
         action, name, source: found ? basename(root) : "", version, message,
         detected: config.SW_DETECT === "1" && target.kind === name
@@ -201,7 +204,7 @@ export function plan(config, parent = dirname(managed("Vencord"))) {
         return result("link", "The build is ready. Reconnect it to Discord without rebuilding.");
     }
     if (project) accessSync(project.root, constants.W_OK);
-    if (version === "1.2.9") return result("rebuild", "The build is missing or incomplete. Rebuild it, then reconnect.");
+    if (version === currentVersion) return result("rebuild", "The build is missing or incomplete. Rebuild it, then reconnect.");
     if (version !== "None") return result("update", "Back up and update the existing plugin. Your settings stay in place.");
     return result("install", found ? "Add StreamWindows to the selected build." : "Setup will download " + name + ", build it and connect it to Discord.");
 }
@@ -259,35 +262,20 @@ function digestTree(root) {
 function snapshotClient(root, name) {
     if (!lstatSync(join(root, ".git")).isDirectory()) throw Error("Linked Git folders are unsupported.");
     const project = inspect(root, name);
-    const plugin = installedVersion(project.installed);
-    if (!["0.5.0", "0.7.0", "0.8.0", "0.9.0", "1.0.0", "1.1.0", "1.1.1-test", "1.1.1", "1.1.2-test1", "1.1.2-test2", "1.1.2-rc1", "1.1.2-stable", "1.1.3", "1.1.4-stable", "1.1.5", "1.2.0-stable", "1.2.1-stable", "1.2.2-stable", "1.2.3-stable", "1.2.4-stable", "1.2.5-stable", "1.2.6-stable", "1.2.7-stable", "1.2.8-stable", "1.2.9"].includes(plugin))
+    const { plugin } = project;
+    const action = snapshotAction(plugin);
+    if (!action && !["0.5.0", "0.7.0", "0.8.0", "0.9.0", "1.0.0", "1.1.0", "1.1.1-test"].includes(plugin))
         throw Error("Install a complete StreamWindows build before updating the client.");
-    const pluginDir = join(root, "src", "userplugins", "streamWindows");
-    if (readdirSync(pluginDir).some(file => !project.installed.has(file)))
-        throw Error("Unexpected files in the StreamWindows plugin folder. Save local edits separately first.");
-    const renderer = rendererPath(name, project.dist);
     const dist = digestTree(project.dist);
-    if (!regular(join(dirname(renderer), "patcher.js")).size || !regular(renderer).size
-        || !readFileSync(renderer, "utf8").includes("StreamWindows " + plugin.split("-")[0]))
-        throw Error("The existing build is incomplete. Rebuild it before updating the client.");
-    if (plugin === "1.1.2-rc1") verifyRenderer(name, project.dist, "snapshot112rc1");
-    if (plugin === "1.1.2-test2") verifyRenderer(name, project.dist, "snapshot112b");
-    if (plugin === "1.1.2-test1") verifyRenderer(name, project.dist, "snapshot112a");
-    if (plugin === "1.1.2-stable") verifyRenderer(name, project.dist, "snapshot112");
-    if (plugin === "1.1.3") verifyRenderer(name, project.dist, "snapshot113");
-    if (plugin === "1.1.4-stable") verifyRenderer(name, project.dist, "snapshot114");
-    if (plugin === "1.1.5") verifyRenderer(name, project.dist, "snapshot115");
-    if (plugin === "1.2.0-stable") verifyRenderer(name, project.dist, "snapshot120");
-    if (plugin === "1.2.1-stable") verifyRenderer(name, project.dist, "snapshot121");
-    if (plugin === "1.2.2-stable") verifyRenderer(name, project.dist, "snapshot122");
-    if (plugin === "1.2.3-stable") verifyRenderer(name, project.dist, "snapshot123");
-    if (plugin === "1.2.4-stable") verifyRenderer(name, project.dist, "snapshot124");
-    if (plugin === "1.2.5-stable") verifyRenderer(name, project.dist, "snapshot125");
-    if (plugin === "1.2.6-stable") verifyRenderer(name, project.dist, "snapshot126");
-    if (plugin === "1.2.7-stable") verifyRenderer(name, project.dist, "snapshot127");
-    if (plugin === "1.2.8-stable") verifyRenderer(name, project.dist, "snapshot128");
-    if (plugin === "1.2.9") verifyRenderer(name, project.dist);
-    if (plugin === "1.1.1") verifyRenderer(name, project.dist, "snapshot111");
+    if (action) {
+        verifyRenderer(name, project.dist, action);
+    } else {
+        // These builds predate the paired renderer and native markers.
+        const renderer = rendererPath(name, project.dist);
+        if (!regular(join(dirname(renderer), "patcher.js")).size || !regular(renderer).size
+            || !readFileSync(renderer, "utf8").includes("StreamWindows " + plugin.split("-")[0]))
+            throw Error("The existing build is incomplete. Rebuild it before updating the client.");
+    }
     return { name, revision: clientRevision(root), plugin, dist, userplugins: digestTree(join(root, "src", "userplugins")) };
 }
 
@@ -302,18 +290,7 @@ function checkUnchanged(root, name, before) {
     const current = snapshotClient(root, name);
     // New installers relabel older test builds. Their exact plugin and
     // distribution hashes must still match the original manifest.
-    if (["1.1.2-test1", "1.1.2-test2", "1.1.2-rc1", "1.1.2-stable"].includes(current.plugin) && before.plugin === "1.1.2") current.plugin = before.plugin;
-    if (current.plugin === "1.1.1-test" && before.plugin === "1.1.1") current.plugin = before.plugin;
-    if (current.plugin === "1.1.4-stable" && before.plugin === "1.1.4") current.plugin = before.plugin;
-    if (current.plugin === "1.2.0-stable" && before.plugin === "1.2.0") current.plugin = before.plugin;
-    if (current.plugin === "1.2.1-stable" && before.plugin === "1.2.1") current.plugin = before.plugin;
-    if (current.plugin === "1.2.2-stable" && before.plugin === "1.2.2") current.plugin = before.plugin;
-    if (current.plugin === "1.2.3-stable" && before.plugin === "1.2.3") current.plugin = before.plugin;
-    if (current.plugin === "1.2.4-stable" && before.plugin === "1.2.4") current.plugin = before.plugin;
-    if (current.plugin === "1.2.5-stable" && before.plugin === "1.2.5") current.plugin = before.plugin;
-    if (current.plugin === "1.2.6-stable" && before.plugin === "1.2.6") current.plugin = before.plugin;
-    if (current.plugin === "1.2.7-stable" && before.plugin === "1.2.7") current.plugin = before.plugin;
-    if (current.plugin === "1.2.8-stable" && before.plugin === "1.2.8") current.plugin = before.plugin;
+    if (current.plugin.split("-")[0] === before.plugin) current.plugin = before.plugin;
     if (JSON.stringify(current) !== JSON.stringify(before))
         throw Error("The client changed during setup. Review the selected build again.");
 }
@@ -343,7 +320,7 @@ export function updateClient(folder, name, from, revision, options = {}) {
     const before = snapshotClient(root, name);
     if (before.revision !== from || !/^[0-9a-f]{40}$/.test(revision))
         throw Error("The client changed. Review the update again.");
-    if (before.revision === revision && before.plugin === "1.2.9") {
+    if (before.revision === revision && before.plugin === currentVersion) {
         console.log(name + " already uses this revision. No changes made.");
         return;
     }
@@ -361,9 +338,8 @@ export function updateClient(folder, name, from, revision, options = {}) {
             { recursive: true, force: false, errorOnExist: true });
     }
     (options.build ?? buildDesktop)(project, "build", progress);
-    verifyRenderer(name, project.dist);
     const after = snapshotClient(next, name);
-    if (after.revision !== revision || after.plugin !== "1.2.9") throw Error("Staged build verification failed.");
+    if (after.revision !== revision || after.plugin !== currentVersion) throw Error("Staged build verification failed.");
     checkUnchanged(root, name, before);
     writeFileSync(join(storage, "snapshot.json"), JSON.stringify(before), { flag: "wx", mode: 0o600 });
     progress("switch");

@@ -174,7 +174,7 @@ export async function call(t, { shares = ["11"], cameras = [], audio = "gain", h
     assert.ok(key("KeyM"), "Open manager with Ctrl+Alt+M");
     assert.ok(model.ready);
     return {
-        desk, doc, state, states, popped, engine, streaming, channel, watch, view, change, stop,
+        desk, doc, state, states, popped, engine, rtc, streaming, popouts, channel, watch, view, change, stop,
         advance, click, input, pointer, card, key, windows, displays,
         pop: id => windows.get(windowKey(id)),
         inline: id => doc.querySelector('[data-video="' + id + '"]'),
