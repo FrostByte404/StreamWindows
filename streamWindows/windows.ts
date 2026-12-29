@@ -152,7 +152,7 @@ export function returnTargets(tiles: Tile[]) {
 
 // Discord sometimes leaves the RTC popout flag set after an external
 // close. Never return a pending opening, a replacement or a different call.
-export const closedShares = new Map<string, { tile: Tile; w: Window; after: number; missingUntil?: number; }>();
+export const closedShares = new Map<string, { tile: Tile; w: Window; after: number; missingUntil?: number; watchEnded?: boolean; }>();
 
 function recoverClosedShares(windows: Map<string, Window | undefined>, channel: string | undefined) {
     const now = Date.now();
@@ -171,20 +171,17 @@ function recoverClosedShares(windows: Map<string, Window | undefined>, channel: 
         // Allow a short gap in stream data, but never return an unwatched share.
         if (!windows.has(key)) {
             entry.missingUntil ??= now + openingTimeout;
-            if (now >= entry.missingUntil) {
-                // The old watch may have ended. Allow a manual reopen if it
-                // comes back, without dispatching Return on a new connection.
-                if (w.closed) stalePopouts.set(key, tile);
-                closedShares.delete(key);
-            }
-            continue;
-        }
-        entry.missingUntil = undefined;
+            if (now < entry.missingUntil) continue;
+            entry.watchEnded = true;
+        } else entry.missingUntil = undefined;
         // The store can drop a live window well before its actual close.
         // Use the normal status pulse to recheck after the opening grace period.
         if (!w.closed || now < after) continue;
         closedShares.delete(key);
-        dispatch("CHANNEL_RTC_RETURN_PARTICIPANT", participant(tile));
+        // A long gap can end before the old window closes. Allow a manual
+        // reopen without dispatching Return on a potentially new connection.
+        if (entry.watchEnded) stalePopouts.set(key, tile);
+        else dispatch("CHANNEL_RTC_RETURN_PARTICIPANT", participant(tile));
         scheduleSync();
     }
 }

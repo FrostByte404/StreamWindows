@@ -129,8 +129,9 @@ export function manager(event: IpcMainInvokeEvent, open: boolean, keys: string[]
         setTimeout(() => {
             if (main.isDestroyed() || !observed.has(parent) || managers.has(parent)) return;
             const next = BrowserWindow.getFocusedWindow();
-            if (next && next !== main && next.isVisible() && !next.isMinimized() && !next.isAlwaysOnTop())
-                next.moveTop();
+            if (!next || next === main || next.isDestroyed() || !next.isVisible() || next.isMinimized() || next.isAlwaysOnTop()) return;
+            next.moveTop();
+            liftCameras(parent, next);
         }, 0);
     }
     function stop() {
@@ -467,6 +468,11 @@ function target(event: IpcMainInvokeEvent, key: string, id: number) {
     return win;
 }
 
+function liftCameras(parent: WebContents, stream: BrowserWindow) {
+    for (const item of cameraSnaps.get(parent)?.cameras.values() ?? [])
+        if (item.stream === stream) item.lift?.();
+}
+
 export function pin(event: IpcMainInvokeEvent, key: string, id: number, value: boolean) {
     const win = target(event, key, id);
     if (typeof value !== "boolean") throw Error("Invalid pin state.");
@@ -478,8 +484,7 @@ export function pin(event: IpcMainInvokeEvent, key: string, id: number, value: b
     if (value && win.isVisible() && !win.isMinimized()) win.moveTop();
     // Discord can change the flag before our confirmation. Keep borrowers
     // in sync even when the confirmation itself fires no change event.
-    for (const item of cameraSnaps.get(parent)?.cameras.values() ?? [])
-        if (item.stream === win) item.lift?.();
+    liftCameras(parent, win);
     snap?.lift?.();
     managers.get(parent)?.raise();
     return !snap?.borrowed && win.isAlwaysOnTop();
@@ -526,7 +531,9 @@ export function split(event: IpcMainInvokeEvent, key: string, id: number, displa
     const [minWidth, minHeight] = win.getMinimumSize?.() ?? [0, 0];
     if (bounds.width < minWidth || bounds.height < minHeight) return false;
     const crossing = screen.getDisplayMatching(rect).scaleFactor !== destination.scaleFactor;
-    if (win.isMaximized()) win.unmaximize();
+    const maximized = win.isMaximized();
+    const previous = maximized ? win.getNormalBounds() : rect;
+    if (maximized) win.unmaximize();
     win.setBounds(bounds);
     // Both the invisible margins and the size can change on a DPI transition.
     // Remeasure once on arrival, before a later drag can intervene.
@@ -535,7 +542,13 @@ export function split(event: IpcMainInvokeEvent, key: string, id: number, displa
         if (screen.getDisplayMatching(actual).id === display) {
             border = splitBorder(win, actual, resizeFrame);
             bounds = frame(border);
-            if (bounds.width < minWidth || bounds.height < minHeight) return false;
+            if (bounds.width < minWidth || bounds.height < minHeight) {
+                // A smaller invisible margin can make the same cell infeasible.
+                // Restore the previous tile and leave its frame conversion intact.
+                win.setBounds(previous);
+                if (maximized) win.maximize();
+                return false;
+            }
             if (actual.x !== bounds.x || actual.y !== bounds.y ||
                 actual.width !== bounds.width || actual.height !== bounds.height) win.setBounds(bounds);
         }

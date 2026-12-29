@@ -28,7 +28,7 @@ app.whenReady().then(async () => {
     const contents = host.webContents;
     const children = new Map();
     contents.setWindowOpenHandler(({ url, frameName }) => {
-        if (url !== "about:blank" || !/^DISCORD_CALL_TILE_POPOUT_QA_(camera|share)$/.test(frameName))
+        if (url !== "about:blank" || !/^DISCORD_CALL_TILE_POPOUT_QA_(camera|share|pinned)$/.test(frameName))
             return { action: "deny" };
         return { action: "allow", overrideBrowserWindowOptions: {
             show: false, frame: process.argv[2] === "framed", thickFrame: process.argv[2] !== "thin",
@@ -210,6 +210,26 @@ app.whenReady().then(async () => {
         assert.equal(await setPin(false), false);
         await wait(300);
         assert.equal(camera.isAlwaysOnTop(), pinned);
+        // A different pinned video can raise the manager while this share
+        // and its attached camera are both ordinary windows.
+        const key = "DISCORD_CALL_TILE_POPOUT_QA_pinned";
+        await contents.executeJavaScript(`void window.open("about:blank", "${key}", "popup=yes")`);
+        const extra = children.get(key);
+        try {
+            extra.setBounds({ x: x + 15, y: y + 50, width: 240, height: 160 });
+            extra.setAlwaysOnTop(true);
+            await contents.executeJavaScript(api + `manager(true, [...window.popouts.keys(), "${key}"])`);
+            await until(() => host.isFocused() && host.isAlwaysOnTop(), "Pinned video did not raise manager");
+            stream.focus();
+            await wait(400);
+            assert.ok(stream.isFocused() && !host.isAlwaysOnTop());
+            above(stream, host);
+            above(camera, stream);
+        } finally {
+            extra.destroy();
+            children.delete(key);
+            await contents.executeJavaScript(api + "manager(false, [])");
+        }
         host.hide();
     }
     await contents.executeJavaScript("probe.stop()");

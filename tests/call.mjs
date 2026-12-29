@@ -177,6 +177,13 @@ export async function call(t, { shares = ["11"], cameras = [], audio = "gain", h
         desk, doc, state, states, popped, engine, rtc, streaming, popouts, channel, watch, view, change, stop,
         advance, click, input, pointer, card, key, windows, displays,
         pop: id => windows.get(windowKey(id)),
+        discordPin(id, alwaysOnTop) {
+            const key = windowKey(id), win = windows.get(key);
+            sync(() => {
+                plugin.flux.POPOUT_WINDOW_SET_ALWAYS_ON_TOP?.({ key, alwaysOnTop });
+                if (win.pinned !== alwaysOnTop) win.setAlwaysOnTop(alwaysOnTop);
+            });
+        },
         inline: id => doc.querySelector('[data-video="' + id + '"]'),
         report: () => JSON.parse(model.diagnosticReport()),
         close: () => sync(() => dialog.onCloseRequest()),

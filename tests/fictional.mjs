@@ -112,6 +112,7 @@ export function dispatcher({ errors, windows, state, popped, rtc, popouts, timer
                 break;
             }
             case "POPOUT_WINDOW_SET_ALWAYS_ON_TOP":
+                requested(action);
                 if (!state.ignorePin) windows.get(key).pinned = action.alwaysOnTop;
                 return;
             default: violation("Unexpected Discord action " + type);

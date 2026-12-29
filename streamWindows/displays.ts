@@ -108,7 +108,16 @@ export function isPinned(t: Tile, w = getWindow(t)) {
     if (w && pending?.session === generation && pending.doc === liveDocument(w)) return pending.value;
     return (w && nativeWindows.get(w)?.pinned) ?? storePin(t) ?? pinned.get(t.key) ?? false;
 }
-export function setPin(t: Tile, value: boolean) {
+// Electron emits no change when Discord pins a camera that is already
+// temporarily topmost. Record the intent without echoing it back to Discord.
+export function onPinRequest(key: string, value: boolean) {
+    const entry = tracked.get(key);
+    // A drop can precede the first snapshot that reports the attachment.
+    if (!enabled || !profile.options.snap || typeof value !== "boolean" || !entry?.tile.camera ||
+        getWindow(entry.tile) !== entry.w || !nativeWindows.has(entry.w) || pinRequests.get(entry.w)?.value === value) return;
+    setPin(entry.tile, value, true);
+}
+export function setPin(t: Tile, value: boolean, fromDiscord = false) {
     const w = getWindow(t);
     if (!w) return;
     const request = { value, session: generation, doc: liveDocument(w) };
@@ -117,7 +126,7 @@ export function setPin(t: Tile, value: boolean) {
     const before = isPinned(t, w);
     pinRequests.set(w, request);
     pinned.set(t.key, value);
-    const sent = requestPin(t, value);
+    const sent = fromDiscord || requestPin(t, value);
     invalidate();
     // Allow Discord to finish first, including when the document is still
     // mounting. The helper only writes if the owned window disagrees.
