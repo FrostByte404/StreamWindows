@@ -22,6 +22,8 @@ Click outside chat and other text fields first. To change a shortcut, open **Sho
 
 ## Organize your windows
 
+Opening Stream Manager brings Discord forward, even if a pinned video covers it. Discord gives up this temporary priority when you close the manager or switch windows. Your video pins stay in place.
+
 **Streams** lists the screen shares you’re watching and other participants’ live cameras. It excludes your own previews, locally disabled cameras and people with audio only. Each person’s camera and screen share have separate cards, pins, saved positions and layout assignments.
 
 Choose **Pop out** on one card or **Pop out all** to open both kinds of video. Stream Manager also recognizes popouts opened by Discord. Cameras use Discord voice chat, so the mixer only adjusts screen shares.
@@ -32,7 +34,7 @@ When all videos are still in the call, **Pop out all** arranges two or more new 
 - **Fullscreen** switches the selected desktop window in or out of fullscreen. Escape also exits. If the desktop helper is unavailable, Discord may require a click on **Enter fullscreen** in the popout. **Restore window** or Escape cancels that prompt.
 - The display menu shows the window’s current display. Choose a different display to center the window there. **Find displays** refreshes the list, including screens with no windows. Menu numbers reflect list order. Check the resolution and coordinates when Windows numbers differ. If the helper is unavailable and display access is denied, only screens currently occupied by Discord or a stream can be listed.
 - **Tile windows** arranges two or more windowed streams on each display. If you return one window while another opens, the remaining windows still tile. Exit fullscreen first. Windows may limit window sizes and positions.
-- To keep a webcam over a share, turn **Auto-tile** off and enable **Windows → Snap to edges**. Drag the camera popout until two of its edges line up within 12 pixels of the same corner of a stream popout, then release. The camera stays above that stream and follows it when you move or resize the stream. Large cameras shrink to fit. Dragging the camera away or resizing the camera itself detaches it. This requires the desktop helper and leaves both **Pin** settings alone.
+- To keep a webcam over a share, turn **Auto-tile** off and enable **Windows → Snap to edges**. Drag the camera popout until two of its edges line up within 32 logical pixels of the same corner of a stream popout, then release. The camera stays above that stream and follows it when you move or resize the stream. Large cameras shrink to fit. Dragging the camera away or resizing the camera itself detaches it. If the share is pinned, the attached webcam stays above it until you detach it. Your webcam’s own **Pin** setting is preserved. This requires the desktop helper.
 - **Bring here** moves windowed shares to Discord’s monitor. Use it after disconnecting a display.
 
 ## Save a layout or a streamer default

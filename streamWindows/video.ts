@@ -9,20 +9,33 @@ import { fault } from "./runtime";
 import { getWindow, liveDocument, tracked } from "./windowState";
 
 export const incompleteCameras = new WeakSet<Tile[]>();
+let previousShares: Tile[] = [];
+function watching(id: string) {
+    const active = ApplicationStreamingStore.getActiveStreamForStreamKey(id);
+    return active && "state" in active && typeof active.state === "string" &&
+        ["ACTIVE", "PAUSED", "RECONNECTING"].includes(active.state);
+}
 function readTiles(channelId: string | undefined, self: string): Tile[] {
-    if (!channelId || !self) return [];
+    if (!channelId || !self) return previousShares = [];
     const result: Tile[] = [];
     for (const p of ChannelRTCStore.getStreamParticipants(channelId)) {
         if (p.stream && (typeof p.id !== "string" || typeof p.stream.ownerId !== "string" || typeof p.stream.channelId !== "string"))
             throw Error("Unexpected participant format");
         if (!p.stream || p.stream.channelId !== channelId || p.stream.ownerId === self) continue;
-        const active = ApplicationStreamingStore.getActiveStreamForStreamKey(p.id);
-        if (!active || !("state" in active) || typeof active.state !== "string"
-            || !["ACTIVE", "PAUSED", "RECONNECTING"].includes(active.state)) continue;
+        if (!watching(p.id)) continue;
         result.push({
             channelId, participantId: p.id, ownerId: p.stream.ownerId,
             key: `DISCORD_CALL_TILE_POPOUT_${channelId}_${p.id}`
         });
+    }
+    // Moving a popout can drop its RTC row while the watched stream is
+    // still active. Revalidate only shares already seen in this call.
+    if (self === account) {
+        for (const tile of previousShares) {
+            if (tile.channelId === channelId && !result.some(t => t.ownerId === tile.ownerId) && watching(tile.participantId))
+                result.push({ ...tile });
+        }
+        previousShares = result.slice();
     }
     // Discord indexes live USER tiles separately from screen shares. A
     // participant can appear in both lists with distinct native window keys.
@@ -87,4 +100,4 @@ export function titleFor(id: string) {
     return u?.globalName || u?.username || "Stream " + id.slice(-4);
 }
 
-export function resetVideo() { cameraGapUntil = 0; }
+export function resetVideo() { previousShares = []; cameraGapUntil = 0; }

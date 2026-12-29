@@ -727,6 +727,21 @@ test("Test Build 5 with camera support upgrades only with the original files", (
 });
 
 
+test("renderer and patcher must agree about native StreamWindows splits", t => {
+    const { project: { dist } } = fixture(t);
+    const renderer = rendererPath("Vencord", dist);
+    const helper = join(dirname(renderer), "patcher.js");
+    const original = readFileSync(helper, "utf8");
+    const flag = " supportsStreamWindowSplit";
+    verifyRenderer("Vencord", dist);
+    writeFileSync(renderer, bundle + flag);
+    assert.throws(() => verifyRenderer("Vencord", dist), /Unexpected/);
+    writeFileSync(helper, original + flag);
+    verifyRenderer("Vencord", dist);
+    writeFileSync(renderer, bundle);
+    assert.throws(() => verifyRenderer("Vencord", dist), /Unexpected/);
+});
+
 test("v1.1.1 upgrades intact Test Build 6 sources and rejects mixed release bundles", t => {
     const files = new Map([
         ["index.ts", "d5a51358781b82ccdf45ff190370cba756ac01b29e1cd6f19aa0cb465f6e1937"],

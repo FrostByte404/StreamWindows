@@ -111,8 +111,15 @@ export function desktop(clock, errors) {
         return displays.find(({ workArea: a }) => x >= a.x && x < a.x + a.width && y >= a.y && y < a.y + a.height)
             ?? displays[0];
     }
+    const host = Object.assign(new EventEmitter(), {
+        pinned: false, minimized: false, focused: false, webContents: parent,
+        isDestroyed: () => false, isMinimized: () => host.minimized, restore() { host.minimized = false; },
+        isAlwaysOnTop: () => host.pinned, setAlwaysOnTop(value) { host.pinned = value; },
+        isFocused: () => host.focused, show() {}, moveTop() {}, focus() { host.focused = true; },
+        getBounds: () => ({ x: 0, y: 0, width: 1920, height: 1080 })
+    });
     const electron = {
-        BrowserWindow: { getAllWindows: () => [...windows.values()] },
+        BrowserWindow: { fromWebContents: wc => wc === parent ? host : null, getAllWindows: () => [...windows.values()] },
         screen: {
             getAllDisplays: () => displays, getDisplayNearestPoint: at,
             getDisplayMatching(rect) {
@@ -151,7 +158,8 @@ export function desktop(clock, errors) {
                 mainFrame: { name: key, origin: parent.mainFrame.origin } },
             isDestroyed: () => w.closed, isMinimized: () => win.minimized, isMaximized: () => false,
             isAlwaysOnTop: () => win.pinned,
-            setAlwaysOnTop(value) { win.pinned = value; },
+            setAlwaysOnTop(value) { win.pinned = value; win.emit("always-on-top-changed", {}, value); },
+            raises: 0, moveTop() { win.raises++; },
             parent: null,
             getParentWindow: () => win.parent,
             setParentWindow(parent) { win.parent = parent; },
@@ -204,5 +212,5 @@ export function desktop(clock, errors) {
         return win;
     }
 
-    return { main, documents, windows, displays, helper, moves, open, parent };
+    return { main, host, documents, windows, displays, helper, moves, open, parent };
 }

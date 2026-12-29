@@ -587,6 +587,7 @@ export function verifyRenderer(name, dist, action = "install") {
         ? grip === (action === "rollback") && !manager && !natives.size && !renderers.size
         : grip && manager && version.test(bundle) && natives.size === 1 && natives.has("SW_NATIVE_" + build)
             && renderers.size === 1 && renderers.has("SW_RENDERER_" + build)
+            && bundle.includes("supportsStreamWindowSplit") === helper.includes("supportsStreamWindowSplit")
             && (!["112_RELEASE", "113_RELEASE", "114_RELEASE", "115_RELEASE", "120_RELEASE", "121_RELEASE", "122_RELEASE", "123_RELEASE", "124_RELEASE", "125_RELEASE", "126_RELEASE", "127_RELEASE", "128_RELEASE", "129_RELEASE"].includes(build) || bundle.includes("data-sw-idle") === (action !== "snapshot112rc1"));
     if (!valid) throw Error("Unexpected StreamWindows version in " + renderer + " or " + patcher);
 }

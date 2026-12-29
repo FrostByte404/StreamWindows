@@ -1,6 +1,6 @@
 const { contextBridge, ipcRenderer } = require("electron");
 
 const helper = {};
-for (const method of ["snapshot", "move", "split", "pin", "detach"])
+for (const method of ["snapshot", "move", "split", "pin", "manager", "detach"])
     helper[method] = (...args) => ipcRenderer.invoke(method, ...args);
 contextBridge.exposeInMainWorld("VencordNative", { pluginHelpers: { StreamWindows: helper } });

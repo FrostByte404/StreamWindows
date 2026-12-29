@@ -75,7 +75,7 @@ async function readDesktop(api: NonNullable<ReturnType<typeof desktop>>, serial:
                 nativeWindows.set(w, { ...after, screen, observed });
                 // Seed once, even if the renderer missed a resize while the
                 // camera was attached. Later scans must leave user resizes alone.
-                if (after.detachedFrom && (!before?.detachedFrom || !sameArea(before.detachedFrom, after.detachedFrom)))
+                if (after.detachedFrom && (!before?.detachedFrom || before.detachment !== after.detachment || !sameArea(before.detachedFrom, after.detachedFrom)))
                     positions.set(w, { last: after.detachedFrom });
             } else nativeWindows.delete(w);
             if (!after?.full || before?.id !== after.id) nativeOwned.delete(w);
@@ -442,7 +442,7 @@ export function placeTile(w: Window, cell: Area, screen: Area, request?: LayoutR
     // verification runs. Let Electron set the entire cell in one operation.
     const api = desktop(), state = nativeWindows.get(w);
     if (api?.split && id != null && state?.area &&
-        (state.observed.width > state.area.width || state.observed.height > state.area.height)) {
+        (state.supportsStreamWindowSplit || state.observed.width > state.area.width || state.observed.height > state.area.height)) {
         const split = gridCell && gridCell.count <= maxGridCount ? gridCell : templateSplit(screen, cell);
         if (split) {
             if (!beginPlacement(w, target)) {
@@ -450,7 +450,16 @@ export function placeTile(w: Window, cell: Area, screen: Area, request?: LayoutR
                 return false;
             }
             positions.set(w, { last: before, settleUntil: Date.now() + 600 });
-            void api.split(state.key, state.id, id, split).then(ok => {
+            // A transparent or thin-frame popout has no extra painted edge.
+            // A resize frame gives Chromium symmetric invisible side margins.
+            // Comparing just the widths mistakes stale outer sizes for a frame.
+            // Undo the previous cell's paint correction before comparing
+            // against Chromium, including a one-DIP resize margin.
+            const border = state.splitBorder ?? 0;
+            const dx = state.area.left + border - state.observed.left;
+            const extra = state.observed.width - state.area.width + 2 * border;
+            const resizeFrame = dx > 0 && dx <= 16 && Math.abs(extra - 2 * dx) <= 2;
+            void api.split(state.key, state.id, id, split, resizeFrame).then(ok => {
                 if (!current()) return;
                 if (!ok || nativeWindows.get(w)?.id !== state.id) return finish(false);
                 later(() => check(6), 200);

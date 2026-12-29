@@ -5,7 +5,7 @@ import vm from "node:vm";
 import { desktop, dom, renderer, timeline } from "./desktop.mjs";
 
 export const share = owner => "guild:1:7:" + owner;
-const windowKey = id => "DISCORD_CALL_TILE_POPOUT_7_" + id;
+export const windowKey = id => "DISCORD_CALL_TILE_POPOUT_7_" + id;
 const camera = id => ({ id, user: { id }, voiceState: { channelId: "7", selfVideo: true } });
 
 function store(api) {
@@ -101,7 +101,7 @@ export async function call(t, { shares = ["11"], cameras = [], audio = "gain", h
     const state = { channel: "7", cameras, openDelay: 0, closeDelay: 0, destination: displays[0], notifications: [] };
     const streams = () => [...states.keys()].map(ownerId => ({ id: share(ownerId), stream: { ownerId, channelId: "7" } }));
     const rtc = store({
-        getStreamParticipants: streams,
+        getStreamParticipants: () => streams().filter(p => p.id !== state.missingParticipant),
         isParticipantPoppedOut: (_, id) => popped.has(id),
         getVideoParticipants: () => state.cameras && [
             ...state.cameras.map(camera), camera("self"), { ...camera("55"), localVideoDisabled: true },
@@ -271,7 +271,7 @@ export async function call(t, { shares = ["11"], cameras = [], audio = "gain", h
     assert.ok(key("KeyM"), "Open manager with Ctrl+Alt+M");
     assert.ok(model.ready);
     return {
-        desk, doc, state, states, engine, streaming, channel, watch, view, change, stop,
+        desk, doc, state, states, popped, engine, streaming, channel, watch, view, change, stop,
         advance, click, input, pointer, card, key, windows, displays,
         pop: id => windows.get(windowKey(id)),
         inline: id => doc.querySelector('[data-video="' + id + '"]'),

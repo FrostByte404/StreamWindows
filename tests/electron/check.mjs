@@ -11,12 +11,12 @@ const electron = process.env.STREAMWINDOWS_ELECTRON;
 if (!electron || !isAbsolute(electron)) throw Error("Set STREAMWINDOWS_ELECTRON to the full path of the Electron executable.");
 const { build } = createRequire(resolve(process.env.STREAMWINDOWS_TEST_ROOT, "package.json"))("esbuild");
 
-for (const style of ["framed", "frameless"]) test("Electron · " + style + " splits from every display", async t => {
+for (const style of ["framed", "frameless", "thin", "transparent"]) test("Electron · " + style + " splits from every display", async t => {
     const dir = mkdtempSync(join(tmpdir(), "StreamWindows Electron "));
     t.after(() => rmSync(dir, { recursive: true, force: true, maxRetries: 5 }));
     const main = join(dir, "main.cjs");
     copyFileSync(join(import.meta.dirname, "preload.cjs"), join(dir, "preload.cjs"));
-    if (process.platform === "win32" && style === "frameless") {
+    if (process.platform === "win32") {
         const csc = join(process.env.WINDIR, "Microsoft.NET", "Framework64", "v4.0.30319", "csc.exe");
         execFileSync(csc, ["/nologo", "/out:" + join(dir, "FrameBounds.exe"), join(import.meta.dirname, "FrameBounds.cs")],
             { windowsHide: true });
@@ -61,7 +61,9 @@ for (const style of ["framed", "frameless"]) test("Electron · " + style + " spl
     t.diagnostic(cases.map(c => c.source).join(", ") + " · late shrink, camera follow and release verified");
 
     function client(cell) {
-        if (process.platform !== "win32" || style !== "frameless") return cell;
+        if (process.platform !== "win32") return cell;
+        if (style === "framed") return { ...cell, left: cell.left - 7, width: cell.width + 14, height: cell.height + 7 };
+        if (style !== "frameless") return cell;
         return { ...cell, left: cell.left + 1, width: cell.width - 2, height: cell.height - 1 };
     }
 });

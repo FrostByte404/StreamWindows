@@ -5,7 +5,7 @@ import { closeModal, Menu, openModal, React, ReactDOM } from "@webpack/common";
 
 import { beginDrag, changeLevel, clearAudio, endDrag, mixer, mixMode, mute, needsAudioPolling, resetAudioLookup, saveLevel, slideLevel, syncAudio, temporary, volumeControls } from "./audio";
 import { checking, checkUpdates, diagnosticReport, health, log, missing, releasePage, stopDiagnostics, trace, updateStatus } from "./diagnostics";
-import { activeDisplayList, adjust, checkFocus, delayedWindows, desktopAreas, detectDisplays, endFocus, expanded, focusMode, focusView, fullScreen, isPinned, minimized, monitors, movable, moveToDisplay, place, positions, putSlot, resetDisplays, scanDesktop, setPin, snapshot, updateDisplays } from "./displays";
+import { activeDisplayList, adjust, checkFocus, delayedWindows, desktopAreas, detectDisplays, endFocus, expanded, focusMode, focusView, fullScreen, isPinned, minimized, monitors, movable, moveToDisplay, moves, place, placements, positions, putSlot, resetDisplays, scanDesktop, setPin, snapshot, updateDisplays } from "./displays";
 import { fullscreen } from "./fullscreen";
 import { type Area, customSlot, displayFor, exportLayout, importLayout, matchSlots, sameArea, scaleArea, type Slot, slotOwner, template, type Tile, valid } from "./layout";
 import { checkLayers, clearLayers, inlineHosts, inlineObserver, scanInline, stopInline, syncInline, syncLayers } from "./overlays";
@@ -14,7 +14,7 @@ import { clearStatus, clearTimers, disableRuntime, enabled, failures, feedback, 
 import { binding, handleShortcut } from "./shortcuts";
 import { Manager } from "./ui";
 import { cameraGapUntil, incompleteCameras, reconnecting, resetVideo, titleFor, voiceChannel, watched } from "./video";
-import { bar, borderlessCSS, bounds, clearReturning, desktop, detached, dispatch, getWindow, grip, initialized, liveDocument, measureScreens, pending, pinned, planned, poppedOut, returning, sameValues, storedWindow, tracked, windowArea } from "./windowState";
+import { bar, borderlessCSS, bounds, clearReturning, desktop, detached, dispatch, getWindow, grip, initialized, liveDocument, measureScreens, nativeWindows, pending, pinned, planned, poppedOut, returning, sameValues, storedWindow, tracked, windowArea } from "./windowState";
 import { afterFirstMeasurement, cancelledOpens, cancelOpening, cancelTiling, historySaves, initialGrid, layoutAvailability, open, queueTile, refreshWindows, releaseWindows, resetWindows, returnTargets, tileWindows, trackWindows, undoPending, unmountedWindows, untrack } from "./windows";
 
 function run(command: Command, selected?: Tile) {
@@ -377,6 +377,8 @@ function refreshState() {
     if (!account) return resetPulse();
     const tiles = watched();
     const now = Date.now();
+    if (managerKey && priorityRequested && now - managerOpened >= 1000 && typeof document !== "undefined" &&
+        !document.getElementById("vc-stream-windows-manager")) managerPriority(false);
     // After a long sleep, give previously live streams one recovery window.
     // Already interrupted shares retain their original timeout.
     if (lastPulse && now - lastPulse > 30000) {
@@ -432,7 +434,14 @@ type Setting = keyof typeof options | "autoTile" | "autoOpen" | "shortcuts" | "b
 let managerOpened = 0;
 let managerSession = 0;
 
+let priorityRequested = false;
+function managerPriority(open: boolean) {
+    if (!open && !priorityRequested) return;
+    priorityRequested = open;
+    void desktop()?.manager?.(open, open ? [...tracked.keys()] : []).catch(() => trace("Could not raise Stream Manager"));
+}
 function closeManager() {
+    managerPriority(false);
     const key = managerKey;
     setManagerKey();
     if (key) closeModal(key);
@@ -444,7 +453,10 @@ export function openManager(): void {
     if (managerKey) {
         // A Discord remount can discard the modal without its close callback.
         // Allow time for the opening animation before treating it as stale.
-        if (typeof document === "undefined" || document.getElementById("vc-stream-windows-manager")) return;
+        if (typeof document === "undefined" || document.getElementById("vc-stream-windows-manager")) {
+            managerPriority(true);
+            return;
+        }
         const remaining = 1000 - (Date.now() - managerOpened);
         if (remaining > 0) {
             const session = managerSession;
@@ -488,12 +500,14 @@ function showManager() {
         onCloseRequest: requestClose,
         onCloseCallback() {
             if (managerSession !== session) return;
+            managerPriority(false);
             setManagerKey();
             resetPulse();
             recoverLayers();
         }
     });
     setManagerKey(key);
+    managerPriority(true);
     managerOpened = Date.now();
     recoverLayers();
     resetPulse();
@@ -582,6 +596,9 @@ const model = {
     labels, defaults, keyLabel, binding, changeSetting, notify: feedback, clearStatus, openManager,
     watched, detached, getWindow, liveDocument, titleFor, slotOwner, bounds, windowArea, minimized, movable, layoutAvailability, isPinned, setPin, fullscreen, fullScreen,
     expanded: (w: Window) => expanded.has(w),
+    gripPlacement(w: Window) {
+        return nativeWindows.get(w)?.attached ? false : placements.get(w) ?? moves.get(w);
+    },
     borderlessCSS, fullscreenCSS: bar + " { display: none !important; }", grip, monitors, detectDisplays, moveToDisplay, changeLevel, mute, saveLevel, mixMode,
     focusMode, endFocus,
     get focused() { return focusView?.key; },
