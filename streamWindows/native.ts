@@ -62,7 +62,7 @@ function match(parent: WebContents, keys: string[]) {
 
 // Only watch a camera while the same Discord frame owns an eligible share.
 // Windows reports will-move for a user's drag, never for Tile or Apply.
-type CameraSnap = { streams: Map<string, BrowserWindow>; stream?: BrowserWindow; dispose(): void; };
+type CameraSnap = { streams: Map<string, BrowserWindow>; stream?: BrowserWindow; detachedFrom?: Area; dispose(): void; };
 const cameraSnaps = new WeakMap<WebContents, { cameras: Map<BrowserWindow, CameraSnap>; stop(): void; }>();
 function stopCameraSnaps(parent: WebContents) {
     cameraSnaps.get(parent)?.stop();
@@ -138,6 +138,9 @@ function watchCamera(parent: WebContents, key: string, camera: BrowserWindow, st
         function unlink() {
             release = undefined;
             state.stream = undefined;
+            // A share can shrink between two snapshots. The last bounds we
+            // applied distinguish a drag away from a manual camera resize.
+            state.detachedFrom = { left: expected.x, top: expected.y, width: expected.width, height: expected.height };
             stream.removeListener("move", follow);
             stream.removeListener("resize", follow);
             stream.removeListener("restore", follow);
@@ -235,9 +238,10 @@ export function snapshot(event: IpcMainInvokeEvent, keys: string[], cameras: str
         const framed = origin && rect.x === origin.x && rect.y === origin.y;
         if (origin && !framed) splitOrigins.delete(win);
         const border = framed ? 1 : 0;
+        const snap = cameraSnaps.get(parent)?.cameras.get(win);
         windows.push({
             key, id: win.id, full: win.isFullScreen(), pinned: win.isAlwaysOnTop(), minimized: win.isMinimized(),
-            ...(cameraSnaps.get(parent)?.cameras.get(win)?.stream && { attached: true }),
+            ...(snap?.stream ? { attached: true } : snap?.detachedFrom && { detachedFrom: snap.detachedFrom }),
             display: screen.getDisplayMatching(rect).id,
             area: { left: rect.x - border, top: rect.y, width: rect.width + 2 * border, height: rect.height + border }
         });

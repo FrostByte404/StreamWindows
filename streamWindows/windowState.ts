@@ -81,7 +81,7 @@ export function workArea(s: Screen): Area {
 // Keep IDs in memory only. Portable layouts contain rectangles, never IDs.
 export type DesktopWindow = {
     key: string; id: number; full: boolean; pinned?: boolean;
-    minimized?: boolean; area?: Area; display?: number; attached?: boolean;
+    minimized?: boolean; area?: Area; display?: number; attached?: boolean; detachedFrom?: Area;
 };
 type Desktop = {
     snapshot(keys: string[], cameras?: string[]): Promise<{ displays: (Area & { id: number; scaleFactor?: number; })[]; windows: DesktopWindow[]; }>;

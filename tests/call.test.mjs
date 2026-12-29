@@ -1935,6 +1935,27 @@ for (const eco of [false, true]) test("simulated call · first manual resize of 
     assert.deepEqual(cam.resizes.slice(before), [{ width: 400, height: 300 }]);
 });
 
+for (const eco of [false, true]) test("simulated call · dragging away just after the share shrinks keeps the webcam size, eco=" + eco, async t => {
+    const { c, cam, stream } = await cameraPair(t);
+    cam.dragTo(246, 165);
+    await c.advance(2800);
+    c.settings({ aspect: true, eco });
+    await c.advance(3000);
+    stream.setBounds({ x: 240, y: 160, width: 550, height: 413 });
+    await c.advance(100);
+    assert.ok(cam.getParentWindow() === stream);
+    assert.deepEqual(cam.getBounds(), { x: 240, y: 160, width: 220, height: 124 });
+    const before = cam.resizes.length;
+    cam.dragTo(1140, 400);
+    await c.advance(8400);
+    assert.ok(cam.getParentWindow() === null);
+    assert.deepEqual(cam.resizes.slice(before), []);
+    assert.deepEqual(cam.getBounds(), { x: 1140, y: 400, width: 220, height: 124 });
+    cam.setBounds({ ...cam.getBounds(), width: 320 });
+    await c.advance(8400);
+    assert.deepEqual(cam.getBounds(), { x: 1140, y: 400, width: 320, height: 240 });
+});
+
 test("simulated call · disabling snapping supersedes a pending desktop scan", async t => {
     const { c, cam, stream } = await cameraPair(t);
     const snapshot = c.desk.helper.snapshot;
