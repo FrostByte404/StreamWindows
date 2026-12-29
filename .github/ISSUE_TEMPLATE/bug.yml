@@ -1,0 +1,36 @@
+name: Report a problem
+description: Report a Windows installer, manager or popout problem
+body:
+  - type: markdown
+    attributes:
+      value: This report is public. Remove private messages, usernames, IDs, paths and tokens. Do not upload call media or unedited logs.
+  - type: dropdown
+    id: client
+    attributes:
+      label: Which client are you using?
+      options:
+        - Vencord
+        - Equicord
+        - Setup before choosing a client
+    validations:
+      required: true
+  - type: input
+    id: versions
+    attributes:
+      label: StreamWindows version, Windows version and client revision if known
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: What steps reproduce the problem?
+      description: Include your install method or the number of shares and cameras, display scaling and relevant manager settings.
+    validations:
+      required: true
+  - type: textarea
+    id: result
+    attributes:
+      label: What did you expect and what happened instead?
+      description: For a missing button, include only the relevant counts from Advanced → Preview report.
+    validations:
+      required: true

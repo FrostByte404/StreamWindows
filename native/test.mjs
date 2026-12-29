@@ -1,4 +1,5 @@
 import test from "node:test";
+import "../tests/release.test.mjs";
 import assert from "node:assert/strict";
 import { cpSync, renameSync, readdirSync, realpathSync, mkdirSync, mkdtempSync, writeFileSync, readFileSync, existsSync, rmSync, copyFileSync, linkSync, symlinkSync } from "node:fs";
 import { join, dirname, delimiter } from "node:path";
@@ -9,7 +10,7 @@ import { files as pluginFiles, acquireLock, clients, dataFolder, clientRevision,
 import childProcess, { execFileSync } from "node:child_process";
 import { syncBuiltinESMExports } from "node:module";
 
-// CI checks out the real v0.7.0 tree alongside this one. In a source ZIP
+// The shared runner extracts the v0.7.0 tree from Git. In a source ZIP
 // without that fixture we can still run all current-version checks.
 const legacy = process.env.STREAMWINDOWS_LEGACY;
 const previous = process.env.STREAMWINDOWS_PREVIOUS;
@@ -1053,6 +1054,14 @@ test("Windows-only setup no longer ships alternative launchers or native tools",
     }
     assert.doesNotMatch(releaseFile("native/worker.mjs"), /darwin|Discord\.app|App Management/);
     assert.doesNotMatch(releaseFile("installer.mjs"), /darwin|Setup\.command|Command\+Q/);
+});
+
+test("Windows CI uses one complete history and the same upgrade suite as local checks", () => {
+    const workflow = releaseFile(".github/workflows/native.yml");
+    assert.equal(workflow.match(/uses: actions\/checkout@/g)?.length, 1);
+    assert.match(workflow, /fetch-depth: 0\b/);
+    assert.match(workflow, /run: node scripts\/check\.mjs\s*\n/);
+    assert.doesNotMatch(workflow, /STREAMWINDOWS_RELEASE\d+|sparse-checkout:/);
 });
 
 test("Windows-only packaging checks the exact downloaded EXE against the smoke-tested file", () => {

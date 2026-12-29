@@ -2,9 +2,16 @@ name: Client compatibility
 on:
   push:
     branches: [main, feature/standalone-installers, feature/v1.2.8]
+    paths-ignore: ['docs/**', '*.md', '.github/ISSUE_TEMPLATE/**']
+  pull_request:
+    branches: [main]
+    paths-ignore: ['docs/**', '*.md', '.github/ISSUE_TEMPLATE/**']
   schedule:
     - cron: "17 10 * * 1"
   workflow_dispatch:
+concurrency:
+  group: clients-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 permissions:
   contents: read
 jobs:
@@ -19,10 +26,10 @@ jobs:
       CLIENT: ${{ matrix.client }}
       GIT_TERMINAL_PROMPT: "0"
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
       - run: npm install --no-save --package-lock=false jsdom@26.1.0 react@18.3.1 react-dom@18.3.1

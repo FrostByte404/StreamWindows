@@ -229,3 +229,47 @@ test("manager fits the panel and floating controls leave unused video clickable"
     await page.keyboard.press("Tab");
     assert.deepEqual(await state(), ["1", true], "Keyboard focus reveals the controls");
 });
+
+// Opt in when updating the guide. This uses only the disconnected call fixture.
+if (process.env.STREAMWINDOWS_SCREENSHOTS === "1") test("refresh the manager screenshots", async t => {
+    const browser = await chromium.launch({ args: ["--mute-audio"] });
+    t.after(() => browser.close());
+    const page = await browser.newPage({ viewport: { width: 1050, height: 1250 }, reducedMotion: "reduce" });
+    await page.route("**/*", route => route.abort());
+    const c = await call(t, { shares: ["11", "12"], cameras: ["11"], audio: "discord" });
+    c.settings({ audio: true, borderless: false });
+    const capture = async name => {
+        const html = snapshot(c.doc.querySelector("#vc-stream-windows-manager"))
+            .replaceAll("Stream 11", "Alex").replaceAll("Camera 11", name === "layouts" ? "Alex’s camera" : "Alex")
+            .replaceAll("Stream 12", "Sam");
+        await page.setContent(base + "<style>" + css + `
+            body { background:#202127; color:#f2f3f5; color-scheme:dark; --text-muted:#babcca; }
+            main { width:960px; padding:24px; }
+        </style><main>${html}</main>`);
+        const clipped = await page.locator("section").evaluate(n => n.scrollWidth > n.clientWidth || n.scrollHeight > n.clientHeight);
+        assert.equal(clipped, false, name);
+        await page.locator("main").screenshot({ path: resolve("docs", name + ".png"), animations: "disabled" });
+    };
+    for (const id of ["11", "12"]) {
+        c.click("Pop out", c.card(share(id)));
+        await c.advance(1200);
+    }
+    await capture("streams");
+    c.click("Audio");
+    for (const [i, node] of [...c.doc.querySelectorAll(".vc-sw-level input")].entries())
+        c.input(node, String(i ? 85 : 45));
+    await c.advance(400);
+    await capture("audio");
+    c.click("Layouts");
+    c.click("Design layout");
+    const find = label => c.doc.querySelector('[aria-label="' + label + '"]');
+    c.input(find("Design name"), "Game night");
+    const menus = [...c.doc.querySelectorAll(".vc-sw-displays select")];
+    c.input(menus[0], "Single");
+    c.input(menus[1], "Vertical stack");
+    for (const [i, owner] of ["11", "12", "camera:11"].entries()) {
+        c.input(find("Selected slot"), String(i));
+        c.input(find("Assign stream"), owner);
+    }
+    await capture("layouts");
+});

@@ -8,30 +8,32 @@
   <a href="https://github.com/FrostByte404/StreamWindows/releases/tag/v1.2.8">v1.2.8</a>
 </p>
 
+[![Windows installer](https://github.com/FrostByte404/StreamWindows/actions/workflows/native.yml/badge.svg?branch=feature%2Fstandalone-installers)](https://github.com/FrostByte404/StreamWindows/actions/workflows/native.yml) [![Client compatibility](https://github.com/FrostByte404/StreamWindows/actions/workflows/compatibility.yml/badge.svg?branch=main)](https://github.com/FrostByte404/StreamWindows/actions/workflows/compatibility.yml) [![Plugin sync](https://github.com/FrostByte404/StreamWindows-Plugin/actions/workflows/sync.yml/badge.svg?branch=main)](https://github.com/FrostByte404/StreamWindows-Plugin/actions/workflows/sync.yml)
+
 **StreamWindows** is an independent plugin that opens Discord screen shares and live cameras in separate windows. Keep a friend’s camera above your game, tile several shares across monitors, or save a layout to use again next time.
 
 Works with [Vencord](https://github.com/Vendicated/Vencord) and [Equicord](https://github.com/Equicord/Equicord) on **Discord desktop (Electron) for Windows**. Web, mobile and Phoenix are unsupported.
+
+## Download
+
+| Download v1.2.8 | Requirements |
+| --- | --- |
+| **[Download StreamWindows for Windows (.exe)](https://github.com/FrostByte404/StreamWindows/releases/download/v1.2.8/StreamWindows-1.2.8-Windows.exe)** | Windows 10 or 11 with .NET Framework 4.8 |
+
+[What’s new in v1.2.8](https://github.com/FrostByte404/StreamWindows/releases/tag/v1.2.8)
+
+> [!IMPORTANT]
+> Setup downloads and builds your chosen client and can modify Discord’s app files. The Windows installer is unsigned. [Verify your download](docs/setup.md#verify-your-download) using the [published SHA-256 checksum](https://github.com/FrostByte404/StreamWindows/releases/download/v1.2.8/SHA256SUMS.txt).
+
+**StreamWindows is Windows-only starting with v1.2.4.** The installer includes the plugin and can set up Vencord or Equicord. [Earlier releases](https://github.com/FrostByte404/StreamWindows/releases) remain available.
+
+**Already building your client from source?** Use the [plugin-only repository](https://github.com/FrostByte404/StreamWindows-Plugin) with [Vencord](docs/setup.md#vencord-user-plugins) or [Equicord UserPluginInstaller](docs/setup.md#equicord-userplugininstaller). Install StreamWindows only once.
 
 > **How AI was used**
 >
 > The project maintainer used ChatGPT and OpenAI Codex to build StreamWindows. Codex wrote substantial portions of the plugin, the installer, the automated tests and the documentation. The maintainer chose the features, tested builds in Discord, reported bugs and approved releases.
 >
 > StreamWindows itself runs without AI and doesn’t send your video or audio to AI services.
-
-## Download
-
-**StreamWindows is Windows-only starting with v1.2.4.** The installer includes the plugin and can set up Vencord or Equicord. [Earlier releases](https://github.com/FrostByte404/StreamWindows/releases) remain available.
-
-**Already building your client from source?** Use the [plugin-only repository](https://github.com/FrostByte404/StreamWindows-Plugin) with [Vencord](docs/setup.md#vencord-user-plugins) or [Equicord UserPluginInstaller](docs/setup.md#equicord-userplugininstaller). Install StreamWindows only once.
-
-| Download v1.2.8 | Requirements |
-| --- | --- |
-| **[↓ Windows (EXE)](https://github.com/FrostByte404/StreamWindows/releases/download/v1.2.8/StreamWindows-1.2.8-Windows.exe)** | Windows 10 or 11 with .NET Framework 4.8 |
-
-[What’s new in v1.2.8](https://github.com/FrostByte404/StreamWindows/releases/tag/v1.2.8)
-
-> [!IMPORTANT]
-> Setup downloads and builds your chosen client and can modify Discord’s app files. The Windows installer is unsigned. [Verify your download](docs/setup.md#verify-your-download) using the [published SHA-256 checksum](https://github.com/FrostByte404/StreamWindows/releases/download/v1.2.8/SHA256SUMS.txt).
 
 ## Install or update
 
@@ -54,7 +56,7 @@ Choose **Pop out** on a video or **Pop out all** for the whole group. Use the di
 
 ![Stream Manager with two screen shares open in separate windows and a camera still in the call](docs/streams.png)
 
-*Stream Manager in v1.1.2 with sample participants. [See all keyboard shortcuts](docs/manager.md#default-shortcuts).*
+*Stream Manager with two fictional participants. [See all keyboard shortcuts](docs/manager.md#default-shortcuts).*
 
 ### Make the layout yours
 

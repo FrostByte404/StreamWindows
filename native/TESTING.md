@@ -52,6 +52,11 @@ For an isolated window test, set `STREAMWINDOWS_ELECTRON` to the absolute path o
 Record the client commit, Windows version, display scaling, stream count and enabled settings. Omit names, identifiers and private media. Use the installer from the working tree. An installation from `eb6b2df` should appear as `1.1.1-test` and offer an update.
 
 1. On a scaled display, watch three streams with no saved defaults, Remember each call off and Auto-tile off. Choose Pop out all. Check the seams and outside edges before and after Tile windows. Repeat with Auto-tile on, including a display left of the primary. Check that saved defaults still win with Auto-tile off.
+
+    - With two windows open, pop out a third. Choose **Tile windows** before it appears. Wait up to nine seconds. Check all three slots, including a popout that takes four to five seconds to arrive.
+    - Repeat, returning one open window while the third loads. It must stay in the call. Record whether the two remaining windows tile automatically or the manager explains a cancellation. A second **Tile windows** should give two equal halves. In v1.2.8 the first request can be cancelled silently.
+    - Apply a saved split while a watched share and the same person’s camera are still opening. Check their separate assignments and pins, then Apply again. The shared edge should stay put.
+    - Save **Four-grid** on a display at 175%, switch that display to 100% and apply it to four windows. Check the outer edges and both seams for misplaced rows, gaps or overlap. Restore the previous scale.
 2. Enable floating controls. Tile, return all, and close the manager. Immediately reopen from a watched video. Close and reopen with Ctrl+Alt+M outside text inputs. Repeat while one popout is closing and with floating controls disabled.
 3. Open **Advanced** and verify that **StreamWindows 1.2.8** appears without a test label. Choose **Preview report** and check that `version` is `1.2.8`. Check that `build` is `SW_RENDERER_128_RELEASE`. Choose **Windows → Find displays** and check the footer for the display count or an access message.
 

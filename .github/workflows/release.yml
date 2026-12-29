@@ -1,5 +1,7 @@
 name: Publish StreamWindows v1.2.8
+run-name: ${{ github.event_name == 'workflow_dispatch' && 'Retry plugin sync only' || 'Publish StreamWindows v1.2.8' }}
 on:
+  workflow_dispatch: # Retry plugin sync only. Publication always requires a push.
   push:
     branches: [main]
     paths: [releases/v1.2.8.md]
@@ -7,17 +9,21 @@ permissions: {}
 concurrency: release-v1-2-8
 jobs:
   publish:
-    if: github.repository == 'FrostByte404/StreamWindows'
+    if: github.repository == 'FrostByte404/StreamWindows' && github.event_name == 'push'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
       actions: read
       contents: write
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
           fetch-depth: 2
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+      - run: node scripts/release.mjs check --final
       - name: Publish the verified Windows installer from the tested source commit
         shell: bash
         env:
@@ -36,15 +42,23 @@ jobs:
           [[ "$tested" =~ ^[a-f0-9]{40}$ && "$run" =~ ^[0-9]+$ && "$compatibility" =~ ^[0-9]+$ ]]
           [[ "${WINDOWS_SHA256:?Missing Windows checksum}" =~ ^[a-f0-9]{64}$ ]]
           printf '%s  %s\n' "$WINDOWS_SHA256" "$file" > SHA256SUMS.txt
+          # A missing tag is fine. A failed lookup or a tag on another commit is not.
+          # gh release create --target only controls a newly created tag.
+          existing=$(gh api "repos/$GITHUB_REPOSITORY/git/matching-refs/tags/$tag" \
+            --jq ".[] | select(.ref == \"refs/tags/$tag\") | .ref")
+          if [[ -n "$existing" ]]; then
+            [[ "$(gh api "repos/$GITHUB_REPOSITORY/commits/$tag" --jq .sha)" == "$GITHUB_SHA" ]]
+          fi
           if gh release view "$tag" >/dev/null 2>&1; then
             echo "Checking the published assets against the pinned checksum."
           else
             [[ "$(git rev-parse HEAD^)" == "$tested" ]]
             git diff --exit-code "$tested" HEAD -- . ':(exclude)README.md' ':(exclude)docs/compatibility.md' ':(exclude)releases/v1.2.8.md' ':(exclude).github/workflows/release.yml'
-            build=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run" --jq '[.head_sha,.conclusion,.head_branch,.name] | join("|")')
-            [[ "$build" == "$tested|success|feature/standalone-installers|Standalone installers" ]]
-            clients=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$compatibility" --jq '[.head_sha,.conclusion,.head_branch,.name] | join("|")')
-            [[ "$clients" == "$tested|success|feature/standalone-installers|Client compatibility" ]]
+            fields='[.head_sha,.conclusion,.head_branch,.name,.path,.event,.head_repository.full_name] | join("|")'
+            build=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run" --jq "$fields")
+            [[ "$build" == "$tested|success|feature/standalone-installers|Standalone installers|.github/workflows/native.yml|push|$GITHUB_REPOSITORY" ]]
+            clients=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$compatibility" --jq "$fields")
+            [[ "$clients" == "$tested|success|feature/standalone-installers|Client compatibility|.github/workflows/compatibility.yml|push|$GITHUB_REPOSITORY" ]]
             gh run download "$run" --name StreamWindows-Windows --dir packages
             cp releases/v1.2.8.md "$RUNNER_TEMP/notes.md"
             printf '\n[Build and launch checks](https://github.com/%s/actions/runs/%s)\n' "$GITHUB_REPOSITORY" "$run" >> "$RUNNER_TEMP/notes.md"
@@ -63,3 +77,24 @@ jobs:
           (cd "$RUNNER_TEMP/verified" && sha256sum --check --strict SHA256SUMS.txt)
           [[ "$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name)" == "$tag" ]]
           gh release view "$tag" --json url,isDraft,isPrerelease,assets --jq '{url,isDraft,isPrerelease,files:[.assets[].name]}'
+  sync:
+    needs: publish
+    if: >-
+      !cancelled() && github.repository == 'FrostByte404/StreamWindows' &&
+      github.ref == 'refs/heads/main' && (needs.publish.result == 'success' || github.event_name == 'workflow_dispatch')
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+      - name: Request the matching stable plugin update
+        env:
+          STREAMWINDOWS_SYNC_TOKEN: ${{ secrets.STREAMWINDOWS_SYNC }}
+        run: node scripts/release.mjs sync

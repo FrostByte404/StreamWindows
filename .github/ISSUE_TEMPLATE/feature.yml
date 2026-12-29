@@ -1,0 +1,19 @@
+name: Suggest an improvement
+description: Request a change to the installer or Stream Manager
+body:
+  - type: markdown
+    attributes:
+      value: Keep private information, call media and personal identifiers out of this public request.
+  - type: textarea
+    id: need
+    attributes:
+      label: What are you trying to do?
+      description: Mention which steps are difficult today and whether you use Vencord, Equicord or both.
+    validations:
+      required: true
+  - type: textarea
+    id: change
+    attributes:
+      label: What would make that easier?
+    validations:
+      required: true

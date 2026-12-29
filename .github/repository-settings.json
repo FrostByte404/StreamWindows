@@ -1,0 +1,22 @@
+{
+  "repositories": ["FrostByte404/StreamWindows", "FrostByte404/StreamWindows-Plugin"],
+  "topics": ["discord", "discord-plugin", "electron", "equicord", "multi-monitor", "screen-sharing", "typescript", "vencord", "windows"],
+  "rulesets": [
+    {
+      "name": "Protect main history",
+      "target": "branch",
+      "enforcement": "active",
+      "conditions": { "ref_name": { "include": ["refs/heads/main"], "exclude": [] } },
+      "rules": [{ "type": "deletion" }, { "type": "non_fast_forward" }],
+      "bypass_actors": []
+    },
+    {
+      "name": "Protect release tags",
+      "target": "tag",
+      "enforcement": "active",
+      "conditions": { "ref_name": { "include": ["refs/tags/v*"], "exclude": [] } },
+      "rules": [{ "type": "deletion" }, { "type": "non_fast_forward" }],
+      "bypass_actors": []
+    }
+  ]
+}

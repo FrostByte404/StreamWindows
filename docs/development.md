@@ -10,6 +10,24 @@ See [Client compatibility](compatibility.md) for the build matrix, baseline revi
 
 On Windows 10 or 11, open **Build Windows Installer.cmd** from the project root. The launcher uses the .NET Framework 4.8 C# compiler, checks the EXE in `dist` and opens it. See [native checks](../native/TESTING.md) for startup tests and signing limitations.
 
+## Prepare a Windows release
+
+Use Node.js 24, Git with Bash and a full clone including release tags. The [release manifest](../release.json) tracks the current version and the Git commits used for upgrade tests. The installer still carries its own offline copy of the historical file hashes. Keep all published tags intact.
+
+1. From a clean checkout, run `node scripts/release.mjs check`. Preview `node scripts/release.mjs prepare 1.2.9`, substituting the next version. Repeat with `--write` to record the current tag’s plugin hashes, add its upgrade fixture and update the new version, markers, launcher, tests and workflow filenames. Review the diff. The README and client results still describe the public release.
+2. Run `node scripts/release.mjs check`, `node scripts/check.mjs` with the DOM tools and `native\windows\package.cmd`. Follow the [Windows checklist](../native/TESTING.md). Commit the candidate and push it to `feature/standalone-installers`. A documentation-only push may skip compatibility, so include all candidate source changes in the tested commit.
+3. Check that **Standalone installers** and **Client compatibility** succeeded on the same push. Check both clients at the pinned and current revisions, including TypeScript. Download and extract `StreamWindows-Windows` from that run. From the exact tested commit, run `node scripts/release.mjs pin WINDOWS_RUN CLIENT_RUN EXE_PATH` with the two numeric run IDs and extracted EXE path. Compare the computed SHA-256 with the download job summary. Repeat with `--write` to record the pins and update the README links.
+4. Write `releases/vVERSION.md` and update `docs/compatibility.md` with both run links, the source commit, client revisions and the installer checksum. Commit only those files, the README and `.github/workflows/release.yml` directly above the tested source. Run `node scripts/release.mjs check --final` on that commit. Only the four pins can change in the workflow. The publication job checks the GitHub evidence again.
+5. Pushing that release to `main` triggers publication. Confirm the tag, latest stable status and both public assets. The release workflow requests a [plugin sync](https://github.com/FrostByte404/StreamWindows-Plugin/actions/workflows/sync.yml) after verification. Check the [published mapping](https://github.com/FrostByte404/StreamWindows-Plugin/blob/main/.github/release.json) and both client builds.
+
+### Retry a plugin sync
+
+The repository secret `STREAMWINDOWS_SYNC` in StreamWindows needs a fine-grained token restricted to StreamWindows-Plugin with **Actions → Read and write**. The release job passes it only to the dispatch step. To retry, run **Publish StreamWindows** manually on `main`. A manual run only requests sync. Locally, provide `STREAMWINDOWS_SYNC_TOKEN` through a secret manager and run `node scripts/release.mjs sync` from a checkout with the stable tag. Both paths send the expected tag and source commit. A successful request means GitHub accepted the job. Check the companion workflow for its outcome.
+
+Without the secret, run **Sync stable StreamWindows** directly on the plugin repository’s `main` branch or wait for the hourly fallback. GitHub can delay scheduled jobs. Pull requests and branch tests have read-only access. The publisher rechecks the tested tree and pushes the files and tag together.
+
+The [repository settings](../.github/repository-settings.json) describe the topics and rules applied in both projects. The rules protect `main` and `v*` tags against deletion and force pushes while allowing normal release and sync pushes. Changes to the file alone do not modify GitHub settings.
+
 ## Command-line setup
 
 Run these commands from the project root as your normal user. The command-line setup builds a client with StreamWindows directly. It can also prepare the tools separately.
@@ -104,6 +122,8 @@ The fullscreen tests require zero native window listeners after shutdown, includ
 
 The tests inspect DOM state, CSS, volume writes and window coordinates. Real playback, audible levels, hit testing, OS focus and fullscreen transitions, installed client integration and physical monitor seams still need [live checks](../native/TESTING.md#windows-and-equicord-regression-checks). Installer upgrades in step 9 run separately in the full suite.
 
+To regenerate the guide screenshots, set `STREAMWINDOWS_SCREENSHOTS=1` for the appearance check. Review the three images in `docs/` before committing. The fixture uses invented names and never connects to Discord.
+
 ### Windows Electron placement check
 
 For a hardware check, set `STREAMWINDOWS_ELECTRON` to the absolute path of a standalone Windows x64 Electron executable. Use 44.13.2 to reproduce the frameless overlap and 41.2.1 for comparison. Run `node scripts/check.mjs --electron` with the same esbuild setup as the call suite. The test compiles a small frame measurement tool with the Windows .NET Framework compiler.
@@ -124,7 +144,7 @@ Run the offline suite from the project root with Node.js 24.
 node --expose-gc --test test.mjs native/test.mjs
 ```
 
-The bare command skips tests when optional inputs are absent. For manual runs, point each variable to the `streamWindows` directory in the corresponding revision. Keep these revisions aligned in `scripts/check.mjs` and the native workflow.
+The bare command skips tests when optional inputs are absent. For manual runs, point each variable to the `streamWindows` directory in the corresponding revision. The local and Windows CI runners both read the full commit IDs from [release.json](../release.json). Use a full clone so Git can extract every fixture.
 
 | Variable | Git revision | Upgrade coverage |
 | --- | --- | --- |
@@ -139,6 +159,14 @@ The bare command skips tests when optional inputs are absent. For manual runs, p
 | `STREAMWINDOWS_RELEASE113` | `cdab809` | v1.1.3 release with all 17 plugin files |
 | `STREAMWINDOWS_RELEASE114` | `99a1d1e` | v1.1.4 release before the fullscreen listener fix |
 | `STREAMWINDOWS_RELEASE115` | `4ee7481` | v1.1.5 release before the manager and installer redesign |
+| `STREAMWINDOWS_RELEASE120` | `3a6c88a` | v1.2.0 Windows upgrade and restore |
+| `STREAMWINDOWS_RELEASE121` | `615732c` | v1.2.1 Windows upgrade and restore |
+| `STREAMWINDOWS_RELEASE122` | `2596aeb` | v1.2.2 Windows upgrade and restore |
+| `STREAMWINDOWS_RELEASE123` | `ef493a7` | v1.2.3 Windows upgrade and restore |
+| `STREAMWINDOWS_RELEASE124` | `cc42d74` | v1.2.4 Windows upgrade and restore |
+| `STREAMWINDOWS_RELEASE125` | `d676827` | v1.2.5 Windows upgrade and restore |
+| `STREAMWINDOWS_RELEASE126` | `d8c59a5` | v1.2.6 Windows upgrade and restore |
+| `STREAMWINDOWS_RELEASE127` | `28fbc10` | v1.2.7 Windows upgrade and restore |
 | `STREAMWINDOWS_PREVIEW` | `eb6b2df` | Original v1.1.1 test build |
 
 Tests simulate Discord stores, windows, React hooks, button presses and portals. They cannot verify compatibility with a live call.

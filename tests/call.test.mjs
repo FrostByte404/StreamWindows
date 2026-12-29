@@ -716,6 +716,26 @@ for (const delay of [650, 4450]) test("simulated call · Tile windows includes a
     assert.deepEqual(painted(c.pop(share("13")).getBounds()), { x: 0, y: 696, width: 2560, height: 696 });
 });
 
+for (const delay of [650, 4450]) test("simulated call · returning one window during Tile leaves the remaining pair recoverable at " + delay + " ms", async t => {
+    const { c } = await freshGroup(t, 2, { wait: 310, scanDelay: 1200 });
+    c.watch("13");
+    await c.advance(170);
+    c.state.openDelay = delay;
+    c.click("Pop out", c.card(share("13")));
+    await c.advance(80);
+    c.click("Tile windows");
+    await c.advance(140);
+    c.click("Return", c.card(share("12")));
+    await c.advance(8500);
+    assert.equal(c.windows.size, 2);
+    c.click("Tile windows");
+    await c.advance(6500);
+    assert.equal(c.windows.size, 2);
+    assert.deepEqual(["11", "13"].map(id => painted(c.pop(share(id)).getBounds())), [
+        { x: 0, y: 0, width: 1280, height: 1392 }, { x: 1280, y: 0, width: 1280, height: 1392 }
+    ]);
+});
+
 test("simulated call · Tile shortcut before any arrival preserves the startup grid", async t => {
     const { c, frames } = await groupCall(t, 3);
     c.state.openDelay = 700;

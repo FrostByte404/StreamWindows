@@ -2,7 +2,13 @@ name: Standalone installers
 on:
   push:
     branches: [feature/standalone-installers, feature/v1.2.8]
+  pull_request:
+    branches: [main]
+    paths-ignore: ['docs/**', '*.md', '.github/ISSUE_TEMPLATE/**']
   workflow_dispatch:
+concurrency:
+  group: windows-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 permissions:
   contents: read
 jobs:
@@ -12,156 +18,16 @@ jobs:
     outputs:
       sha256: ${{ steps.smoke.outputs.sha256 }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          fetch-depth: 0
           persist-credentials: false
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
-      - uses: actions/checkout@v4
-        with:
-          ref: 2a1020849545288a0d902350cad0752c8a0140c3
-          path: .legacy
-          persist-credentials: false
-          sparse-checkout: streamWindows
-      - uses: actions/checkout@v4
-        with:
-          ref: ef936c15c95debb784d204570eb6c0805b5fe75c
-          path: .previous
-          persist-credentials: false
-          sparse-checkout: streamWindows
-      - uses: actions/checkout@v4
-        with:
-          ref: 27d8d27bfc8d7848edea8518982002b7beeb8ff1
-          path: .recent
-          persist-credentials: false
-          sparse-checkout: streamWindows
-      - uses: actions/checkout@v4
-        with:
-          ref: 4be2ea76feb1756194790ad02c5df8edde32b3f0
-          path: .stable
-          persist-credentials: false
-          sparse-checkout: streamWindows
-      - uses: actions/checkout@v4
-        with:
-          ref: 34048ff40f30eb0fe051f039ff1fa3bbe1c1f071
-          path: .current
-          persist-credentials: false
-          sparse-checkout: streamWindows
-      - uses: actions/checkout@v4
-        with:
-          ref: 28fbc10c2c0095ddcf21a9cb9cc03c77cacd3182
-          path: .release127
-          persist-credentials: false
-          sparse-checkout: streamWindows
-      - uses: actions/checkout@v4
-        with:
-          ref: d8c59a5391364983ebc5d5f9d5bc3e24ca4fc610
-          path: .release126
-          persist-credentials: false
-          sparse-checkout: streamWindows
-      - uses: actions/checkout@v4
-        with:
-          ref: d67682799364a67d6e0dc7960eef24704c11be23
-          path: .release125
-          persist-credentials: false
-          sparse-checkout: streamWindows
-      - uses: actions/checkout@v4
-        with:
-          ref: cc42d74b3921ab9c48bf7ac2592ab3ddc983ddfd
-          path: .release124
-          persist-credentials: false
-          sparse-checkout: streamWindows
-      - uses: actions/checkout@v4
-        with:
-          ref: ef493a71523fe76cb9952f18fac4230db348430d
-          path: .release123
-          persist-credentials: false
-          sparse-checkout: streamWindows
-      - uses: actions/checkout@v4
-        with:
-          ref: 2596aebeca3ebba53f628655f3b7fe532e7d42c8
-          path: .release122
-          persist-credentials: false
-          sparse-checkout: streamWindows
-      - uses: actions/checkout@v4
-        with:
-          ref: 615732c5894d6dedba997c2275133f49de813a1f
-          path: .release121
-          persist-credentials: false
-          sparse-checkout: streamWindows
-      - uses: actions/checkout@v4
-        with:
-          ref: 3a6c88a2cd70327ee770f09bc4504ea8cfe78d28
-          path: .release120
-          persist-credentials: false
-          sparse-checkout: streamWindows
-      - uses: actions/checkout@v4
-        with:
-          ref: 4ee74815016c792125d2a04dbbb70276b5169b2c
-          path: .release115
-          persist-credentials: false
-          sparse-checkout: streamWindows
-      - uses: actions/checkout@v4
-        with:
-          ref: 99a1d1ec93c76107371d6f825a485783cf65e39b
-          path: .release114
-          persist-credentials: false
-          sparse-checkout: streamWindows
-      - uses: actions/checkout@v4
-        with:
-          ref: cdab809b05fb6e612dcdcc291e24a8a0320bf798
-          path: .release113
-          persist-credentials: false
-          sparse-checkout: streamWindows
-      - uses: actions/checkout@v4
-        with:
-          ref: a2119b8b138be176a9eb60d8409c220af3a3923c
-          path: .release112
-          persist-credentials: false
-          sparse-checkout: streamWindows
-      - uses: actions/checkout@v4
-        with:
-          ref: e39f9bce01e9a18a94406df0f4499f53e9ec4c1d
-          path: .test112b
-          persist-credentials: false
-          sparse-checkout: streamWindows
-      - uses: actions/checkout@v4
-        with:
-          ref: 1efce7a66d0e072366764bc0190f66adfc847943
-          path: .release111
-          persist-credentials: false
-          sparse-checkout: streamWindows
-      - uses: actions/checkout@v4
-        with:
-          ref: eb6b2df13e30bdeaffaa8771fdedc6ebc79dae7b
-          path: .preview
-          persist-credentials: false
-          sparse-checkout: streamWindows
       - run: npm install --no-save --package-lock=false esbuild@0.28.2 jsdom@26.1.0 react@18.3.1 react-dom@18.3.1
-      - run: node --expose-gc --test test.mjs native/test.mjs
-        env:
-          STREAMWINDOWS_DOM_ROOT: .
-          STREAMWINDOWS_RELEASE127: .release127/streamWindows
-          STREAMWINDOWS_RELEASE126: .release126/streamWindows
-          STREAMWINDOWS_RELEASE125: .release125/streamWindows
-          STREAMWINDOWS_RELEASE124: .release124/streamWindows
-          STREAMWINDOWS_RELEASE123: .release123/streamWindows
-          STREAMWINDOWS_RELEASE122: .release122/streamWindows
-          STREAMWINDOWS_RELEASE121: .release121/streamWindows
-          STREAMWINDOWS_RELEASE120: .release120/streamWindows
-          STREAMWINDOWS_RELEASE115: .release115/streamWindows
-          STREAMWINDOWS_RELEASE114: .release114/streamWindows
-          STREAMWINDOWS_RELEASE113: .release113/streamWindows
-          STREAMWINDOWS_RELEASE112: .release112/streamWindows
-          STREAMWINDOWS_TEST112B: .test112b/streamWindows
-          STREAMWINDOWS_RELEASE111: .release111/streamWindows
-          STREAMWINDOWS_PREVIEW: .preview/streamWindows
-          STREAMWINDOWS_CURRENT: .current/streamWindows
-          STREAMWINDOWS_STABLE: .stable/streamWindows
-          STREAMWINDOWS_RECENT: .recent/streamWindows
-          STREAMWINDOWS_PREVIOUS: .previous/streamWindows
-          STREAMWINDOWS_LEGACY: .legacy/streamWindows
+      - run: node scripts/release.mjs check
+      - run: node scripts/check.mjs
       - run: native\windows\package.cmd
         shell: cmd
       - name: Launch EXE without sibling files
@@ -176,7 +42,7 @@ jobs:
           $hash = (Get-FileHash -LiteralPath $exe.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
           Write-Output "$hash  $($exe.Name)"
           "sha256=$hash" >> $env:GITHUB_OUTPUT
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: StreamWindows-Windows
           path: dist/StreamWindows-1.2.8-Windows.exe
@@ -187,7 +53,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: StreamWindows-Windows
       - name: Verify the downloaded EXE against the Windows startup check
