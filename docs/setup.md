@@ -4,14 +4,36 @@
 
 The [Windows installer](../README.md#download) includes the plugin. You don’t need to download the GitHub source archives to use it. If you want to compile the installer yourself, follow the [source guide](development.md).
 
+[Verify the EXE](#verify-your-download) · [Update an existing copy](#updating-streamwindows) · [Choose folders](#which-folder-goes-where) · [Repair or remove](#update-repair-or-remove) · [Troubleshoot popouts](#the-manager-is-missing-or-empty)
+
 ## Before you start
 
-- Install Discord desktop and open it once so it can finish updating.
+- Use Windows 10 or 11 with .NET Framework 4.8 and Discord desktop (Electron). Open Discord once so it can finish updating. Phoenix, web and mobile clients are unsupported.
 - Use one client modification per Discord installation. If you’re switching between Vencord and Equicord, remove the old one with its own installer first. Settings don’t transfer between clients.
 - If Git is missing, click **Get Git**. Finish installing Git, then reopen the installer.
 - Use a source folder you trust. Setup checks the project structure and Git remote, downloads tools and dependencies as needed, and runs the client’s build scripts with your user permissions. Connecting the build can modify Discord’s application files.
 
 If your operating system blocks the download, check the file against its SHA-256 digest under [release assets](https://github.com/FrostByte404/StreamWindows/releases/latest) and review the source before proceeding. Keep system protections enabled.
+
+## Verify your download
+
+Save the Windows EXE and `SHA256SUMS.txt` from the [same release](https://github.com/FrostByte404/StreamWindows/releases/latest) in **Downloads**. Keep the original filenames. In the PowerShell example below, change `$folder` if you saved the files elsewhere. For a different release, set `$file` to the exact EXE filename on that release page. Run the command before opening the installer.
+
+```powershell
+& {
+    $folder = Join-Path $HOME 'Downloads'
+    $file = 'StreamWindows-1.2.10-Windows.exe'
+    $actual = (Get-FileHash -Algorithm SHA256 -LiteralPath (Join-Path $folder $file) -ErrorAction Stop).Hash
+    $expected = Get-Content -LiteralPath (Join-Path $folder 'SHA256SUMS.txt') -ErrorAction Stop
+    if ($expected -contains "$actual  $file") {
+        "Checksum matches $file"
+    } else {
+        throw 'Checksum mismatch. Leave the installer closed.'
+    }
+}
+```
+
+PowerShell compares all 64 hash characters and the filename, ignoring letter case. If you see an error, leave the EXE closed. Check the folder, version and filenames, then download both files again. You can also compare the hash with the [published result](compatibility.md#what-the-checks-cover) if the versions match.
 
 ## Vencord user plugins
 
@@ -29,14 +51,14 @@ Select **Install** and review the source and native helper warning. The [helper]
 
 ### Directly from source
 
-Without a plugin manager, open a terminal in your existing Vencord source folder and run
+Quit Discord before changing its active build. Open a terminal in your existing Vencord source folder and run both commands.
 
 ```sh
 git clone https://github.com/FrostByte404/StreamWindows-Plugin src/userplugins/StreamWindows-Plugin
 pnpm build
 ```
 
-Fully restart Discord and enable **StreamWindows** under **Plugins**. For future updates, run the following commands in the same Vencord source folder, then restart Discord.
+Reopen Discord and enable **StreamWindows** under **Plugins**. For future updates, quit Discord, run both commands below from the same Vencord source folder and then reopen Discord.
 
 ```sh
 git -C src/userplugins/StreamWindows-Plugin pull --ff-only
@@ -58,27 +80,25 @@ This option is for an existing [Equicord development build](https://docs.equicor
 4. Wait for Equicord to rebuild. Fully restart Discord and enable **StreamWindows** in **Plugins**.
 5. Join a call, watch a share or someone else's camera and [open Stream Manager](manager.md).
 
-Use **UserPlugins** to review and apply future updates. The plugin repository checks for stable releases hourly. Updates to the repository do not automatically change your installed copy.
-
-## Verify your download
-
-Download `SHA256SUMS.txt` from the [same release](https://github.com/FrostByte404/StreamWindows/releases) as the EXE. Before opening the installer, run the following command in PowerShell. The example assumes v1.2.10 is in **Downloads**. Substitute the filename of your version if different.
-
-```powershell
-Get-FileHash -Algorithm SHA256 -LiteralPath "$HOME\Downloads\StreamWindows-1.2.10-Windows.exe" | Select-Object -ExpandProperty Hash
-```
-
-Compare all 64 characters of the result with the value next to the same filename. Uppercase and lowercase letters are equivalent. If the values differ, leave the installer closed and download it again from the same release.
+Use **UserPlugins** to review and apply future updates. After each release, the [plugin repository](https://github.com/FrostByte404/StreamWindows-Plugin) receives a sync request. It also checks hourly. A repository update leaves your installed copy unchanged until you update it.
 
 ## Updating StreamWindows
 
-Choose **Check for updates** in the installer to look up the latest stable release on GitHub. You can also [open Releases](https://github.com/FrostByte404/StreamWindows/releases/latest) directly. Download the Windows installer and [verify its checksum](#verify-your-download).
+Use the method that installed your current copy. Installing twice can put two copies in the same client build.
+
+| Installed with | Update steps |
+| --- | --- |
+| Windows EXE | Choose **Check for updates** or [open Releases](https://github.com/FrostByte404/StreamWindows/releases/latest). Download both files, [verify the EXE](#verify-your-download), and fully quit Discord from the tray. In **Standard**, confirm the existing client and source path, then approve the recommended update. |
+| UserPluginInstaller | Open **Settings → UserPlugins**. Review the StreamWindows update and let the client rebuild. |
+| Direct Vencord clone | From the same client checkout, [pull the plugin and rebuild Vencord](#directly-from-source). |
+
+Fully quit and reopen Discord so it loads the new desktop helper. Check the version under **Stream Manager → Advanced**. **Update client** is a separate operation that changes your managed Vencord or Equicord revision.
 
 **Standard** can upgrade unchanged builds of v0.5.0, v0.7.0, v0.8.0, v0.9.0, v1.0.0, v1.1.0, v1.1.1, v1.1.2, v1.1.3, v1.1.4, v1.1.5, v1.2.0, v1.2.1, v1.2.2, v1.2.3, v1.2.4, v1.2.5, v1.2.6, v1.2.7, v1.2.8 and v1.2.9 in place. The v1.2.10 installer also recognizes unchanged v1.1.1 Windows previews through Test Build 6, both v1.1.2 test builds and the first v1.1.2 release candidate. If setup detects edited source files, keep those edits and choose a separate source folder under **Advanced**.
 
 ## Standard setup in v1.2.10
 
-New managed copies start with a fixed client revision. [Update and recovery guide](compatibility.md)
+New managed copies start with a [tested client revision](compatibility.md#what-the-checks-cover). Existing checkouts keep their client revision when you update only StreamWindows.
 
 The installer opens in **Standard**. It checks Git, Node.js, npm, and the detected Discord application. When the tools are available it also inspects managed client folders, verifies the source and build, and checks whether Discord loads the right client. Opening the installer won’t download dependencies, run a client build or modify Discord.
 
@@ -125,11 +145,14 @@ If another modification is detected, use its own installer to remove it before r
 
 - **No plugin entry** — Verify Discord is using the build you selected. Check the installer log, run **Repair connection** if needed, and fully restart Discord.
 - **No split-window icon** — Enable StreamWindows, fully restart Discord and watch a screen share or join a call with a live camera. Move the pointer over the video or popout to reveal the button in the upper left. It fades after 2.5 seconds of inactivity. Your own preview, disabled cameras and unwatched shares do not show the button. Right-click the share or use **Open Stream Manager** in the plugin’s settings. Under **General**, check **Show Stream Manager button**.
-- **No shares listed** — Start watching someone else’s screen share in the current call. Your own share is excluded.
-- **Window off-screen** — Leave fullscreen and choose **Bring here**. See the [window controls](manager.md) for more options.
+- **No shares listed** — Start watching someone else’s screen share in the current call. Your own share is excluded. A camera and screen share from the same person appear on separate cards.
+- **A share stays on Opening** — Check that the share is still playing in Discord. If the card shows **Cancel**, choose it and wait for **In call** before trying **Pop out** again. If the card stays stuck, include the [diagnostic counts](manager.md#updates-and-diagnostics) in your bug report and describe how you last closed the window.
+- **No webcam snapping** — Open **Advanced → Preview report** and check `desktopHelper`. If false, fully quit Discord and restart the matching build. Exit Focus mode and fullscreen. Check **Automation → Auto-tile** is off and **Windows → Snap to edges** is on. [Drag the webcam to an inside corner](manager.md#snap-a-webcam-to-a-share).
+- **Camera drops behind a pinned share** — Drag it away, set the webcam’s pin from its own Stream Manager card and snap it back. Changing the pin outside StreamWindows while attached can lose that choice.
+- **Window off-screen** — Restore minimized windows, leave fullscreen and choose **Bring here**. See the [display recovery steps](manager.md#keep-streams-on-the-right-display).
 
 ## Logs and backups
 
 Open `%LOCALAPPDATA%\StreamWindows` in File Explorer. Look in `clients` for managed source copies, `tools` for build tools, `logs` for graphical installer logs and `backups` for previous plugin and build files when available. A failed build attempts to restore the previous plugin and bundle.
 
-When [reporting an issue](https://github.com/FrostByte404/StreamWindows/issues), include your operating system, client, installer version, task and first error. Remove usernames, private paths and other personal details from log excerpts.
+When [reporting an issue](https://github.com/FrostByte404/StreamWindows/issues/new/choose), include your Windows version, client revision if known, plugin version, installation method and first error. For popouts, add the video counts, scaling on each display and steps to reproduce. Omit names, IDs, private paths, tokens and call media. Review any diagnostic excerpt before posting.

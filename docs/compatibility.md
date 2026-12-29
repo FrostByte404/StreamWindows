@@ -1,11 +1,15 @@
+[← StreamWindows](../README.md) · [Setup](setup.md) · [Manager guide](manager.md)
+
 # Updates and recovery in v1.2.10
+
+[Windows installer and checksum](https://github.com/FrostByte404/StreamWindows/releases/tag/v1.2.10) · [Build results](#what-the-checks-cover) · [Known limitations](#known-limitations)
 
 ## Choose the right action
 
 | What changed | What to do |
 | --- | --- |
 | Discord updated and the client settings disappeared | Quit Discord completely. Open **Standard**, rescan, and use **Repair connection** if recommended. This reconnects the existing build. |
-| You want a newer StreamWindows plugin | Use the newer installer. **Install or update** keeps the revision of an existing client checkout. |
+| You want a newer StreamWindows plugin | [Update the same way you installed it](setup.md#updating-streamwindows). **Install or update** keeps an existing checkout’s client revision. |
 | You want a newer Vencord or Equicord | Quit Discord. Choose **Advanced → Update client**, select the managed source and review the exact Git commits before confirming. |
 | The new client broke a feature | Quit Discord. Choose **Advanced → Restore previous** with the same client and source. Reopen Discord. If the client settings are missing, rescan in Standard. |
 | Stream controls are paused | Open StreamWindows, wait for Discord to finish loading and choose **Check again**. If the warning persists, save the diagnostic report and check for a compatible release. |
@@ -22,7 +26,7 @@ Each update uses a hidden `.sw-<client>-…` folder under the StreamWindows clie
 
 The [client compatibility workflow](https://github.com/FrostByte404/StreamWindows/actions/workflows/compatibility.yml) builds each baseline and the current upstream main commit. It tests identical revisions once. It uses each project's pinned pnpm and a frozen lockfile, verifies the renderer and desktop patcher, runs plugin tests and records the revision in the job summary. Passing a run does not automatically change the installer baseline.
 
-The workflow runs every Monday at 10:17 UTC, on pull requests targeting `main` and on pushes to `main`, `feature/standalone-installers` and `feature/v1.2.10`. Documentation-only updates can skip the client builds on pull requests and `main`. Release notes still trigger both builds.
+The workflow runs every Monday at 10:17 UTC, on pull requests targeting `main` and on pushes to `main`, `feature/standalone-installers` and `feature/v1.2.10`. For pull requests and pushes to `main`, changes limited to root Markdown files, `docs/` and issue forms can skip client builds. Metadata checks still run. Changes to `START-HERE.txt`, `native/TESTING.md` or release notes trigger both builds.
 
 For Equicord builds using pnpm 12, setup verifies the exact pnpm version in `package.json` and manages that version itself. An older pnpm entry in `pnpm-lock.yaml` can stay in place. Dependency mismatches still stop the frozen install. The workflow checks that the build leaves the manifest, lockfile and workspace settings unchanged on both clients.
 
@@ -35,7 +39,7 @@ Starting with v1.2.4, the supported platform is Windows. The installer workflow 
 
 ### v1.2.10 results
 
-All three workflows tested [the same source commit](https://github.com/FrostByte404/StreamWindows/commit/01e369637f2f73c05b8de8f2585bbdee6d6e92e0).
+The three candidate workflows tested [the same source commit](https://github.com/FrostByte404/StreamWindows/commit/01e369637f2f73c05b8de8f2585bbdee6d6e92e0). The [release commit](https://github.com/FrostByte404/StreamWindows/commit/222ed3e7e7a5f4494cddf9effa4fcf4929a38653) added the publication details and documentation. The plugin and installer sources are identical.
 
 The [client compatibility run](https://github.com/FrostByte404/StreamWindows/actions/runs/52544247688) built both clients at the baselines above and at the upstream revisions of [Vencord](https://github.com/Vendicated/Vencord/commit/39263b01c71bc93d0c31dab5df4d28dfc99f29aa) and [Equicord](https://github.com/Equicord/Equicord/commit/3da8577e4f10acaf1a170c0e4b2bcac9771b7f47). Each revision passed 443 tests, including TypeScript, with no skips.
 
@@ -47,11 +51,28 @@ The EXE started without companion files. A second job downloaded the package and
 c5c96967f13006a005d7ce2b870681bcd11984f231a95fb0375171a1d9a47f0c
 ```
 
-The [Windows call simulator](https://github.com/FrostByte404/StreamWindows/actions/runs/52544247580) ran twice per upstream client. Each pass ran 280 simulated call tests and opened four Electron 44.13.2 windows at 1024 × 720 and 100% scaling. All four passes verified video rendering, webcam snapping, window priority, tiling, fullscreen and cleanup.
+The [Windows call simulator](https://github.com/FrostByte404/StreamWindows/actions/runs/52544247580) ran twice per upstream client. Each pass ran 280 simulated call tests and checked four Electron window styles at 1024 × 720 and 100% scaling with Electron 44.13.2. All four passes verified video rendering, webcam snapping, window priority, tiling, fullscreen and cleanup.
 
-The simulator uses each client's plugin IPC with simulated Discord events, media and connections. It builds and verifies the desktop bundles separately. Live calls and dragging between physical monitors at different scales still need manual testing.
+### Published downloads and plugin files
+
+| Verification | Result |
+| --- | --- |
+| [Publish v1.2.10](https://github.com/FrostByte404/StreamWindows/actions/runs/52548886614) | The public EXE matched the 665,600-byte tested installer and the published checksum. It started on its own and all 21 embedded files matched the source. |
+| [Compatibility](https://github.com/FrostByte404/StreamWindows/actions/runs/52548886207) and [simulator](https://github.com/FrostByte404/StreamWindows/actions/runs/52548886423) on the release commit | Both clients passed again at the revisions above. The simulator completed two runs per client with fresh profiles. |
+| [Plugin repository sync](https://github.com/FrostByte404/StreamWindows-Plugin/actions/runs/52548992620) | Six sync tests and all three installation paths passed. All 17 files in the [tagged plugin](https://github.com/FrostByte404/StreamWindows-Plugin/tree/v1.2.10) matched the [recorded source](https://github.com/FrostByte404/StreamWindows-Plugin/blob/v1.2.10/.github/release.json). |
+
+### What still needs a live check
+
+The [simulator](development.md#run-simulated-calls-on-github) uses each client’s plugin bridge with simulated Discord events, media and connections. Desktop bundles are built and verified separately. Real playback during a missing participant update, app switching and dragging between monitors at different scales still need [manual testing](../native/TESTING.md#windows-and-equicord-regression-checks).
+
+The hosted Electron scenario starts all shares at the same volume and checks a detached camera before moving the share again. Separate simulated call tests check restoring different levels and moving the share after detachment.
 
 The Windows installer keeps the main actions visible while you scroll through setup and history. At 1280 × 672 and 200% scaling, Advanced, Rescan and Open full log fit without horizontal scrolling. The tests also check that you can reach every action on narrower displays, including 1024 × 672 and 800 × 600.
+
+## Known limitations
+
+- **Webcam pins.** In a simulated call, changing a snapped camera’s pin outside StreamWindows could leave it behind a pinned share or lose the change on detach. Use the [camera card in Stream Manager](manager.md#snap-a-webcam-to-a-share) to pin or unpin it. This has not been confirmed in a live call.
+- **App switching.** The manager released temporary priority in tests. If Discord still covers another app, report whether you switched by clicking or using Alt+Tab and which videos were pinned.
 
 The v1.2.10 installer checks that the desktop build includes both Stream Manager and its matching Electron helper. Fully quit and reopen Discord after upgrading so it loads both parts. The helper lists displays and handles movement, webcam snapping, pinning and fullscreen for call popouts.
 

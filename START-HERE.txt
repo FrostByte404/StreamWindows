@@ -2,18 +2,21 @@ StreamWindows  |  Source package 1.2.10
 Bundled plugin 1.2.10  •  Vencord and Equicord
 
 LOOKING FOR THE INSTALLER?
-Find the latest published version (which may differ from this source) at
+Download the Windows EXE and SHA256SUMS.txt from the same release.
 https://github.com/FrostByte404/StreamWindows/releases/latest
+The latest release can differ from this source archive. Verify its
+checksum before opening the EXE. See "Verify your download" in docs/setup.md.
+If you already use UserPlugins, update your copy there instead.
 
 BUILDING FROM SOURCE?
 Extract the entire source archive to a writable folder.
 See docs/development.md for command-line setup and testing.
 
-WINDOWS  •  Windows 10 or 11, x64 or ARM64
-Open “Build Windows Installer.cmd”. It uses the .NET Framework C# compiler
-and launches dist/StreamWindows-1.2.10-Windows.exe. The EXE works alone. If the compiler
-is missing, install or repair .NET Framework 4.8. Install Git for Windows
-if needed. The executable is unsigned.
+WINDOWS  •  Windows 10 or 11, x64 or ARM64, Discord desktop (Electron)
+Open “Build Windows Installer.cmd” to compile and launch
+dist/StreamWindows-1.2.10-Windows.exe. The unsigned EXE runs on its own.
+The build uses the .NET Framework 4.8 C# compiler. Install Git for Windows
+if needed. Web, mobile and Phoenix are unsupported.
 
 FIRST RUN
 1. Standard checks your setup. Check the detected Discord copy and
@@ -21,9 +24,16 @@ FIRST RUN
 2. Fully quit Discord. Use the recommended button to install, update or
    repair. Check the paths before confirming. Setup may download tools
    and run client build scripts. Only continue with sources you trust.
-3. Choose Open Discord and enable StreamWindows in Plugins.
+3. Choose Open Discord and enable StreamWindows in Plugins. With Discord
+   focused outside a text field, press Ctrl+Alt+M to open Stream Manager.
 4. Choose Advanced for custom folders, manual actions or other channels.
    To test without changing your active build, use Build only with a
    separate client checkout.
 
+FIRST CALL
+Watch a share or join a call with a live camera. Move over the video and
+click the split-window button, then choose Pop out. Return all puts the
+videos back in the call. StreamWindows never starts watching for you.
+
+Read docs/manager.md for webcam snapping, pinning, layouts and audio.
 See docs/setup.md for troubleshooting and native/TESTING.md for checks.

@@ -1,5 +1,5 @@
 name: Report a problem
-description: Report a Windows installer, manager or popout problem
+description: Report a Windows setup, video, layout, pin or stream audio problem
 body:
   - type: markdown
     attributes:
@@ -14,6 +14,16 @@ body:
         - Setup before choosing a client
     validations:
       required: true
+  - type: dropdown
+    id: installation
+    attributes:
+      label: How did you install StreamWindows?
+      options:
+        - Windows installer
+        - UserPluginInstaller
+        - Direct plugin clone or other source build
+        - Installation has not finished
+        - Unsure
   - type: input
     id: versions
     attributes:
@@ -24,13 +34,13 @@ body:
     id: steps
     attributes:
       label: What steps reproduce the problem?
-      description: Include your install method or the number of shares and cameras, display scaling and relevant manager settings.
+      description: For setup, include the selected task and first error. For popouts, include share and webcam counts, scaling on each monitor and relevant settings. For pins, say which control you used and whether the camera was snapped to a share.
     validations:
       required: true
   - type: textarea
     id: result
     attributes:
       label: What did you expect and what happened instead?
-      description: For a missing button, include only the relevant counts from Advanced → Preview report.
+      description: For a missing button, include only the relevant counts and desktopHelper status from Advanced → Preview report. For a gap or overlap, describe the visible edges. Leave out private call media.
     validations:
       required: true

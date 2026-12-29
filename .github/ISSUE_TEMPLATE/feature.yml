@@ -1,5 +1,5 @@
 name: Suggest an improvement
-description: Request a change to the installer or Stream Manager
+description: Suggest a change to setup, Stream Manager, testing or documentation
 body:
   - type: markdown
     attributes:
@@ -8,12 +8,13 @@ body:
     id: need
     attributes:
       label: What are you trying to do?
-      description: Mention which steps are difficult today and whether you use Vencord, Equicord or both.
+      description: Mention which steps are difficult today and whether you use Vencord, Equicord or both. For documentation, include the page and section.
     validations:
       required: true
   - type: textarea
     id: change
     attributes:
       label: What would make that easier?
+      description: Describe the result you want and any current behavior you need to keep. Use a fictional example for call or layout details.
     validations:
       required: true

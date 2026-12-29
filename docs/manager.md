@@ -6,6 +6,8 @@ Join a call with a live camera or start watching someone else’s screen share. 
 
 Before joining a call, open **Streams** and choose **Design a layout** or **Find displays**. The empty view also shows your manager shortcut when shortcuts are enabled. On a narrow panel, use **Settings** beside Streams, Layouts and Audio to reach the other six pages. **Advanced** shows the plugin version.
 
+[Shortcuts](#default-shortcuts) · [Webcam snapping](#snap-a-webcam-to-a-share) · [Popout controls](#popout-controls) · [Layouts](#save-a-layout-or-a-streamer-default) · [Audio](#focus-mode-and-the-stream-mixer) · [Diagnostics](#updates-and-diagnostics)
+
 ## Default shortcuts
 
 Click outside chat and other text fields first. To change a shortcut, open **Shortcuts**, click its binding and press the new combination. **Escape** cancels the change. Updates preserve custom bindings.
@@ -22,26 +24,45 @@ Click outside chat and other text fields first. To change a shortcut, open **Sho
 
 ## Organize your windows
 
-Opening Stream Manager brings Discord forward, even if a pinned video covers it. Discord gives up this temporary priority when you close the manager or switch windows. Your video pins stay in place.
+If pinned videos cover Discord, open Stream Manager from a popout or press **Ctrl + Alt + M** with Discord focused. The manager temporarily brings Discord above overlapping pinned popouts. Closing it or switching windows releases that priority. The video pins stay in place.
 
 **Streams** lists the screen shares you’re watching and other participants’ live cameras. It excludes your own previews, locally disabled cameras and people with audio only. Each person’s camera and screen share have separate cards, pins, saved positions and layout assignments.
 
 Choose **Pop out** on one card or **Pop out all** to open both kinds of video. Stream Manager also recognizes popouts opened by Discord. Cameras use Discord voice chat, so the mixer only adjusts screen shares.
 
-When all videos are still in the call, **Pop out all** arranges two or more new windows on the same display once. It skips this step if **Remember each call** is on or a matching streamer default is enabled. **Auto-tile** continues to rearrange windows as you open and close them.
+**Pop out all** can arrange a fresh group once, even with **Auto-tile** off. It skips that first arrangement if **Remember each call** is on or if a matching streamer default is enabled. **Automation → Auto-tile** keeps rearranging windows as you open and close them.
 
 - Choose **More → Bring forward** to focus a window. **Pin** keeps it above other windows. **Return** puts that video back in the call.
 - **Fullscreen** switches the selected desktop window in or out of fullscreen. Escape also exits. If the desktop helper is unavailable, Discord may require a click on **Enter fullscreen** in the popout. **Restore window** or Escape cancels that prompt.
 - The display menu shows the window’s current display. Choose a different display to center the window there. **Find displays** refreshes the list, including screens with no windows. Menu numbers reflect list order. Check the resolution and coordinates when Windows numbers differ. If the helper is unavailable and display access is denied, only screens currently occupied by Discord or a stream can be listed.
-- **Tile windows** arranges two or more windowed streams on each display. If you return one window while another opens, the remaining windows still tile. Exit fullscreen first. Windows may limit window sizes and positions.
-- To keep a webcam over a share, turn **Auto-tile** off and enable **Windows → Snap to edges**. Drag the camera popout until two of its edges line up within 32 logical pixels of the same corner of a stream popout, then release. The camera stays above that stream and follows it when you move or resize the stream. Large cameras shrink to fit. Dragging the camera away or resizing the camera itself detaches it. If the share is pinned, the attached webcam stays above it until you detach it. Your webcam’s own **Pin** setting is preserved. This requires the desktop helper.
-- **Bring here** moves windowed shares to Discord’s monitor. Use it after disconnecting a display.
+- **Tile windows** fits two or more windowed videos on each display. If you return one while another opens, the remaining pair can still tile. Restore minimized windows and exit fullscreen first. If the grid is too small, move a video to another monitor or return one to the call.
+- **Bring here** moves windowed videos to Discord’s monitor. Use it after disconnecting a display.
+
+## Snap a webcam to a share
+
+1. Open the webcam and the screen share in separate windows. They can belong to the same person. Exit **Focus mode** and fullscreen. Turn off **Automation → Auto-tile** and enable **Windows → Snap to edges**.
+2. Drag the **webcam** over the share. Release when the webcam’s two nearest edges are within **32 logical pixels** of the same inside corner. All four corners work. Ordinary edge snapping uses **12 pixels**.
+3. Move or resize the share. The camera stays above the share, follows the corner and shrinks if needed. Drag the camera away or resize it to detach. Returning just the share leaves the camera open.
+
+Snapping requires the desktop helper. If nothing snaps, exit fullscreen, restore both windows and check [desktop helper troubleshooting](setup.md#the-manager-is-missing-or-empty).
+
+**If the share is pinned**, the attached webcam temporarily stays above it. Set the webcam’s own **Pin** or **Unpin** from its Stream Manager card. Changing it outside StreamWindows can drop the camera behind the share or lose the new pin when you detach. If that happens, drag the camera away, set its pin in the manager, then snap it back.
+
+## Popout controls
+
+| Where | How to use it |
+| --- | --- |
+| Upper left | The split-window button opens Stream Manager in Discord. It fades after 2.5 seconds. Move over the video or tab to the button to show it. **General → Show Stream Manager button** hides or shows it on every video. |
+| Top center | Turn on **Appearance → Borderless fullscreen** and **Compact bar**. In windowed mode, drag the handle to move the window. It hides after 1.5 seconds without movement. Move the pointer anywhere in the window to reveal it. |
+| Bottom center | Enable **Appearance → Floating controls**. Hover near the bottom center or tab to the controls. Use **Control opacity** to adjust them. The volume slider appears for eligible shares when the mixer is enabled. |
+
+Turning off **Floating controls** leaves the launcher and compact handle available. Hidden controls let clicks through to the video. Click a setting’s name or press Space on its switch. Turning off a parent setting preserves the child setting for next time.
 
 ## Save a layout or a streamer default
 
 For a repeatable setup, arrange the windows and pins, then open **Layouts**, enter a name and click **Save current**. You can store up to 24 layouts. Use **Update** to replace a saved arrangement.
 
-Next time, watch the shares you want and choose **Apply**. StreamWindows matches each camera and screen share first and fills unused slots with other available videos. Extra shares stay where they are. Applying a layout turns off auto-tiling and never starts watching a new stream.
+Next time, start watching the shares you want, then choose **Apply**. StreamWindows matches saved camera and share assignments first. It fills unused slots with other available videos and leaves extras in place. Applying a layout turns off **Auto-tile**. It never starts watching a new share.
 
 To remember one person’s window across calls, choose **More → Set default** on their open stream. Use **Update default** to change it or **Forget** under **Layouts** to remove it. Up to 50 streamer defaults are saved. Use the manager’s **Pin** control to save the pin state consistently.
 
@@ -57,10 +78,6 @@ In **Audio**, turn on **Enable stream volume**. This experimental mixer works on
 - **Auto · Discord** uses Discord’s stream volume setting. Moving a slider follows the same volume curve as Discord and can persist in Discord’s settings. **Auto · Connection** uses the individual stream connection when that setting is unavailable. For an incorrect connection reading, **Gain (0–2)** treats 1 as normal and **Percent (0–200)** treats 100 as normal. The override resets on reconnect or when you disable the mixer.
 - **Solo** temporarily silences other available streams. **Mute all streams** silences all available shares. **Restore mix** brings back the previous levels. Adjusting a slider ends the temporary mix. Levels changed outside the plugin and replacement connections keep their own values.
 - **Save level** stores a local preference for that streamer. The next time their share connects, the mixer applies it once if the stream is audible. **Update level** replaces the preference. **Forget level** removes it. Up to 50 streamer levels are stored per signed-in account.
-- The **Stream Manager** button in a popout opens the manager in the main Discord window. It works with Floating controls off. Hide it on all videos in **General → Show Stream Manager button**. The keyboard shortcut stays available.
-- Turn on **Appearance → Floating controls**, then move the pointer near the bottom center of a popout or tab to its controls. The percentage tracks the same share as the mixer. The bar keeps a dark backing at low opacity. Clicks in empty space reach the video.
-- With **Compact bar** on, drag the handle at the top center to move a window. It hides after 1.5 seconds without pointer movement. Move the pointer anywhere in the window to bring it back, even with **Floating controls** off.
-- Click a setting’s name or press Space on its switch. **Compact bar** requires **Borderless fullscreen**. **Control opacity** requires **Floating controls**. Turning a parent off keeps your preference for next time.
 
 ## Design a layout
 
@@ -99,6 +116,8 @@ Preferences and layouts stay in the client’s local settings and data store. Sa
 
 ## Updates and diagnostics
 
-Choose **Advanced → Check for updates** to compare your plugin with the latest stable release on GitHub. If the check fails, use **Releases** to check manually. Download the Windows installer and review its recommendation. StreamWindows never installs a new version in the background.
+Choose **Advanced → Check for updates** to compare your plugin with the latest stable release on GitHub. If the check fails, use **Releases** to check manually. [Update through your original installation method](setup.md#updating-streamwindows). StreamWindows never installs a new version in the background.
 
 For troubleshooting, enable **Local diagnostics**, reproduce the problem, then choose **Preview report**. Review the contents before clicking **Save JSON** or copying the text. The report includes the platform, version, feature flags, counts and up to 30 recent diagnostic events. It omits streamer IDs, names, layout coordinates, audio levels, raw setup logs and file paths. Nothing is sent automatically. Turning off diagnostics clears the recorded events from memory.
+
+For a missing button, compare `inlineTargets` with `inlineButtons` and `popoutTargets` with `popoutButtons`. With **Floating controls** enabled, check `floatingBars` too. Share only the counts, relevant settings and reproduction steps in a [public issue](https://github.com/FrostByte404/StreamWindows/issues/new/choose).

@@ -4,7 +4,7 @@
 
 For a ready-to-open installer, use the [release downloads](../README.md#download). To work on the project, clone this repository or extract the entire source archive into a writable folder. Keep the folder structure and line endings intact. Installer version checks depend on file contents.
 
-See [Client compatibility](compatibility.md) for the build matrix, baseline revisions and runtime checks.
+[Local tests](#local-development-with-codex) · [Hosted simulator](#run-simulated-calls-on-github) · [Live call checklist](#live-call-checklist) · [Release procedure](#prepare-a-windows-release) · [Client compatibility](compatibility.md)
 
 ## Build the graphical installer
 
@@ -14,17 +14,23 @@ On Windows 10 or 11, open **Build Windows Installer.cmd** from the project root.
 
 Use Node.js 24, Git with Bash and a full clone including release tags. The [release manifest](../release.json) tracks the current version and the Git commits used for upgrade tests. The installer still carries its own offline copy of the historical file hashes. Keep all published tags intact.
 
-1. From a clean checkout, run `node scripts/release.mjs check`. Preview `node scripts/release.mjs prepare 1.2.9`, substituting the next version. Repeat with `--write` to record the current tag’s plugin hashes, add its upgrade fixture and update the new version, markers, launcher, tests and workflow filenames. Review the diff. The README and client results still describe the public release.
-2. Run `node scripts/release.mjs check`, `node scripts/check.mjs` with the DOM tools and `native\windows\package.cmd`. Follow the [Windows checklist](../native/TESTING.md). Commit the candidate and push it to `feature/standalone-installers`. Every push to that branch builds both clients. Documentation-only pull requests and documentation-only pushes to `main` still check release metadata.
-3. Check that **Standalone installers** and **Client compatibility** succeeded on the same push. Check both clients at the pinned and current revisions, including TypeScript. Download and extract `StreamWindows-Windows` from that run. From the exact tested commit, run `node scripts/release.mjs pin WINDOWS_RUN CLIENT_RUN EXE_PATH` with the two numeric run IDs and extracted EXE path. Compare the computed SHA-256 with the download job summary. Repeat with `--write` to record the pins and update the README links.
-4. Write `releases/vVERSION.md` and update `docs/compatibility.md` with both run links, the source commit, client revisions and the installer checksum. Commit only those files, the README and `.github/workflows/release.yml` directly above the tested source. Run `node scripts/release.mjs check --final` on that commit. Only the four pins can change in the workflow. The publication job checks the GitHub evidence again.
-5. Pushing that release to `main` triggers publication. Confirm the tag, latest stable status and both public assets. The release workflow requests a [plugin sync](https://github.com/FrostByte404/StreamWindows-Plugin/actions/workflows/sync.yml) after verification. Check the [published mapping](https://github.com/FrostByte404/StreamWindows-Plugin/blob/main/.github/release.json) and both client builds.
+1. Start with a clean checkout that includes the latest release tag. Run `node scripts/release.mjs check`. Preview `node scripts/release.mjs prepare VERSION`, replacing `VERSION` with the next stable version without a leading `v`. Repeat with `--write` and inspect the diff. This preserves the previous tag’s plugin hashes, adds its upgrade fixture and updates build markers, filenames and workflow triggers. The README and compatibility guide still point to the published version.
+2. Run `node scripts/release.mjs check`, `node scripts/check.mjs` with the [DOM dependencies](#simulated-discord-calls), and `native\windows\package.cmd`. Follow the [Windows checklist](../native/TESTING.md). Record failures, skips and live tests separately.
+3. Commit the candidate and push it to `feature/standalone-installers`. Verify the **Standalone installers** and **Client compatibility** runs are both successful **push** runs for that exact commit. Check the Windows startup and download jobs, both client baselines and current revisions, and TypeScript results. Review [Windows call simulator](#run-simulated-calls-on-github) separately for both clients. It does not supply a publication pin.
+4. Download and extract `StreamWindows-Windows` from the Windows run. At the tested commit run `node scripts/release.mjs pin WINDOWS_RUN CLIENT_RUN EXE_PATH`. Supply the two numeric workflow run IDs and the path to the extracted EXE. Compare its SHA-256 with the download job summary. Repeat with `--write` to record the four pins and update the README links. Use the extracted EXE for this step. A local rebuild can differ.
+5. Write `releases/vVERSION.md`. Update `docs/compatibility.md` with the source commit, run links, client revisions, results, untested scenarios and installer checksum. Commit only those two files, `README.md` and the four pins in `.github/workflows/release.yml` directly above the tested source. Run `node scripts/release.mjs check --final` **on the release commit**. Later documentation commits use the ordinary `check`.
+6. When publishing, push that exact release commit to `main`. A change to the configured release notes triggers publication. Check the tag and latest stable release, download the public EXE and `SHA256SUMS.txt`, and compare both with the verified installer and its checksum. Keep published notes and tags intact. Update the active guides separately.
+7. Follow the [plugin sync](https://github.com/FrostByte404/StreamWindows-Plugin/actions/workflows/sync.yml) to completion. Verify the [release mapping](https://github.com/FrostByte404/StreamWindows-Plugin/blob/main/.github/release.json). Its `commit` is the StreamWindows release commit and its `tree` is the source tag’s `streamWindows` directory. The companion commit has its own SHA. Compare the tagged plugin files at its root with [the manifest](../plugin-files.txt) at the source release tag. The companion README can change independently.
 
 ### Retry a plugin sync
 
-The repository secret `STREAMWINDOWS_SYNC` in StreamWindows needs a fine-grained token restricted to StreamWindows-Plugin with **Actions → Read and write**. The release job passes it only to the dispatch step. To retry, run **Publish StreamWindows** manually on `main`. A manual run only requests sync. Locally, provide `STREAMWINDOWS_SYNC_TOKEN` through a secret manager and run `node scripts/release.mjs sync` from a checkout with the stable tag. Both paths send the expected tag and source commit. A successful request means GitHub accepted the job. Check the companion workflow for its outcome.
+The StreamWindows repository secret `STREAMWINDOWS_SYNC` supplies a fine-grained token restricted to StreamWindows-Plugin with **Actions → Read and write**. Only the dispatch step uses it. Never paste the value into a report, issue or chat.
 
-Without the secret, run **Sync stable StreamWindows** directly on the plugin repository’s `main` branch or wait for the hourly fallback. GitHub can delay scheduled jobs. Pull requests and branch tests have read-only access. The publisher rechecks the tested tree and pushes the files and tag together.
+If the version on `main` has its published tag, run **Publish StreamWindows** manually on `main` to request sync again. A manual run does not publish a release. If `main` is preparing an untagged version, run **Sync stable StreamWindows** on the companion repository’s `main` instead. Leave both optional inputs empty to use the latest stable release, or supply the matching source tag and commit together.
+
+For a local retry, use a checkout of the stable source tag. Supply `STREAMWINDOWS_SYNC_TOKEN` through a secret manager and run `node scripts/release.mjs sync`. Check the companion workflow after the request. A successful dispatch only confirms that GitHub accepted it.
+
+Without the secret, use the companion workflow directly or wait for the hourly fallback. GitHub may delay scheduled runs. If the schedule stops after inactivity, [check whether it needs re-enabling](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#schedule). The publisher rechecks the tested tree before pushing the files and tag together.
 
 The [repository settings](../.github/repository-settings.json) describe the topics and rules applied in both projects. The rules protect `main` and `v*` tags against deletion and force pushes while allowing normal release and sync pushes. Changes to the file alone do not modify GitHub settings.
 
@@ -40,7 +46,7 @@ Run these commands from the project root as your normal user. The command-line s
 
 1. Choose **1** for Vencord or **2** for Equicord. If Git is missing, install [Git for Windows](https://git-scm.com/install/windows). The Windows launcher can use winget.
 2. Choose **N** for a separate build, a number to reuse a listed checkout, or **P** to paste the path to an existing source folder. Include spaces as written, without shell escapes. The folder should contain `package.json` and `src`.
-3. Review the source and confirm the build. Setup reuses compatible Node.js and npm when available. Otherwise it verifies the downloaded Node.js 24.24.0 archive against a pinned SHA-256 digest. It uses the client’s pinned pnpm version. On an existing build, you can reuse dependencies or refresh them from the lockfile.
+3. Quit Discord before rebuilding its connected checkout. Review the source and confirm the build. Setup reuses compatible Node.js and npm when available. Otherwise it verifies the downloaded Node.js 24.24.0 archive against a pinned SHA-256 digest. It uses the client’s pinned pnpm version. On an existing build, you can reuse dependencies or refresh them from the lockfile.
 4. If Discord already uses this checkout, answer **N** at the final installer prompt and restart Discord completely. Otherwise, quit Discord and answer **Y** to apply the build. Use only one client modification per Discord installation.
 5. Reopen Discord and enable **StreamWindows** on the client’s **Plugins** page. Keep the active checkout in place.
 
@@ -61,6 +67,8 @@ Use a separate checkout when testing. Existing checkouts retain other user plugi
 | [streamWindows/ui.tsx](../streamWindows/ui.tsx) and [style.css](../streamWindows/style.css) | React manager, popout controls and styles |
 | [installer.mjs](../installer.mjs) | Client selection, build tools, backups and plugin changes |
 | [native](../native) | Windows installer, worker and packaging script |
+| [Test runner](../scripts/check.mjs) and [test fixtures](../tests) | Local checks, fictional Discord calls, Electron window tests and the hosted simulator |
+| [Release tool](../scripts/release.mjs) and [workflows](../.github/workflows) | Version generation, CI checks, verified downloads, publication and plugin sync |
 
 Keep client checkouts, builds, logs, personal settings and release archives out of version control. See the [submission checklist](../SUBMISSION.md) for considerations before proposing upstream inclusion. StreamWindows is an independent user plugin outside the official client catalogs.
 
@@ -79,19 +87,25 @@ Both commands include the React DOM and [simulated call tests](#simulated-discor
 
 Keep the names of all packaged plugin files in [plugin-files.txt](../plugin-files.txt), one filename per line, with LF endings. The installer and packaging script read this list. Preserve previous build hashes separately for upgrade checks.
 
-Both commands check the minified module graph for cycles and run 250 open and return rounds in one session with garbage collection enabled. The second command extracts historical sources into a temporary folder, including the v1.1.1 helper, the ten files listed in the v1.1.2 Test Build 2 manifest and the complete v1.1.2, v1.1.3, v1.1.4, v1.1.5 and v1.2.0 releases. It leaves the branch and working files in place. Run both commands from a linked worktree to test that worktree's changes. If a shallow clone lacks a required revision, fetch the missing history before running the full suite.
+Both commands check the minified module graph for cycles and run 250 open and return rounds with garbage collection enabled. The full suite reads each historical fixture from Git using [release.json](../release.json). It checks upgrades and restores without switching branches or running old setup scripts. A shallow clone may lack the required commits. Use a full clone with tags for these checks.
 
 ### Run simulated calls on GitHub
 
-Open [Windows call simulator](https://github.com/FrostByte404/StreamWindows/actions/workflows/simulator.yml), choose **Run workflow**, select the branch and start the run. You can close your browser and turn off your PC. Changes to the plugin, installer or tests on `main` or `feature/standalone-installers` also start the workflow. It has read-only repository access and runs independently of publishing.
+1. Open [Windows call simulator](https://github.com/FrostByte404/StreamWindows/actions/workflows/simulator.yml). With [write access](https://docs.github.com/en/actions/how-tos/manage-workflow-runs/manually-run-a-workflow), choose **Run workflow**, select the branch and start it. GitHub runs both jobs on hosted Windows desktops. Your computer can be offline.
+2. Confirm the commit and open **simulate (Vencord)** and **simulate (Equicord)**. Each job tests a fresh build of that client’s current upstream `main`. Read the job summary and download the **simulator-Vencord** and **simulator-Equicord** artifacts. GitHub retains them for 14 days.
+3. In each JSON report, match `pluginCommit` to the requested commit and `revision` to `upstream`. Check `status`, both entries under `runs` and `scratchCleanup`. A scratch cleanup warning means temporary files may remain. The plugin’s own shutdown and cleanup check is separate.
 
-Each Windows job checks out the latest Vencord or Equicord main commit, builds it with the plugin and verifies the renderer and desktop patcher. The simulation bundles that checkout’s plugin entry, native helper, IPC registration and preload bridge into a disposable Electron app. It supplies fictional Discord stores, events and media. It never signs in or loads a Discord profile. The page uses a local response, denies external requests and device access, and routes synthetic audio through offline meters.
+Pushes to `main` or `feature/standalone-installers` run the simulator when they change `streamWindows/**`, `tests/**`, `installer.mjs`, `plugin-files.txt` or its workflow file. The workflow has read-only repository access and runs independently of publication.
 
-Each client runs twice with new profiles. The deterministic suite covers opening deadlines, cancellation, layouts, shortcuts and simulated monitor geometry. The Electron call drives the manager and video windows. Windows checks focus, foreground order, fullscreen and four frame styles. A known gap, a covered manager and a missing share must be detected. An unreadable desktop fails the job. Check the job summary and download **simulator-Vencord** or **simulator-Equicord** for revisions, SHA-256 hashes, per-run results and failures.
+Each job verifies the renderer and desktop patcher. The simulation bundles that checkout’s plugin entry, native helper, IPC registration and preload bridge into a disposable Electron app. It supplies fictional Discord stores, events and media. It never signs in or loads a Discord profile. The page uses a local response, denies external requests and device access, and routes synthetic audio through offline meters.
+
+Each client runs twice with fresh profiles. The [report checks](../tests/hosted/contract.mjs) require matching call counts and scenario lists, all four frame styles and complete desktop checks. The Electron scenario covers video rendering, snapping, manager priority, Tile, fullscreen and cleanup. It must detect an intentionally exposed seam, a covered manager and a missing share. An unreadable desktop fails the job.
+
+When investigating volume or snapping, also run [the simulated calls](#simulated-discord-calls). The Electron mix scenario starts the shares at equal levels. Its camera check stops before the next move of the share. The deterministic cases cover different starting levels and follow-up movement after detachment.
 
 Treat this as source-level integration. The built client bundles are verified separately. Keep the [live checklist](../native/TESTING.md) for Discord API changes, actual subscriptions, codec and device behavior, physical drags and mixed-DPI displays.
 
-To repeat the hidden call locally on Windows with an existing isolated client build, set `STREAMWINDOWS_TEST_ROOT` to that checkout, `STREAMWINDOWS_DOM_ROOT` to the test dependencies below and `STREAMWINDOWS_ELECTRON` to Electron 44.13.2’s executable. Run `node tests/hosted/run.mjs Vencord --existing` or substitute `Equicord`. Only the hosted `--desktop` mode builds a fresh client and shows test windows.
+To repeat the hidden call on Windows, use a **separate client build** with the exact plugin files from your checkout and its dependencies installed. Set `STREAMWINDOWS_TEST_ROOT` to that client, `STREAMWINDOWS_DOM_ROOT` to the [test dependencies](#simulated-discord-calls) and `STREAMWINDOWS_ELECTRON` to the absolute path of Electron 44.13.2. Run `node tests/hosted/run.mjs Vencord --existing` or substitute `Equicord`. The report under `dist/simulator/` says `hidden checks only`. This mode skips visible desktop checks and reuses the build. Use the Actions workflow for the full `--desktop` run.
 
 ### Simulated Discord calls
 
@@ -138,15 +152,15 @@ To regenerate the guide screenshots, set `STREAMWINDOWS_SCREENSHOTS=1` for the a
 
 ### Windows Electron placement check
 
-For a hardware check, set `STREAMWINDOWS_ELECTRON` to the absolute path of a standalone Windows x64 Electron executable. Use 44.13.2 to reproduce the frameless overlap and 41.2.1 for comparison. Run `node scripts/check.mjs --electron` with the same esbuild setup as the call suite. The test compiles a small frame measurement tool with the Windows .NET Framework compiler.
+For a hardware check, set `STREAMWINDOWS_ELECTRON` to the absolute path of a standalone Windows x64 Electron executable. Use Electron 44.13.2 to match the hosted simulator. Run `node scripts/check.mjs --electron` with the same esbuild setup as the call suite. The test compiles a small frame measurement tool with the Windows .NET Framework compiler.
 
-This opens two hidden, silent test windows in a temporary profile. A local page supplies the Discord origin required by the helper. The test blocks external requests. It moves the camera from each connected display to the right half of the primary, then compares both native window rectangles with the plugin measurements and placement results after 6.2 seconds. It repeats the check with and without window frames. Use a 100% primary and 175% and 200% secondaries to reproduce the original mixed-DPI setup. With one display the test reapplies the split on that display.
+The test uses a temporary host and two silent popouts. They are hidden by default. A local page supplies the Discord origin and blocks external requests. For each of four styles (framed, frameless, thin and transparent), the test moves the camera from each secondary display into the right half of the primary. It checks the primary again, even with one display. Compare placement results, Electron bounds and painted Windows edges. To reproduce the mixed-DPI setup, use a 100% primary and 175% and 200% secondaries.
 
-For frameless windows the test also reads the visible frame bounds from Windows Desktop Window Manager. At 100% scaling Windows paints an extra pixel on the sides and bottom of each client rectangle. Two 1280 × 1392 slots therefore need 1278 × 1391 client rectangles. Both visible edges must meet at the same pixel.
+The test compares the visible frame edges from Windows Desktop Window Manager with the requested slots. For example, in the frameless case at 100% scaling, the border adds a pixel on the sides and bottom. A 1280 × 1392 slot takes a 1278 × 1391 client rectangle. Adjacent painted edges must meet at the same pixel.
 
 In each run, the test reapplies the right slot and waits 2.3 seconds. It reduces the window’s width and height by 96 pixels without moving its top-left corner. The manager must withdraw success once and leave the new size alone.
 
-To exercise the visible frameless margins on Windows, set `STREAMWINDOWS_ELECTRON_VISIBLE=1` for the same command. Two silent windows will briefly cover part of the desktop. They close automatically. Leave this variable unset for hidden checks.
+To measure visible gaps, set `STREAMWINDOWS_ELECTRON_VISIBLE=1` for the same command. Silent test windows and a colored background briefly cover the desktop. The test checks that the tiled windows cover the sample strip and that the manager and camera appear above the correct windows. A hidden run cannot establish foreground order. Leave the variable unset to keep the tests hidden.
 
 ## Test the plugin
 
@@ -187,7 +201,7 @@ Tests simulate Discord stores, windows, React hooks, button presses and portals.
 
 ### Live call checklist
 
-Test both clients on Windows. Record client versions and operating system details.
+Use the [Windows regression checklist](../native/TESTING.md#windows-and-equicord-regression-checks) for detailed steps. Have the tester join the call and start watching personally. Use silent test shares for mixer checks. Record the client revision, Windows version, display scaling, video counts and settings. Omit names, account identifiers, messages, private paths and call media.
 
 - [ ] Join a call and verify there is no server-list icon. Watch two shares and check the button appears on each video. Open the manager from a popout, move one to another display, resize each edge, pin it and save a layout.
 - [ ] Return both shares, apply the layout and check their positions. Test fullscreen and Escape, the taskbar and both drag handles. Check the controls with Discord minimized and with the server list hidden.
