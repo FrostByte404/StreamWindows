@@ -2927,6 +2927,16 @@ async function framedDisplays(t, scale) {
     return { c, cam, api: c.desk.helper, key: windowKey(camera), home, source };
 }
 
+// Windows can size the first cross-display write using the previous DPI.
+function scaleFirstWrite(win, leftScale) {
+    const set = win.setBounds;
+    const scale = x => x < 0 ? leftScale : 1;
+    win.setBounds = rect => {
+        const ratio = scale(win.getBounds().x) / scale(rect.x);
+        set({ ...rect, width: Math.round(rect.width * ratio), height: Math.round(rect.height * ratio) });
+    };
+}
+
 for (const scale of [1.75, 2]) test("simulated call · framed split reads the destination inset after moving from " + scale, async t => {
     const { cam, api, key, home } = await framedDisplays(t, scale);
     assert.ok(await api.split(key, cam.id, home.id, "right"));
@@ -2945,17 +2955,29 @@ for (const maximized of [false, true]) test("simulated call · a smaller destina
     cam.getNormalBounds = cam.getBounds;
     cam.unmaximize = () => { full = false; };
     cam.maximize = () => { full = true; };
-    const set = cam.setBounds;
-    cam.setBounds = rect => {
-        const scale = cam.getBounds().x < 0 ? 1.75 : 1;
-        const ratio = scale / (rect.x < 0 ? 1.75 : 1);
-        set({ ...rect, width: Math.round(rect.width * ratio), height: Math.round(rect.height * ratio) });
-    };
+    scaleFirstWrite(cam, 1.75);
     assert.equal(await api.split(key, cam.id, source.id, "left"), false);
     assert.equal(cam.isMaximized(), maximized);
     assert.deepEqual(cam.getNormalBounds(), before);
     const snap = await api.snapshot([key]);
     assert.deepEqual(snap.windows[0].area, { left: 1280, top: 0, width: 1280, height: 1392 });
+});
+
+for (const scale of [1.75, 2]) test("simulated call · splitting a share at " + scale + "× and back preserves the camera size and corner", async t => {
+    const { c, cam, api, home, source } = await framedDisplays(t, scale);
+    const stream = c.pop(screen);
+    framedInsets(stream);
+    cam.setBounds({ x: 1610, y: 400, width: 320, height: 180 });
+    cam.dragTo(1120, 780);
+    assert.ok(follows(cam, stream));
+    scaleFirstWrite(stream, scale);
+    scaleFirstWrite(cam, scale);
+    for (const dest of [source, home]) {
+        assert.ok(await api.split(windowKey(screen), stream.id, dest.id, "right"));
+        const { x, y, width, height } = stream.getBounds();
+        assert.deepEqual(cam.getBounds(), { x: x + width - 320, y: y + height - 180, width: 320, height: 180 });
+        assert.ok(follows(cam, stream));
+    }
 });
 
 for (const video of [camera, screen]) test("simulated call · a rejected split keeps the camera attached when moving " + video, async t => {

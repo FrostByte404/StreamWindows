@@ -130,7 +130,19 @@ app.whenReady().then(async () => {
     await snap();
     stream.setBounds({ ...stream.getBounds(), x: home.workArea.x + 100, width: 830, height: 520 });
     await until(attached, "Camera lost its corner after move and resize");
-    for (const { workArea, scaleFactor } of [...others, home]) {
+    const api = "VencordNative.pluginHelpers.StreamWindows.";
+    for (const { id, workArea, scaleFactor } of [...others, home]) {
+        if (scaleFactor !== screen.getDisplayMatching(stream.getBounds()).scaleFactor &&
+            workArea.width >= 660 && workArea.height >= 410) {
+            // A second move can mask a camera sized at the old DPI. Check a
+            // single layout request while both windows are still attached.
+            const slot = { template: "Single", index: 0 };
+            const args = [keys[0], stream.id, id, slot].map(arg => JSON.stringify(arg));
+            assert.ok(await contents.executeJavaScript(api + "split(" + args.join(",") + ")"));
+            await wait(300);
+            assert.equal(screen.getDisplayMatching(stream.getBounds()).id, id);
+            assert.ok(attached(2), "Camera changed size or corner after a split to " + scaleFactor + "×");
+        }
         const target = { x: workArea.x + 30, y: workArea.y + 30, width: 820, height: 510 };
         stream.setBounds(target);
         // Windows may scale the first size using the old monitor's DPI.
@@ -158,7 +170,6 @@ app.whenReady().then(async () => {
         stream.focus();
         await wait(300);
         above(camera, stream);
-        const api = "VencordNative.pluginHelpers.StreamWindows.";
         const setPin = value => contents.executeJavaScript(api + "pin(" + JSON.stringify(keys[0]) + "," + stream.id + "," + value + ")");
         assert.ok(await setPin(true));
         await wait(300);

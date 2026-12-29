@@ -310,8 +310,17 @@ function watchCamera(parent: WebContents, key: string, camera: BrowserWindow, st
                 splitOrigins.delete(camera);
                 const x = rect.x + (right ? rect.width - width : 0);
                 const y = rect.y + (bottom ? rect.height - height : 0);
-                camera.setBounds({ x, y, width, height });
+                const bounds = { x, y, width, height };
+                const previous = expected;
+                camera.setBounds(bounds);
                 expected = camera.getBounds();
+                // A split can move the share in one step. Correct a camera
+                // sized at the old DPI before aligning its destination corner.
+                if ((expected.width !== width || expected.height !== height) &&
+                    screen.getDisplayMatching(previous).scaleFactor !== screen.getDisplayMatching(expected).scaleFactor) {
+                    camera.setBounds(bounds);
+                    expected = camera.getBounds();
+                }
                 // At fractional DPI the rounded rectangle can grow at either
                 // edge. Reuse the requested size so corrections never compound.
                 if ((right || bottom) && !Number.isInteger(screen.getDisplayMatching(rect).scaleFactor)) {
