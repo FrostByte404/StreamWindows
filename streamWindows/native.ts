@@ -348,14 +348,26 @@ function watchCamera(parent: WebContents, key: string, camera: BrowserWindow, st
                     const a = stream.getContentBounds(), b = camera.getContentBounds();
                     // Matching side insets give a second reading independent
                     // of the inflated outer width. Never chase a frame change.
-                    const sameSides = a.x - rect.x === b.x - expected.x;
-                    const dx = !right ? 0 : sameSides ? b.x + b.width - a.x - a.width
-                        : expected.x + expected.width - rect.x - rect.width;
+                    const inset = a.x - rect.x;
+                    const sameSides = inset === b.x - expected.x;
+                    const outer = expected.x + expected.width - rect.x - rect.width;
+                    const dx = !right ? 0 : sameSides ? b.x + b.width - a.x - a.width : outer;
                     const dy = !bottom ? 0 : Math.min(expected.y + expected.height - rect.y - rect.height,
                         Math.max(0, b.y + b.height - a.y - a.height));
-                    if ((dx || dy) && Math.abs(dx) <= 2 && Math.abs(dy) <= 2) {
-                        camera.setBounds({ x: x - dx, y: y - dy, width, height });
-                        expected = camera.getBounds();
+                    if ((!dx && !dy) || Math.abs(dx) > 3 || Math.abs(dy) > 2 || (right && Math.abs(outer) > 2)) return;
+                    // Keep corrections within two DIP even if the rounded
+                    // content and exterior disagree by an extra pixel.
+                    const left = x - Math.max(-2, Math.min(2, dx));
+                    camera.setBounds({ x: left, y: y - dy, width, height });
+                    expected = camera.getBounds();
+                    // At 125% a one-DIP step can widen the window by one DIP,
+                    // leaving its content edge exactly where it was.
+                    if (sameSides && dx === 1 && expected.x === left) {
+                        const after = camera.getContentBounds();
+                        if (after.x - left === inset && after.x + after.width === b.x + b.width) {
+                            camera.setBounds({ x: left - 1, y: y - dy, width, height });
+                            expected = camera.getBounds();
+                        }
                     }
                 }
             } catch { unlink(); }
@@ -706,7 +718,7 @@ export async function move(event: IpcMainInvokeEvent, key: string, id: number, d
     if (win.isDestroyed() || win.isMinimized() || win.isFullScreen()) return false;
     const actual = win.getBounds();
     // Only undo a late old-scale echo, never a different position or size.
-    if (zoom > 1 && sameBounds(applied, before) && !matchesBounds(actual, requested) &&
+    if (zoom !== 1 && sameBounds(applied, before) && !matchesBounds(actual, requested) &&
         matchesBounds(actual, requested, zoom) && canRestore()) {
         if (placeOnDisplay(win, source, before)) return verifyReturn();
         return null;

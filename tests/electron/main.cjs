@@ -131,7 +131,16 @@ app.whenReady().then(async () => {
     stream.setBounds({ ...stream.getBounds(), x: home.workArea.x + 100, width: 830, height: 520 });
     await until(attached, "Camera lost its corner after move and resize");
     const api = "VencordNative.pluginHelpers.StreamWindows.";
-    for (const { id, workArea, scaleFactor } of [...others, home]) {
+    function checkCorner({ workArea, scaleFactor }) {
+        const a = physicalFrame(stream), b = physicalFrame(camera);
+        const dx = b.x + b.width - a.x - a.width, dy = b.y + b.height - a.y - a.height;
+        assert.ok(Math.abs(dx) <= 1 && Math.abs(dy) <= 1, `Camera edge drift at ${scaleFactor}×: ${dx}, ${dy} px`);
+        const box = camera.getBounds();
+        assert.ok(box.x >= workArea.x && box.x + box.width <= workArea.x + workArea.width &&
+            box.y >= workArea.y && box.y + box.height <= workArea.y + workArea.height, "Camera outside the test display");
+    }
+    for (const display of [...others, home]) {
+        const { id, workArea, scaleFactor } = display;
         if (scaleFactor !== screen.getDisplayMatching(stream.getBounds()).scaleFactor &&
             workArea.width >= 660 && workArea.height >= 410) {
             // A second move can mask a camera sized at the old DPI. Check a
@@ -142,6 +151,20 @@ app.whenReady().then(async () => {
             await wait(300);
             assert.equal(screen.getDisplayMatching(stream.getBounds()).id, id);
             assert.ok(attached(2), "Camera changed size or corner after a split to " + scaleFactor + "×");
+        }
+        if (visible && process.platform === "win32" && scaleFactor === 1.25 && home.scaleFactor === 1 &&
+            workArea.width >= 902 && workArea.height >= 600) {
+            // Adjacent widths round differently when centered by Move.
+            const move = target => contents.executeJavaScript(api + "move(" + JSON.stringify(keys[0]) + "," + stream.id + "," + target + ")");
+            for (const width of [900, 901, 902]) {
+                assert.ok(await move(home.id));
+                stream.setBounds({ ...stream.getBounds(), width, height: 600 });
+                await wait(250);
+                assert.ok(await move(id));
+                await wait(300);
+                assert.equal(screen.getDisplayMatching(camera.getBounds()).id, id);
+                checkCorner(display);
+            }
         }
         const target = { x: workArea.x + 30, y: workArea.y + 30, width: 820, height: 510 };
         stream.setBounds(target);
@@ -154,14 +177,7 @@ app.whenReady().then(async () => {
             await wait(300);
             if (!visible || process.platform !== "win32" || scaleFactor === 1)
                 await until(() => attached(1), "Camera lost its corner across displays");
-            if (visible && process.platform === "win32") {
-                const a = physicalFrame(stream), b = physicalFrame(camera);
-                const dx = b.x + b.width - a.x - a.width, dy = b.y + b.height - a.y - a.height;
-                assert.ok(Math.abs(dx) <= 1 && Math.abs(dy) <= 1, `Camera edge drift at ${scaleFactor}×: ${dx}, ${dy} px`);
-                const box = camera.getBounds();
-                assert.ok(box.x >= workArea.x && box.x + box.width <= workArea.x + workArea.width &&
-                    box.y >= workArea.y && box.y + box.height <= workArea.y + workArea.height, "Camera outside the test display");
-            }
+            if (visible && process.platform === "win32") checkCorner(display);
         }
     }
     if (visible && process.platform === "win32") {

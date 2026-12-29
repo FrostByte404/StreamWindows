@@ -587,6 +587,38 @@ for (const event of ["will-move", "will-resize"]) {
     });
 }
 
+for (const scale of [1.5, 1.75, 2]) for (const back of [true, false]) for (const delay of [0, 60]) {
+    const route = back ? scale * 100 + "% to 100%" : "100% to " + scale * 100 + "%";
+    test(`simulated call · wrong-scale Move ${route}, arrival after ${delay} ms`, async t => {
+        const c = await call(t);
+        c.displays.splice(0, c.displays.length, display(70, 0, 0, [2560, 1392], 1), display(71, 2560, 0, [2560, 1350], scale));
+        c.settings({ autoTile: false, aspect: false, snap: false });
+        await popAll(c);
+        const win = c.pop(screen), set = win.setBounds;
+        const before = { x: back ? 2660 : 100, y: 90, width: 600, height: 420 };
+        set(before);
+        await c.advance(900);
+        win.setBounds = rect => {
+            win.setBounds = set;
+            const ratio = back ? 1 / scale : scale;
+            const arrive = () => set({ ...rect, width: Math.round(600 * ratio), height: Math.round(420 * ratio) });
+            if (delay) win.w.setTimeout(arrive, delay);
+            else arrive();
+        };
+        move(c, screen, back ? 0 : 1);
+        await c.advance(1500);
+        if (delay) {
+            assert.match(layoutStatus(c), /Could not move/);
+            assert.deepEqual(win.getBounds(), before);
+        } else {
+            assert.match(layoutStatus(c), /Moved stream/);
+            assert.equal(win.w.devicePixelRatio, back ? 1 : scale);
+            assert.equal(win.getBounds().width, 600);
+            assert.equal(win.getBounds().height, 420);
+        }
+    });
+}
+
 for (const action of ["wait", "drag", "resize", "new move", "stop"]) {
     test("simulated call · a late enlarged arrival after Move and " + action, async t => {
         const { c, win, set, initial } = await startMove(t);
@@ -786,9 +818,9 @@ for (const helper of [true, false]) for (const mounted of [true, false]) {
     });
 }
 
-async function savedPair(t, helper, pinned) {
-    const c = await call(t, { shares: ["11", "12"], helper });
-    const second = share("12");
+async function savedPair(t, helper, pinned, webcam = false) {
+    const c = await call(t, webcam ? { cameras: [camera], helper } : { shares: ["11", "12"], helper });
+    const second = webcam ? camera : share("12");
     const saved = { x: 200, y: 160, width: 450, height: 320 };
     await popAll(c);
     c.pop(second).setBounds(saved);
@@ -803,12 +835,13 @@ async function savedPair(t, helper, pinned) {
     return { c, second, saved };
 }
 
-async function retryLayout(t, { helper, phase, pinned = true }) {
-    const { c, second, saved } = await savedPair(t, helper, pinned);
+async function retryLayout(t, { helper, phase, pinned = true, webcam = false, retry, card = false }) {
+    const { c, second, saved } = await savedPair(t, helper, pinned, webcam);
     const arrived = phase !== "opening";
     const measured = phase === "measuring" && delayFirstMeasurement(c, 1, 850, second);
     c.state.openDelay = arrived ? 1205 : 1200;
-    c.contextMenu("12", "Pop Out and Pin");
+    if (webcam || card) c.click("Pop out", c.card(second));
+    else c.contextMenu("12", "Pop Out and Pin");
     if (arrived) {
         await c.advance(1210);
         if (phase === "loading") c.pop(second).doc.getElementById("app-mount").id = "loading";
@@ -824,8 +857,9 @@ async function retryLayout(t, { helper, phase, pinned = true }) {
     };
     c.click("Apply");
     assert.deepEqual(c.report().compatibility.unavailable, ["getWindow"]);
-    // Recover 10 ms before the next opening check at 1350 or 450 ms.
-    await c.advance(arrived ? 10 : 130);
+    if (retry === null) return { c, second, saved };
+    // The next opening check is 20 ms away after arrival, 140 ms before it.
+    await c.advance(retry ?? (arrived ? 10 : 130));
     c.click("Check again");
     if (measured) {
         await c.advance(35);
@@ -834,19 +868,81 @@ async function retryLayout(t, { helper, phase, pinned = true }) {
     return { c, second, saved };
 }
 
-for (const helper of [true, false]) for (const pinned of [true, false]) for (const phase of ["opening", "loading", "mounted"]) {
-    test(`simulated call · rapid retry preserves layout while ${phase}, pinned=${pinned}, helper=${helper}`, async t => {
-        const { c, second, saved } = await retryLayout(t, { helper, pinned, phase });
+function checkRetry({ phase, helper, webcam, retry, pinned, card }) {
+    const kind = webcam ? "camera" : "share";
+    const label = retry == null ? `rapid retry preserves layout while ${phase}`
+        : `retry across opening poll · ${kind} ${phase} after ${retry} ms`;
+    test(`simulated call · ${label}, pinned=${pinned}, helper=${helper}`, async t => {
+        const { c, second, saved } = await retryLayout(t, { phase, helper, webcam, retry, pinned, card });
         if (phase === "loading") {
             await c.advance(200);
             c.pop(second).doc.getElementById("loading").id = "app-mount";
             c.change();
         }
-        await c.advance(3500);
+        await c.advance(retry == null ? 3500 : 6500);
         counts(c, { opening: 0, windows: phase === "opening" ? 1 : 2 });
         const win = c.pop(second);
-        assert.deepEqual({ ...win.getBounds(), pinned: win.pinned }, { ...saved, pinned });
+        assert.ok(win, "The original opening must survive a temporary lookup failure");
+        assert.deepEqual(win.getBounds(), saved);
+        assert.equal(win.pinned, pinned);
         assert.match(layoutStatus(c), phase === "opening" ? /Could not place 1 of 2/ : /Applied Pair/);
+    });
+}
+
+for (const phase of ["opening", "loading", "mounted"]) for (const helper of [true, false]) {
+    const poll = phase === "opening" ? 140 : 20;
+    for (const pinned of [true, false]) checkRetry({ phase, helper, pinned });
+    for (const webcam of [false, true]) {
+        for (const retry of [poll - 1, poll, 600])
+            for (const pinned of [true, false]) checkRetry({ phase, helper, webcam, retry, pinned });
+        for (const retry of [1000, 2500, 5500])
+            checkRetry({ phase, helper, webcam, retry, pinned: true, card: true });
+    }
+}
+
+for (const helper of [true, false]) for (const webcam of [true, false]) for (const stalled of [true, false]) {
+    test(`simulated call · mount after a paused arrival, webcam=${webcam}, helper=${helper}, stalled=${stalled}`, async t => {
+        const { c, second, saved } = await retryLayout(t, { phase: "opening", helper, webcam, retry: null });
+        await c.advance(900);
+        const win = c.pop(second), original = win.getBounds();
+        const mount = win.doc.getElementById("app-mount");
+        mount.id = "loading";
+        await c.advance(600);
+        c.click("Check again");
+        await c.advance(stalled ? 11000 : 450);
+        if (stalled) assert.match(layoutStatus(c), /Could not place 2 of 2/);
+        mount.id = "app-mount";
+        c.change();
+        await c.advance(2000);
+        counts(c, { opening: 0, windows: 1 });
+        assert.deepEqual(win.getBounds(), stalled ? original : saved);
+        assert.equal(win.pinned, !stalled);
+    });
+}
+
+for (const action of ["return", "replacement", "expiry"]) {
+    test("simulated call · paused layout yields to " + action, async t => {
+        const { c, second } = await retryLayout(t, { phase: "opening", helper: true, webcam: true, retry: null });
+        await c.advance(action === "expiry" ? 11000 : 1600);
+        const win = c.pop(second);
+        assert.ok(win);
+        const initial = win.getBounds();
+        assert.equal(win.pinned, false);
+        if (action === "return") assert.ok(c.key("KeyR"));
+        if (action === "replacement") {
+            win.w.closed = true;
+            win.emit("closed");
+            c.desk.open(windowKey(second), c.state.destination);
+            c.change();
+        }
+        c.click("Check again");
+        await c.advance(6500);
+        counts(c, { opening: 0 });
+        if (action === "return") assert.equal(c.windows.size, 0);
+        else {
+            assert.equal(c.pop(second).pinned, false);
+            assert.deepEqual(c.pop(second).getBounds(), initial);
+        }
     });
 }
 
@@ -3400,6 +3496,41 @@ test("simulated call · round a fractional-scale camera back into its corner wit
         assert.equal(b.y + b.height, 960);
         assert.equal(b.width, 322);
         assert.equal(b.height, 181);
+    }
+});
+
+// Electron 44 on the left 125% display. At x = -832 and -833 the reported
+// widths differ, but Windows paints the same right edge at both positions.
+test("simulated call · framed 125% camera stays inside the painted share edge", async t => {
+    const c = await call(t, { cameras: [camera] });
+    c.displays[1] = display(41, -2048, 0, [2560, 1380], 1.25);
+    c.settings({ snap: true, autoTile: false, aspect: false });
+    await popAll(c);
+    const stream = c.pop(screen), cam = c.pop(camera);
+    stream.setBounds({ x: 240, y: 160, width: 1200, height: 800 });
+    cam.setBounds({ x: 1510, y: 400, width: 260, height: 160 });
+    await c.advance(1800);
+    cam.dragTo(1180, 800);
+    await c.advance(350);
+    // Requested x, outer width, content width and measured physical right edge.
+    const readings = new Map([
+        [-831, [262, 247, -721]], [-832, [260, 246, -723]], [-833, [261, 247, -723]],
+        [-834, [262, 247, -725]], [-835, [262, 247, -726]]
+    ]);
+    const set = cam.setBounds;
+    cam.setBounds = rect => set({ ...rect, width: readings.get(rect.x)?.[0] ?? rect.width });
+    const content = (win, width) => ({ x: win.w.screenX + 7, y: win.w.screenY + 30, width, height: win.w.outerHeight - 37 });
+    cam.getContentBounds = () => content(cam, readings.get(cam.w.screenX)?.[1]);
+    // Captured outer and content sizes for 900, 901, 902 and 899 DIP requests.
+    for (const [x, width, inner, edge] of [
+        [-1474, 902, 887, -725], [-1474, 903, 888, -724], [-1475, 904, 888, -724], [-1473, 901, 886, -724]
+    ]) {
+        stream.getContentBounds = () => content(stream, inner);
+        stream.setBounds({ x, y: 252, width, height: 600 });
+        await c.advance(500);
+        const painted = readings.get(cam.w.screenX)?.[2];
+        assert.ok(Math.abs(painted - edge) <= 1, `Camera edge ${painted}, share edge ${edge}`);
+        assert.equal(cam.w.screenY, 692);
     }
 });
 

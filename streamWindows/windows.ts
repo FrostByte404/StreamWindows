@@ -7,13 +7,15 @@ import { activeDisplayList, awaitingFirstMeasurement, delayedWindows, displaced,
 import { attachBorderless, fullscreen, releaseFullscreen } from "./fullscreen";
 import { type Area, focusAreas, grid, sameArea, type Slot, slotOwner, type Tile, valid } from "./layout";
 import { account, currentAccount, generation, profile, ready, settings } from "./profiles";
-import { cancelLater, enabled, invalidate, later, managerKey, notify, resetPulse, safely, scheduleSync } from "./runtime";
+import { cancelLater, enabled, failures, invalidate, later, managerKey, notify, resetPulse, safely, scheduleSync } from "./runtime";
 import { voiceChannel, watched } from "./video";
 import { bounds, desktop, detached, dispatch, firstBounds, getWindow, initialized, type LayoutRequest, liveDocument, nativeWindows, type Opening, participant, pending, pinned, planned, poppedOut, rendererBounds, returning, stalePopouts, storedWindow, titleVisible, tracked, windowArea, workArea } from "./windowState";
 
 let layoutTimer: number | undefined;
 let tilingSerial = 0;
 const openingPoll = 150, openingTimeout = 5000;
+// An arrived window can still need a full mount interval after a lookup fault.
+const lookupTimeout = openingTimeout * 2;
 
 // Every window shares one timer, including position history.
 export const historySaves = new Set<() => void>();
@@ -146,7 +148,7 @@ export function waitForMount(tile: Tile, w: Window, slot: Slot, request: LayoutR
         if (planned.get(tile.key) !== plan) return;
         planned.delete(tile.key);
         request.complete(false);
-    }, openingTimeout);
+    }, failures.has("getWindow") ? lookupTimeout : openingTimeout);
 }
 
 function recordArrival(tile: Tile, w: Window, doc: Document) {
@@ -435,6 +437,14 @@ export function createOpener(pin = false, opened?: (tile: Tile, w: Window) => vo
             live ??= new Set(watched().map(t => t.key));
             const w = getWindow(tile);
             const gone = !live.has(key);
+            // During a lookup fault watched() is empty even for a live video.
+            // Bind a late arrival to this Apply, but let watchWindow wait
+            // for its mount. A missing window keeps its original deadline.
+            const paused = gone && failures.has("getWindow") ? planned.get(key) : undefined;
+            if (paused?.request?.current() && elapsed < (w ? lookupTimeout : openingTimeout)) {
+                if (w && !paused.waiting && !paused.mounted) waitForMount(tile, w, paused.slot, paused.request);
+                continue;
+            }
             if (!w && !gone && elapsed < openingTimeout) continue;
             waiting.delete(opening);
             safely(() => {
@@ -467,7 +477,8 @@ export function createOpener(pin = false, opened?: (tile: Tile, w: Window) => vo
             });
         }
         if (waiting.size) {
-            const delay = Math.min(openingPoll, openingTimeout - elapsed);
+            const deadline = elapsed < openingTimeout ? openingTimeout : lookupTimeout;
+            const delay = Math.min(openingPoll, deadline - elapsed);
             later(() => verify(elapsed + delay), delay);
         }
     }
