@@ -5,7 +5,7 @@
   <a href="#install-or-update">Install</a> ·
   <a href="docs/manager.md">Guide</a> ·
   <a href="docs/setup.md">Help</a> ·
-  <a href="https://github.com/FrostByte404/StreamWindows/releases/tag/v1.2.8">v1.2.8</a>
+  <a href="https://github.com/FrostByte404/StreamWindows/releases/tag/v1.2.9">v1.2.9</a>
 </p>
 
 [![Windows installer](https://github.com/FrostByte404/StreamWindows/actions/workflows/native.yml/badge.svg?branch=feature%2Fstandalone-installers)](https://github.com/FrostByte404/StreamWindows/actions/workflows/native.yml) [![Client compatibility](https://github.com/FrostByte404/StreamWindows/actions/workflows/compatibility.yml/badge.svg?branch=main)](https://github.com/FrostByte404/StreamWindows/actions/workflows/compatibility.yml) [![Plugin sync](https://github.com/FrostByte404/StreamWindows-Plugin/actions/workflows/sync.yml/badge.svg?branch=main)](https://github.com/FrostByte404/StreamWindows-Plugin/actions/workflows/sync.yml)
@@ -16,14 +16,14 @@ Works with [Vencord](https://github.com/Vendicated/Vencord) and [Equicord](https
 
 ## Download
 
-| Download v1.2.8 | Requirements |
+| Download v1.2.9 | Requirements |
 | --- | --- |
-| **[Download StreamWindows for Windows (.exe)](https://github.com/FrostByte404/StreamWindows/releases/download/v1.2.8/StreamWindows-1.2.8-Windows.exe)** | Windows 10 or 11 with .NET Framework 4.8 |
+| **[Download StreamWindows for Windows (.exe)](https://github.com/FrostByte404/StreamWindows/releases/download/v1.2.9/StreamWindows-1.2.9-Windows.exe)** | Windows 10 or 11 with .NET Framework 4.8 |
 
-[What’s new in v1.2.8](https://github.com/FrostByte404/StreamWindows/releases/tag/v1.2.8)
+[What’s new in v1.2.9](https://github.com/FrostByte404/StreamWindows/releases/tag/v1.2.9)
 
 > [!IMPORTANT]
-> Setup downloads and builds your chosen client and can modify Discord’s app files. The Windows installer is unsigned. [Verify your download](docs/setup.md#verify-your-download) using the [published SHA-256 checksum](https://github.com/FrostByte404/StreamWindows/releases/download/v1.2.8/SHA256SUMS.txt).
+> Setup downloads and builds your chosen client and can modify Discord’s app files. The Windows installer is unsigned. [Verify your download](docs/setup.md#verify-your-download) using the [published SHA-256 checksum](https://github.com/FrostByte404/StreamWindows/releases/download/v1.2.9/SHA256SUMS.txt).
 
 **StreamWindows is Windows-only starting with v1.2.4.** The installer includes the plugin and can set up Vencord or Equicord. [Earlier releases](https://github.com/FrostByte404/StreamWindows/releases) remain available.
 
@@ -60,6 +60,7 @@ Choose **Pop out** on a video or **Pop out all** for the whole group. Use the di
 
 ### Make the layout yours
 
+- **Keep a webcam over a share.** Turn **Auto-tile** off and enable **Windows → Snap to edges**. Drag the webcam inside a corner of the share. It follows the share as you move or resize it. Drag the webcam away to detach.
 - **Keep a video in view.** Use **Pin** to keep a window on top. [Focus mode](docs/manager.md#focus-mode-and-the-stream-mixer) enlarges one stream and arranges the others alongside it.
 - **Reuse a setup.** Open **Layouts**, name your arrangement and select **Save current**. You can also [design a layout](docs/manager.md#design-a-layout) before the call.
 - **Balance stream audio.** Under **Audio**, turn on **Enable stream volume** to adjust or solo individual shares. The [experimental mixer](docs/manager.md#focus-mode-and-the-stream-mixer) needs separate audio connections. Camera audio stays in Discord voice chat.
