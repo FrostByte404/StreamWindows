@@ -15,7 +15,7 @@ import { binding, handleShortcut } from "./shortcuts";
 import { Manager } from "./ui";
 import { cameraGapUntil, incompleteCameras, resetVideo, titleFor, voiceChannel, watched } from "./video";
 import { bar, borderlessCSS, bounds, clearReturning, desktop, detached, dispatch, getWindow, grip, initialized, liveDocument, measureScreens, nativeWindows, pending, pinned, planned, poppedOut, returning, sameValues, storedWindow, tracked, windowArea } from "./windowState";
-import { afterFirstMeasurement, cancelledOpens, cancelOpening, cancelTiling, closedShares, historySaves, initialGrid, layoutAvailability, open, previousWatchClosing, queueTile, refreshWindows, releaseWindows, resetWindows, returnTargets, tileWindows, trackWindows, undoPending, unmountedWindows, untrack } from "./windows";
+import { afterFirstMeasurement, cancelledOpens, cancelOpening, cancelTiling, closedShares, createOpener, historySaves, initialGrid, previousWatchClosing, queueTile, refreshWindows, releaseWindows, resetWindows, returnTargets, tileWindows, trackWindows, undoPending, unmountedWindows, untrack, windowActions } from "./windows";
 
 function run(command: Command, selected?: Tile) {
     if (!enabled) return;
@@ -114,8 +114,8 @@ function run(command: Command, selected?: Tile) {
         const available = tiles.filter(t => !detached(t));
         if (!available.length) return notify("Those streams are already popped out.");
         const batch = !selected && available.length > 1 && available.length === tiles.length && !settings.store.autoTile;
-        const opened = batch ? initialGrid(available) : undefined;
-        for (const tile of available) open(tile, command === "pin", opened);
+        const open = createOpener(command === "pin", batch ? initialGrid(available) : undefined);
+        for (const tile of available) open(tile);
     });
 }
 
@@ -136,20 +136,21 @@ export const patch: NavContextMenuPatchCallback = (children, props) => {
     children.push(React.createElement(Menu.MenuItem, {
         id: "vc-stream-windows-manager", label: "Stream Manager", action: () => openManager()
     }));
-    if (pending.has(current.key) && !getWindow(current)) {
+    const { windows, outside, canOpen, canTile, canReturn } = windowActions(tiles);
+    if (windows[tiles.indexOf(current)]) {
+        children.push(item("back", current.camera ? "Return This Camera" : "Return This Stream", "return", current));
+    } else if (pending.has(current.key)) {
         children.push(item("cancel", "Cancel Popout", "return", current));
-    } else if (detached(current)) {
-        if (getWindow(current)) children.push(item("back", current.camera ? "Return This Camera" : "Return This Stream", "return", current));
-    } else {
+    } else if (!outside.has(current)) {
         if (!findGroupChildrenByChildId("call-tile-popout", children))
             children.push(item("one", current.camera ? "Pop Out This Camera" : "Pop Out This Stream", "open", current));
         children.push(item("pin", "Pop Out and Pin", "pin", current));
     }
-    if (tiles.length > 1 && tiles.some(t => !detached(t)))
+    if (tiles.length > 1 && canOpen)
         children.push(item("all", "Pop Out All Watched", "open"));
-    if (layoutAvailability(tiles.map(getWindow)).canTile)
+    if (canTile)
         children.push(item("grid", "Tile Stream Windows", "grid"));
-    if (canReturn(tiles))
+    if (canReturn)
         children.push(item("return", "Return All Watched", "return"));
 };
 
@@ -159,17 +160,18 @@ let liveCameras = new Set<string>();
 function syncCameras(tiles: Tile[]) {
     if (!profile.options.autoCameras || incompleteCameras.has(tiles) || health().length) return;
     const next = new Set<string>();
+    const open = createOpener();
     for (const tile of tiles) {
         if (!tile.camera) continue;
         next.add(tile.key);
-        if (ready && !liveCameras.has(tile.key) && !detached(tile))
-            open(tile, false);
+        if (ready && !liveCameras.has(tile.key)) open(tile);
     }
     liveCameras = next;
 }
 const automatic = new Map<string, object>();
 export function queueAutoOpen(streamKey: string) {
     const session = generation, channel = voiceChannel(), token = {};
+    const open = createOpener();
     automatic.set(streamKey, token);
     function attempt(tries: number) {
         if (automatic.get(streamKey) !== token) return;
@@ -182,7 +184,7 @@ export function queueAutoOpen(streamKey: string) {
         // Keep the same bounded, cancellable retry until that flag clears.
         if (tile && !previousWatchClosing(tile.key)) {
             if (profile.options.restore && recovery.get(slotOwner(tile))?.interrupted) recover(tiles, Date.now());
-            if (!detached(tile)) open(tile, false);
+            open(tile);
         } else if (tries < 20) {
             automatic.set(streamKey, token);
             later(() => attempt(tries + 1), 400);
@@ -206,10 +208,7 @@ function captureLayout() {
     }
     return { slots, skipped };
 }
-function currentSlots() {
-    return captureLayout().slots;
-}
-function savePreset(name: string, overwrite = false, slots?: Slot[], editing?: Preset) {
+function savePreset(name: string, slots?: Slot[], editing?: Preset) {
     name = name.trim().slice(0, 36);
     if (!name) return "Enter a layout name.";
     if (!slots) {
@@ -222,9 +221,8 @@ function savePreset(name: string, overwrite = false, slots?: Slot[], editing?: P
     const existing = profile.presets.find(p => p.name.toLowerCase() === name.toLowerCase());
     if (editing && !profile.presets.includes(editing)) return "Layout no longer exists.";
     if (editing && existing && editing !== existing) return "That name is in use.";
-    if (existing && !overwrite && existing !== editing) return "That layout exists. Choose Update to replace it.";
+    if (existing && !editing) return "That layout exists. Choose Update to replace it.";
     if (editing) Object.assign(editing, { name, slots });
-    else if (existing) existing.slots = slots;
     else if (profile.presets.length >= 24) return "Remove a layout before adding another.";
     else profile.presets.push({ name, slots });
     persist();
@@ -261,8 +259,13 @@ function applyPreset(p: Preset) {
         }
     };
     for (const [key, plan] of planned) if (plan.request) planned.delete(key);
+    const open = createOpener();
     for (const [t, slot] of matches) {
         const w = getWindow(t);
+        // The window can mount and consume this slot before its opening
+        // poll runs. The older Pop Out and Pin must not pin it again.
+        const opening = pending.get(t.key);
+        if (opening) opening.hasPlan = true;
         // Discord can expose a popout before its document mounts. Let
         // watchWindow consume the slot once it can measure the window.
         if (w && (!liveDocument(w)?.getElementById("app-mount") || (desktop()?.split && tracked.get(t.key)?.w !== w))) {
@@ -277,11 +280,8 @@ function applyPreset(p: Preset) {
         } else if (w && movable(w)) {
             initialized.add(w);
             afterFirstMeasurement([t], () => putSlot(t, slot, true, request), () => request.complete(false));
-        }
-        else if (!w && (!detached(t) || pending.has(t.key))) {
-            planned.set(t.key, { slot, request });
-            if (!pending.has(t.key)) open(t, slot.pin);
-        } else request.complete(false);
+        } else if (!w) open(t, slot, request);
+        else request.complete(false);
     }
     invalidate();
 }
@@ -306,6 +306,7 @@ function recover(tiles: Tile[], now: number) {
         if (item.channel !== channel || now - item.last > 120000) recovery.delete(owner);
         else if (!active.has(owner) && !(camerasMissing && owner.startsWith("camera:"))) item.interrupted = true;
     }
+    const open = createOpener();
     for (const [owner, tile] of active) {
         const w = getWindow(tile);
         if (w) {
@@ -319,9 +320,8 @@ function recover(tiles: Tile[], now: number) {
         if (!item || (tile.camera && camerasMissing) || poppedOut(tile)) continue;
         if (item.interrupted) {
             recovery.delete(owner);
-            planned.set(tile.key, { slot: item.slot });
             trace("Restoring a resumed stream");
-            open(tile, item.slot.pin);
+            open(tile, item.slot);
         } else if (now - item.last > 1500) recovery.delete(owner);
     }
 }
@@ -391,7 +391,7 @@ function refreshState() {
         if (account) resetDisplays();
         releaseWindows();
         stopInline();
-        for (const t of pending.values()) safely(() => undoPending(t));
+        for (const { tile } of pending.values()) safely(() => undoPending(tile));
         openProfile();
         invalidate();
     }
@@ -451,7 +451,10 @@ export function onChange() { scheduleSync(); }
 export function resume() { resetAudioLookup(); scheduleSync(); }
 export function onKey(e: KeyboardEvent) { handleShortcut(e, openManager, run); }
 
-type Setting = keyof typeof options | "autoTile" | "autoOpen" | "shortcuts" | "borderless" | "compactBar" | "remember";
+type Setting = keyof typeof options | keyof ReturnType<typeof behavior>;
+function isProfileOption(key: Setting): key is keyof typeof options {
+    return Object.hasOwn(options, key);
+}
 
 let managerOpened = 0;
 let managerSession = 0;
@@ -539,7 +542,7 @@ function changeSetting(key: Setting, value: boolean) {
     if (key === "audio" && !value) clearAudio();
     if (key === "autoTile") endFocus();
     if (key === "autoCameras") liveCameras = new Set(value ? watched().filter(t => t.camera).map(t => t.key) : []);
-    if (Object.hasOwn(options, key)) profile.options[key as keyof typeof options] = value;
+    if (isProfileOption(key)) profile.options[key] = value;
     else {
         applyBehavior({ ...behavior(), [key]: value });
         if (key === "autoOpen" && !value) automatic.clear();
@@ -567,12 +570,8 @@ function saveDefault(t: Tile) {
     feedback("Saved display, position, size and pin for this video.");
 }
 
-function canReturn(tiles: Tile[]) {
-    return returnTargets(tiles).some(t => pending.has(t.key) || getWindow(t));
-}
-
 const model = {
-    get canReturn() { return canReturn(visibleTiles); },
+    windowActions,
     opening: (t: Tile) => pending.has(t.key),
     releasePage, checkUpdates, beginDrag, endDrag, slideLevel,
     diagnosticReport() {
@@ -598,22 +597,19 @@ const model = {
     subscribe, revision: () => revision,
     get active() { return enabled && IS_DISCORD_DESKTOP; },
     get ready() { return ready; },
-    get inlineHosts() { return inlineHosts; },
     openFromPopout() {
         try { window.focus(); } catch { /* Discord may decline a focus request. */ }
         openManager();
     },
     get options() { return profile.options; },
-    get config() {
-        const { autoOpen, autoTile, borderless, compactBar, remember, shortcuts } = settings.store;
-        return { autoOpen, autoTile, borderless, compactBar, remember, shortcuts, ...profile.options };
-    },
+    get config() { return settings.store; },
+    setting(key: Setting) { return isProfileOption(key) ? profile.options[key] : settings.store[key]; },
     get profile() { return profile; },
     get status() { return readOnly ? "Local storage unavailable. Changes are temporary." : status; },
     get overlays() { return Array.from(tracked.values()); },
     get log() { return log; },
     labels, defaults, keyLabel, binding, changeSetting, notify: feedback, clearStatus, openManager,
-    watched, detached, getWindow, liveDocument, titleFor, slotOwner, bounds, windowArea, minimized, movable, layoutAvailability, isPinned, setPin, fullscreen, fullScreen,
+    watched, getWindow, liveDocument, titleFor, slotOwner, bounds, windowArea, minimized, movable, isPinned, setPin, fullscreen, fullScreen,
     expanded: (w: Window) => expanded.has(w),
     gripPlacement(w: Window) {
         return nativeWindows.get(w)?.attached ? false : placements.get(w) ?? moves.get(w);
@@ -633,7 +629,7 @@ const model = {
     get mixing() { return !!temporary; },
     get channelCount() { return mixer.size; },
     ...volumeControls,
-    saveDefault, savePreset, applyPreset, run, captureLayout, currentSlots, template, customSlot, sameArea, scaleArea, displayFor, importLayout,
+    saveDefault, savePreset, applyPreset, run, captureLayout, template, customSlot, sameArea, scaleArea, displayFor, importLayout,
     exportLayout: (slots: Slot[]) => exportLayout(slots, monitors()),
     act(action: () => void) {
         if (!enabled || currentAccount() !== account) return;

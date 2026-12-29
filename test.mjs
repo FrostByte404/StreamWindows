@@ -458,6 +458,58 @@ test("preset restores named positions and pins after closing all windows and reo
     assert.equal(f.plugin.settings.store.autoTile,false);
     assert.equal(f.db.get("StreamWindows:manager:self").presets[0].name,"Gaming");
 });
+for (const mode of ["Apply", "recovery", "lookup"]) {
+    test("interrupted batch leaves the next manual popout independent after " + mode, async t => {
+        const f = fixture();
+        t.after(() => f.plugin.stop());
+        await settled();
+        const m = inside(f, "model");
+        m.run("open");
+        f.flush();
+        assert.equal(m.savePreset("Pair"), "");
+        assert.ok(m.profile.presets[0].slots.every(slot => !slot.pin));
+        if (mode === "recovery") {
+            m.changeSetting("restore", true);
+            inside(f, "recover(watched(), 1000)");
+            f.windows.clear();
+            f.popped.clear();
+            inside(f, "recover([], 2000)");
+        } else {
+            m.run("return");
+            f.flush();
+        }
+        m.changeSetting("pinNew", true);
+        if (mode === "lookup") {
+            const store = f.ctx.PopoutWindowStore;
+            const lookup = t.mock.method(store, "getWindow", id => {
+                if (id === handle("12")) throw Error("Window store unavailable");
+                return f.windows.get(id);
+            });
+            m.applyPreset(m.profile.presets[0]);
+            lookup.mock.restore();
+            assert.ok(m.health.includes("getWindow"));
+        } else {
+            const { dispatch } = f.ctx.FluxDispatcher;
+            const reject = t.mock.method(f.ctx.FluxDispatcher, "dispatch", action => {
+                if (action.type === "CALL_TILE_POPOUT_WINDOW_OPEN" || action.type === "CHANNEL_RTC_RETURN_PARTICIPANT")
+                    throw Error("Discord rejected " + action.type);
+                return dispatch(action);
+            });
+            assert.throws(() => mode === "recovery" ? inside(f, "recover(watched(), 3000)") : m.applyPreset(m.profile.presets[0]), /Discord rejected/);
+            reject.mock.restore();
+            assert.ok(m.health.includes("dispatch"));
+        }
+        f.flush();
+        m.recheck();
+        f.flush();
+        const second = m.watched().find(tile => tile.ownerId === "12");
+        assert.ok(!m.opening(second) && !m.getWindow(second));
+        m.run("open", second);
+        f.flush();
+        assert.ok(m.getWindow(second));
+        assert.equal(m.isPinned(second), true, "A failed batch must not override Pin new popouts");
+    });
+}
 test("matching saves the correct slots for familiar streamers first",()=>{
     const f=fixture();
     assert.equal(inside(f,'[...matchSlots(watched(),[{owner:"12"},{owner:"17"}])].map(([t,s])=>t.ownerId+"="+s.owner).join(",")'),"12=12,11=17");
@@ -515,16 +567,20 @@ test("return, call changes and recovery timeout cancel restoration",()=>{
 test("audio rejects other users, voice and ambiguous streams, clamps isolated stream volume",()=>{
     const f=fixture(),writes=[];
     const c={context:"stream",streamUserId:"11",getLocalVolume:()=>88,setLocalVolume:(id,n)=>writes.push([id,n])};
-    f.ctx.c=c;
-    assert.equal(inside(f,'scopedAudio(watched()[0],[{...c,context:"default"}])'),undefined);
-    assert.equal(inside(f,'scopedAudio(watched()[0],[c,c])'),undefined);
-    assert.equal(inside(f,'scopedAudio(watched()[1],[c])'),undefined);
-    inside(f,'scopedAudio(watched()[0],[c]).set(240)');
-    assert.deepEqual(writes,[["11",200]]);
-    f.ctx.findByProps=()=>({getMediaEngine:()=>({eachConnection(fn){fn(c);}})});
-    inside(f,'profile.options.audio=true;mute(watched()[0])');
-    c.getLocalVolume=()=>0;inside(f,'mute(watched()[0])');
-    assert.deepEqual(writes.slice(-2),[["11",0],["11",88]]);
+    let streams = [{ ...c, context: "default" }];
+    f.ctx.MediaEngineStore = { getMediaEngine: () => ({ eachConnection(fn) { streams.forEach(fn); } }) };
+    const m = inside(f, "model"), [a,b] = m.watched();
+    m.changeSetting("audio", true);
+    m.changeLevel(a, 45);
+    streams = [c,c];
+    m.changeLevel(a, 45);
+    streams = [c];
+    m.changeLevel(b, 45);
+    assert.deepEqual(writes, []);
+    m.mute(a);
+    c.getLocalVolume=()=>0; m.mute(a);
+    m.changeLevel(a, 240);
+    assert.deepEqual(writes,[["11",0],["11",88],["11",200]]);
 });
 test("moving to another screen constrains oversize windows and respects fullscreen",()=>{
     const f=fixture();f.press("KeyP");f.flush();
@@ -1196,6 +1252,28 @@ test("update checks are opt-in, use numeric versions and safely handle offline G
     f.ctx.fetch=async()=>{throw Error("offline");};
     await m.checkUpdates();assert.match(m.updateStatus,/manually/);
     assert.equal(m.checking,false);assert.equal(f.timers.size,0);f.plugin.stop();
+});
+
+test("a timed-out update check allows a retry and ignores a late response", async () => {
+    const f = fixture();
+    await settled();
+    f.flush();
+    const m = inside(f, "model");
+    let finish, signal;
+    f.ctx.fetch = (_, options) => new Promise(resolve => { finish = resolve; signal = options.signal; });
+    const pending = m.checkUpdates();
+    f.flush();
+    assert.ok(signal.aborted);
+    assert.equal(m.checking, false);
+    assert.match(m.updateStatus, /manually/);
+    const release = tag_name => ({ ok: true, json: async () => ({ tag_name }) });
+    f.ctx.fetch = async () => release("v99.0.0");
+    await m.checkUpdates();
+    finish(release("v0.1.0"));
+    await pending;
+    assert.match(m.updateStatus, /Update available · v99\.0\.0/);
+    f.plugin.stop();
+    assert.equal(f.timers.size, 0);
 });
 
 test("stopping a plugin during an update check aborts the request",async()=>{
@@ -2116,7 +2194,7 @@ componentTest("a camera and screen share from one person have separate controls,
     assert.notEqual(first.screenX, second.screenX);
     model.setPin(cam, true); assert.equal(model.isPinned(share), false);
     model.saveDefault(share); model.saveDefault(cam); assert.equal(model.profile.friends.length, 2);
-    const slots = model.currentSlots();
+    const slots = model.captureLayout().slots;
     assert.notEqual(slots[0].owner, slots[1].owner);
     assert.doesNotMatch(model.exportLayout(slots), /camera|guild|owner/i);
     const old = second.screenX;
@@ -2299,7 +2377,7 @@ test("changing background checks preserves fullscreen, tracking and saved geomet
     const m=inside(f,"model"); m.run("open",m.watched()[0]); f.flush(); await m.detectDisplays();
     const entry=m.overlays[0]; await m.fullscreen(entry.w);
     for (const name of ["eco","profiles","compactBar","remember","borderless","autoTile"]) {
-        m.changeSetting(name,!m.config[name]); f.flush(); await settled();
+        m.changeSetting(name,!m.setting(name)); f.flush(); await settled();
         assert.equal(active,true,name);
         assert.equal(m.fullScreen(entry.w),true,name);
     }
@@ -2968,7 +3046,7 @@ managerTest("layout pixel edits use the current screen and preserve untouched sl
         sync(()=>m.changeSetting("button",false));
         const screen={left:-2560,top:0,width:2560,height:1440};
         const slots=m.template(screen,"Side by side").map((area,i)=>({screen,area,pin:false,owner:String(11+i)}));
-        sync(()=>m.savePreset("Desk",false,slots));
+        sync(()=>m.savePreset("Desk",slots));
         f.ctx.window.getScreenDetails=async()=>({screens:[fakeWindow().screen]});
         await m.detectDisplays();
         click("Layouts"); click("Edit / rename");

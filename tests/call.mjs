@@ -174,7 +174,7 @@ export async function call(t, { shares = ["11"], cameras = [], audio = "gain", h
     assert.ok(key("KeyM"), "Open manager with Ctrl+Alt+M");
     assert.ok(model.ready);
     return {
-        desk, doc, state, states, popped, engine, rtc, streaming, popouts, channel, watch, view, change, stop,
+        desk, doc, state, states, popped, engine, rtc, streaming, popouts, channel, user, watch, view, change, stop,
         advance, click, input, pointer, card, key, windows, displays,
         pop: id => windows.get(windowKey(id)),
         discordPin(id, alwaysOnTop) {
@@ -188,10 +188,10 @@ export async function call(t, { shares = ["11"], cameras = [], audio = "gain", h
         report: () => JSON.parse(model.diagnosticReport()),
         close: () => sync(() => dialog.onCloseRequest()),
         settings(values) { sync(() => { for (const [k, v] of Object.entries(values)) model.changeSetting(k, v); }); },
-        contextMenu(owner) {
+        contextMenu(owner, label = "Stream Manager") {
             const items = [];
             plugin.contextMenus["stream-context"](items, streams().find(p => p.id === share(owner)));
-            sync(() => items.find(item => item.props.label === "Stream Manager").props.action());
+            sync(() => items.find(item => item.props.label === label).props.action());
         }
     };
 }

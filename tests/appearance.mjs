@@ -43,6 +43,7 @@ test("layout editor survives native scrolling, slot changes and unmount", async 
             import * as layout from "./layout";
             const model = {
                 ...layout, ready: true, health: [], config: {}, visibleTiles: [], getWindow: () => null,
+                windowActions: () => ({ windows: [], count: 0, canReturn: false }),
                 subscribe: () => () => {}, revision: () => 0, profile: { presets: [], friends: [] },
                 monitors: () => [{ left: 0, top: 0, width: 2560, height: 1392 }]
             };

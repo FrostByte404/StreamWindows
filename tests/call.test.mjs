@@ -52,6 +52,41 @@ test("simulated call · duplicate share rows produce one card and one popout alo
     assert.equal(c.windows.size, 2);
 });
 
+test("simulated call · manager shares one window lookup per video across cards and group actions", async t => {
+    const c = await call(t, { shares: three, cameras: [camera] });
+    await c.advance(500);
+    const windows = t.mock.method(c.popouts, "getWindow");
+    const outside = t.mock.method(c.rtc, "isParticipantPoppedOut");
+    c.settings({ snap: true });
+    assert.equal(manager(c).querySelectorAll(".vc-sw-video").length, 4);
+    assert.equal(windows.mock.callCount(), 4);
+    assert.equal(outside.mock.callCount(), 4);
+    assert.doesNotMatch(manager(c).textContent, /Return all/);
+    await popAll(c);
+    c.click("Return all");
+    await c.advance();
+    assert.equal(c.windows.size, 0);
+});
+
+test("simulated call · Pop out all checks slow openings together and respects individual cancellation", async t => {
+    const shares = Array.from({ length: 8 }, (_, i) => String(11 + i));
+    const c = await call(t, { shares });
+    await c.advance(500);
+    c.state.openDelay = 1200;
+    const scans = t.mock.method(c.rtc, "getStreamParticipants");
+    const states = t.mock.method(c.streaming, "getActiveStreamForStreamKey");
+    c.click("Pop out all");
+    await c.advance(1000);
+    assert.equal(c.windows.size, 0);
+    // Six opening polls, plus the command, normal refresh and store events.
+    assert.ok(scans.mock.callCount() <= 12, scans.mock.callCount() + " participant scans while waiting");
+    assert.equal(states.mock.callCount(), scans.mock.callCount() * shares.length);
+    c.click("Cancel", c.card(screen));
+    await c.advance(1600);
+    assert.equal(c.pop(screen), undefined);
+    counts(c, { opening: 0, windows: 7, popoutButtons: 7 });
+});
+
 test("simulated call · steady refresh reuses window lookups for recovery, controls and snapping", async t => {
     const c = await call(t, { shares: three, cameras: [], helper: false });
     c.settings({ autoTile: false, restore: true, floating: true, snap: true });
@@ -66,6 +101,61 @@ test("simulated call · steady refresh reuses window lookups for recovery, contr
     assert.ok(samples > 0);
     assert.ok(reads.mock.callCount() <= 2 * samples, reads.mock.callCount() + " lookups for " + samples + " window samples");
     assert.equal(states.mock.callCount(), samples, "one stream state lookup per share per refresh");
+});
+
+test("simulated call · steady display tracking measures size and monitor together", async t => {
+    const c = await call(t, { shares: three });
+    await popAll(c);
+    c.close();
+    await c.advance(6000);
+    const win = c.pop(screen);
+    const width = win.w.outerWidth;
+    let reads = 0;
+    Object.defineProperty(win.w, "outerWidth", { configurable: true, get() { reads++; return width; } });
+    const scans = t.mock.method(c.rtc, "getStreamParticipants");
+    const snapshots = t.mock.method(c.desk.helper, "snapshot");
+    const native = t.mock.method(win, "getBounds");
+    await c.advance(2000);
+    assert.ok(scans.mock.callCount() >= 2);
+    // The simulated native getBounds also reads the renderer. Exclude it.
+    const renderer = reads - native.mock.callCount();
+    const limit = 2 * scans.mock.callCount() + snapshots.mock.callCount();
+    assert.ok(renderer <= limit, renderer + " width reads, expected at most " + limit);
+});
+
+test("simulated call · mixer shares the video snapshot and rechecks before a volume write", async t => {
+    const c = await call(t, { shares: three, cameras: [camera] });
+    c.settings({ audio: true });
+    await c.advance();
+    const scans = t.mock.method(c.rtc, "getStreamParticipants");
+    const states = t.mock.method(c.streaming, "getActiveStreamForStreamKey");
+    c.states.set("12", "RECONNECTING");
+    c.states.set("13", "PAUSED");
+    c.change();
+    await c.advance();
+    const hasSlider = id => !!c.card(id).querySelector('input[type="range"]');
+    assert.deepEqual([screen, share("12"), share("13"), camera].map(hasSlider), [true, false, true, false]);
+    assert.ok(scans.mock.callCount() > 0);
+    assert.equal(states.mock.callCount(), scans.mock.callCount() * three.length, "one state read per share per refresh");
+
+    // The manager can still display a control when the connection starts reconnecting.
+    c.states.set("11", "RECONNECTING");
+    c.click("Mute", c.card(screen));
+    assert.equal(c.engine.writes.length, 0);
+});
+
+test("simulated call · reconnecting mid-drag cancels the pending volume write", async t => {
+    const c = await call(t);
+    c.settings({ audio: true });
+    await c.advance();
+    const input = slider(c, "card");
+    c.pointer(input, "pointerdown");
+    c.input(input, 27);
+    c.states.set("11", "RECONNECTING");
+    await c.advance(20);
+    c.pointer(input, "lostpointercapture");
+    await c.advance();
+    assert.equal(c.engine.writes.length, 0);
 });
 
 test("simulated call · media mounts survive grid, focus and fullscreen with a share and camera", async t => {
@@ -648,6 +738,54 @@ for (const change of ["none", "rounding", "delayed resize", "drag", "resize"]) t
     if (retries) assert.match(manager(c).textContent, /Moved stream/);
 });
 
+for (const helper of [true, false]) for (const transient of [true, false]) {
+    test(`simulated call · ${transient ? "brief" : "lasting"} account switch during Pop Out and Pin with helper ${helper}`, async t => {
+        const c = await call(t, { helper });
+        c.state.openDelay = 440;
+        c.contextMenu("11", "Pop Out and Pin");
+        await c.advance(430);
+        // The old key is visible to the 450 ms poll before the account refresh.
+        const user = t.mock.method(c.user, "getCurrentUser", () => ({ id: "second" }));
+        c.change();
+        await c.advance(40);
+        assert.equal(c.pop(screen).pinned, false);
+        if (transient) {
+            user.mock.restore();
+            c.change();
+        }
+        await c.advance(1800);
+        counts(c, { opening: 0 });
+        assert.equal(c.pop(screen).pinned, transient);
+    });
+}
+
+for (const helper of [true, false]) for (const mounted of [true, false]) {
+    const phase = mounted ? "after arrival" : "before arrival";
+    test(`simulated call · Apply overrides Pop Out and Pin ${phase} with helper ${helper}`, async t => {
+        const c = await call(t, { helper });
+        await popAll(c);
+        assert.equal(c.pop(screen).pinned, false);
+        c.click("Layouts");
+        c.input(c.doc.querySelector('[aria-label="Layout name"]'), "Unpinned");
+        c.click("Save current");
+        c.click("Streams");
+        c.click("Return all");
+        await c.advance(450);
+
+        // The store can publish the window between the 1200 and 1350 ms opening polls.
+        c.state.openDelay = 1205;
+        c.contextMenu("11", "Pop Out and Pin");
+        await c.advance(mounted ? 1230 : 800);
+        assert.equal(!!c.pop(screen), mounted);
+        assert.equal(c.report().opening, 1);
+        c.click("Layouts");
+        c.click("Apply");
+        await c.advance(2200);
+        counts(c, { opening: 0, windows: 1 });
+        assert.equal(c.pop(screen).pinned, false);
+    });
+}
+
 test("simulated call · independent camera and share defaults, layout beats Pin new and an in-flight move", async t => {
     const c = await call(t, { cameras: [camera] });
     c.settings({ audio: true, floating: true, autoTile: false });
@@ -687,8 +825,12 @@ test("simulated call · independent camera and share defaults, layout beats Pin 
     await c.advance();
     c.settings({ profiles: false, pinNew: true });
     c.click("Layouts");
+    c.state.openDelay = 1200;
+    const scans = t.mock.method(c.rtc, "getStreamParticipants");
     c.click("Apply");
     await c.advance(1000);
+    assert.ok(scans.mock.callCount() <= 12, scans.mock.callCount() + " participant scans during Apply");
+    await c.advance(1600);
     verify();
     c.click("Streams");
     move(c, screen, 0);
@@ -4163,6 +4305,23 @@ test("simulated call · retiling preserves one-DIP resize margins on every Apply
         const [a, b] = pair.map(w => painted(w.getBounds())).sort((a, b) => a.x - b.x);
         assert.equal(b.x - a.x - a.width, 0, "Seam after Tile " + (i + 1));
     }
+});
+
+test("simulated call · a split snapshot reads the Electron window state once", async t => {
+    const { c, windows: [win] } = await freshGroup(t, 2);
+    c.close();
+    const key = windowKey(screen);
+    win.getAccentColor = () => "#556677";
+    win.setAccentColor = () => {};
+    assert.ok(await c.desk.helper.split(key, win.id, c.displays[0].id, "left"));
+    const full = t.mock.method(win, "isFullScreen");
+    const minimized = t.mock.method(win, "isMinimized");
+    const [state] = (await c.desk.helper.snapshot([key])).windows;
+    assert.equal(state.splitBorder, 1);
+    assert.equal(state.full, false);
+    assert.equal(state.minimized, false);
+    assert.equal(full.mock.callCount(), 1);
+    assert.equal(minimized.mock.callCount(), 1);
 });
 
 test("simulated call · scaled rounding preserves the opaque edge until a real resize", async t => {

@@ -4,7 +4,7 @@ import { ApplicationStreamingStore, ChannelRTCStore, FluxDispatcher, PopoutWindo
 
 import { layerCounts } from "./overlays";
 import { profile, readOnly, settings } from "./profiles";
-import { enabled, failures, invalidate } from "./runtime";
+import { cancelLater, enabled, failures, invalidate, later } from "./runtime";
 
 export function missing() {
     const required = {
@@ -46,25 +46,27 @@ function releaseStatus(tag: unknown) {
 export async function checkUpdates() {
     if (checking || !enabled) return;
     const controller = checking = new AbortController();
-    const timeout = window.setTimeout(() => controller.abort(), 8000);
+    const unavailable = "Could not check GitHub. Open Releases to check manually.";
+    const timeout = later(() => {
+        controller.abort();
+        finish(unavailable);
+    }, 8000);
+    function finish(message: string) {
+        if (checking !== controller || !enabled) return;
+        cancelLater(timeout);
+        checking = undefined;
+        updateStatus = message;
+        invalidate();
+    }
     updateStatus = "Checking GitHub…";
     invalidate();
-    let result: string;
     try {
         const response = await fetch("https://api.github.com/repos/FrostByte404/StreamWindows/releases/latest", {
             credentials: "omit", referrerPolicy: "no-referrer", cache: "no-store", signal: controller.signal
         });
         if (!response.ok) throw Error("Release unavailable");
-        result = releaseStatus((await response.json()).tag_name);
-    } catch {
-        result = "Could not check GitHub. Open Releases to check manually.";
-    } finally {
-        window.clearTimeout(timeout);
-    }
-    if (controller !== checking || !enabled) return;
-    checking = undefined;
-    updateStatus = result;
-    invalidate();
+        finish(releaseStatus((await response.json()).tag_name));
+    } catch { finish(unavailable); }
 }
 
 // Export counts and feature flags only. Layouts, identifiers, file paths,

@@ -40,6 +40,23 @@ function parentOf(event: IpcMainInvokeEvent) {
     return parent;
 }
 
+// Register and release exactly the same callbacks, including when only
+// one of several events ends a gesture or renderer session.
+function listen(target: NodeJS.EventEmitter, handlers: Record<string, () => void>, once = false) {
+    const entries = Object.entries(handlers);
+    for (const [event, fn] of entries) {
+        if (once) target.once(event, fn);
+        else target.on(event, fn);
+    }
+    return () => {
+        for (const [event, fn] of entries) target.removeListener(event, fn);
+    };
+}
+
+function onRendererEnd(parent: WebContents, stop: () => void) {
+    return listen(parent, { destroyed: stop, "did-navigate": stop, "render-process-gone": stop }, true);
+}
+
 // Only snapshots start observation. A fullscreen exit can arrive after detach,
 // including when the renderer is undoing a late fullscreen entry.
 function observe(parent: WebContents) {
@@ -51,15 +68,11 @@ function observe(parent: WebContents) {
     const stop = () => {
         observed.delete(parent);
         parent.removeListener("did-create-window", remember);
-        parent.removeListener("destroyed", stop);
-        parent.removeListener("did-navigate", stop);
-        parent.removeListener("render-process-gone", stop);
+        unwatch();
         for (const move of pendingMoves.values()) if (move.parent === parent) move.cancel();
         for (const win of BrowserWindow.getAllWindows()) if (edges.get(win)?.parent === parent) releaseEdge(win);
     };
-    parent.once("destroyed", stop);
-    parent.once("did-navigate", stop);
-    parent.once("render-process-gone", stop);
+    const unwatch = onRendererEnd(parent, stop);
     observed.set(parent, stop);
 }
 
@@ -138,11 +151,8 @@ export function manager(event: IpcMainInvokeEvent, open: boolean, keys: string[]
     function stop() {
         if (activation != null) clearTimeout(activation);
         managers.delete(parent);
-        main.removeListener("blur", blur);
-        main.removeListener("closed", stop);
-        parent.removeListener("did-navigate", stop);
-        parent.removeListener("destroyed", stop);
-        parent.removeListener("render-process-gone", stop);
+        unwatchMain();
+        unwatchParent();
         if (raised && !main.isDestroyed()) main.setAlwaysOnTop(false);
     }
     if (main.isMinimized()) main.restore();
@@ -158,11 +168,8 @@ export function manager(event: IpcMainInvokeEvent, open: boolean, keys: string[]
             if (!main.isDestroyed() && main.isVisible() && !main.isMinimized() && main.isFocused()) main.moveTop();
         }
     });
-    main.once("blur", blur);
-    main.once("closed", stop);
-    parent.once("did-navigate", stop);
-    parent.once("destroyed", stop);
-    parent.once("render-process-gone", stop);
+    const unwatchMain = listen(main, { blur, closed: stop }, true);
+    const unwatchParent = onRendererEnd(parent, stop);
     try {
         update(match(parent, keys).values());
         main.moveTop();
@@ -183,7 +190,7 @@ export function manager(event: IpcMainInvokeEvent, open: boolean, keys: string[]
 // Only watch a camera while the same Discord frame owns an eligible share.
 // Windows reports will-move for a user's drag, never for Tile or Apply.
 type CameraSnap = {
-    streams: Map<string, BrowserWindow>;
+    streams: Map<BrowserWindow, string>;
     stream?: BrowserWindow;
     gesture?: "move" | "resize";
     lift?: () => void;
@@ -202,18 +209,17 @@ function stopCameraSnaps(parent: WebContents) {
 }
 
 const cameraSnapDistance = 32;
-function nearestCorner(camera: BrowserWindow, streams: BrowserWindow[]) {
-    const source = camera.getBounds();
-    let closest: { stream: BrowserWindow; right: boolean; bottom: boolean; distance: number; } | undefined;
-    for (const stream of streams) {
-        if (!available(stream)) continue;
+function nearestCorner(source: Electron.Rectangle, streams: Map<BrowserWindow, string>, current: Map<string, BrowserWindow | null>) {
+    let closest: { stream: BrowserWindow; streamKey: string; right: boolean; bottom: boolean; distance: number; } | undefined;
+    for (const [stream, streamKey] of streams) {
+        if (current.get(streamKey) !== stream || !available(stream)) continue;
         const rect = stream.getBounds();
         const left = Math.abs(source.x - rect.x), top = Math.abs(source.y - rect.y);
         const right = Math.abs(source.x + source.width - rect.x - rect.width);
         const bottom = Math.abs(source.y + source.height - rect.y - rect.height);
         const dx = Math.min(left, right), dy = Math.min(top, bottom);
         if (dx <= cameraSnapDistance && dy <= cameraSnapDistance && (!closest || dx + dy < closest.distance))
-            closest = { stream, right: right < left, bottom: bottom < top, distance: dx + dy };
+            closest = { stream, streamKey, right: right < left, bottom: bottom < top, distance: dx + dy };
     }
     return closest;
 }
@@ -230,7 +236,7 @@ function setTopmost(win: BrowserWindow, value: boolean, retry = true) {
 }
 
 let detachment = 0;
-function watchCamera(parent: WebContents, key: string, camera: BrowserWindow, streams: Map<string, BrowserWindow>): CameraSnap {
+function watchCamera(parent: WebContents, key: string, camera: BrowserWindow, streams: CameraSnap["streams"]): CameraSnap {
     let release: ((transfer?: boolean) => void) | undefined;
     const start = () => { state.gesture = "move"; };
     const resize = () => { state.gesture = "resize"; };
@@ -272,15 +278,12 @@ function watchCamera(parent: WebContents, key: string, camera: BrowserWindow, st
         if (parent.isDestroyed() || !available(camera) || camera.isMaximized() || camera.getParentWindow()) return;
         // Do not trust a previous scan after a navigation, replacement or
         // duplicate popout. Match the actual windows again on mouse release.
-        const current = match(parent, [key, ...state.streams.keys()]);
+        const current = match(parent, [key, ...state.streams.values()]);
         if (current.get(key) !== camera) return;
-        const candidates = [...state.streams].filter(([k, win]) => current.get(k) === win).map(([, win]) => win);
-        const closest = nearestCorner(camera, candidates);
-        if (!closest) return;
         const source = camera.getBounds();
-        const { stream, right, bottom } = closest;
-        const streamKey = ownedKey(parent, stream);
-        if (!streamKey) return;
+        const closest = nearestCorner(source, state.streams, current);
+        if (!closest) return;
+        const { stream, streamKey, right, bottom } = closest;
         let placing = false;
         let expected = source;
         const moved = () => {
@@ -288,7 +291,7 @@ function watchCamera(parent: WebContents, key: string, camera: BrowserWindow, st
             const checks = placementChecks.get(camera);
             if (checks) { checks.add(moved); return; }
             const rect = camera.getBounds();
-            if (rect.x !== expected.x || rect.y !== expected.y || rect.width !== expected.width || rect.height !== expected.height) unlink();
+            if (!sameBounds(rect, expected)) unlink();
         };
         // Native ownership destroys the camera when a renderer closes its share.
         // Keep the two windows independent and raise the camera on activation.
@@ -369,19 +372,8 @@ function watchCamera(parent: WebContents, key: string, camera: BrowserWindow, st
             // applied distinguish a drag away from a manual camera resize.
             state.detachment = ++detachment;
             state.detachedFrom = { left: expected.x, top: expected.y, width: expected.width, height: expected.height };
-            stream.removeListener("move", follow);
-            stream.removeListener("resize", follow);
-            stream.removeListener("minimize", returnPin);
-            stream.removeListener("restore", restored);
-            stream.removeListener("maximize", restored);
-            camera.removeListener("always-on-top-changed", cameraPinChanged);
-            camera.removeListener("restore", restored);
-            camera.removeListener("leave-full-screen", restored);
-            camera.removeListener("move", moved);
-            camera.removeListener("resize", moved);
-            stream.removeListener("focus", lift);
-            stream.removeListener("always-on-top-changed", lift);
-            stream.removeListener("closed", unlink);
+            unwatchStream();
+            unwatchCamera();
             state.lift = undefined;
             if (transfer !== true) returnPin();
         }
@@ -391,21 +383,15 @@ function watchCamera(parent: WebContents, key: string, camera: BrowserWindow, st
         // A new attachment supersedes the previous manual resize baseline.
         // A later drag must not advertise an older corner's dimensions.
         state.detachedFrom = undefined;
-        stream.on("move", follow);
-        stream.on("resize", follow);
-        stream.on("minimize", returnPin);
-        stream.on("restore", restored);
-        stream.on("maximize", restored);
-        camera.on("always-on-top-changed", cameraPinChanged);
-        camera.on("restore", restored);
-        camera.on("leave-full-screen", restored);
-        camera.on("move", moved);
-        camera.on("resize", moved);
-        stream.on("focus", lift);
-        stream.on("always-on-top-changed", lift);
-        stream.on("closed", unlink);
-        follow();
-        state.lift?.();
+        const unwatchStream = listen(stream, {
+            move: follow, resize: follow, minimize: returnPin, restore: restored, maximize: restored,
+            focus: lift, "always-on-top-changed": lift, closed: unlink
+        });
+        const unwatchCamera = listen(camera, {
+            "always-on-top-changed": cameraPinChanged, restore: restored, "leave-full-screen": restored,
+            move: moved, resize: moved
+        });
+        restored();
     }
     const state: CameraSnap = {
         streams,
@@ -413,18 +399,12 @@ function watchCamera(parent: WebContents, key: string, camera: BrowserWindow, st
         dispose() {
             release?.();
             settlePin();
-            camera.removeListener("will-move", start);
-            camera.removeListener("moved", finish);
-            camera.removeListener("will-resize", resize);
-            camera.removeListener("resized", resized);
-            camera.removeListener("closed", state.dispose);
+            unwatch();
         }
     };
-    camera.on("will-move", start);
-    camera.on("moved", finish);
-    camera.on("will-resize", resize);
-    camera.on("resized", resized);
-    camera.on("closed", state.dispose);
+    const unwatch = listen(camera, {
+        "will-move": start, moved: finish, "will-resize": resize, resized, closed: state.dispose
+    });
     return state;
 }
 
@@ -432,26 +412,22 @@ function syncCameraSnaps(parent: WebContents, windows: Map<string, BrowserWindow
     if (!Array.isArray(cameras) || !cameras.length || cameras.some(k => typeof k !== "string" || !k.startsWith(prefix)))
         return stopCameraSnaps(parent);
     const keys = new Set(cameras);
-    const streams = new Map<string, BrowserWindow>(), webcams = new Map<BrowserWindow, string>();
+    const streams = new Map<BrowserWindow, string>(), webcams = new Map<BrowserWindow, string>();
     for (const [key, win] of windows) {
         if (!win) continue;
         if (keys.has(key)) webcams.set(win, key);
-        else streams.set(key, win);
+        else streams.set(win, key);
     }
     if (!streams.size || !webcams.size) return stopCameraSnaps(parent);
     let snaps = cameraSnaps.get(parent)?.cameras;
     if (!snaps) {
         const active = new Map<BrowserWindow, CameraSnap>();
         const stop = () => {
-            parent.removeListener("did-navigate", stop);
-            parent.removeListener("destroyed", stop);
-            parent.removeListener("render-process-gone", stop);
+            unwatch();
             active.forEach(item => item.dispose());
             cameraSnaps.delete(parent);
         };
-        parent.on("did-navigate", stop);
-        parent.on("destroyed", stop);
-        parent.on("render-process-gone", stop);
+        const unwatch = onRendererEnd(parent, stop);
         cameraSnaps.set(parent, { cameras: active, stop });
         snaps = active;
     }
@@ -461,7 +437,7 @@ function syncCameraSnaps(parent: WebContents, windows: Map<string, BrowserWindow
     }
     for (const [cam, key] of webcams) {
         const existing = snaps.get(cam);
-        if (existing && (!existing.stream || [...streams.values()].includes(existing.stream))) {
+        if (existing && (!existing.stream || streams.has(existing.stream))) {
             existing.streams = streams;
             existing.settlePin();
             continue;
@@ -484,15 +460,16 @@ export function snapshot(event: IpcMainInvokeEvent, keys: string[], cameras: str
         const supportsStreamWindowSplit = content && (content.x > rect.x || Math.abs(content.height - rect.height) <= 2);
         const origin = splitOrigins.get(win);
         const framed = origin && rect.x === origin.x && rect.y === origin.y;
-        if (origin && !framed && !win.isFullScreen() && !win.isMinimized()) splitOrigins.delete(win);
+        const full = win.isFullScreen(), minimized = win.isMinimized();
+        if (origin && !framed && !full && !minimized) splitOrigins.delete(win);
         const edge = edges.get(win);
-        if (edge && !win.isFullScreen() && !win.isMinimized() && (!framed || Math.abs(edge.width - rect.width) > 1 || Math.abs(edge.height - rect.height) > 1))
+        if (edge && !full && !minimized && (!framed || Math.abs(edge.width - rect.width) > 1 || Math.abs(edge.height - rect.height) > 1))
             releaseEdge(win);
         const border = framed ? origin.border : 0;
         const snap = cameraSnaps.get(parent)?.cameras.get(win);
         windows.push({
             key, id: win.id, ...(supportsStreamWindowSplit && { supportsStreamWindowSplit }),
-            ...(border && { splitBorder: border }), full: win.isFullScreen(), pinned: !snap?.borrowed && win.isAlwaysOnTop(), minimized: win.isMinimized(),
+            ...(border && { splitBorder: border }), full, pinned: !snap?.borrowed && win.isAlwaysOnTop(), minimized,
             // Suppress automatic aspect correction until a native resize ends.
             // During a move the grip still needs to see a manual drag.
             ...(snap?.stream && snap.gesture !== "move" ? { attached: true } : snap?.detachedFrom && { detachedFrom: snap.detachedFrom, detachment: snap.detachment }),
@@ -591,15 +568,11 @@ function waitForMove(win: BrowserWindow, parent: WebContents) {
         function finish(current: boolean | null) {
             clearTimeout(timer);
             pendingMoves.delete(win);
-            win.removeListener("will-move", gesture);
-            win.removeListener("will-resize", gesture);
-            win.removeListener("closed", cancel);
+            unwatch();
             resolve(current);
         }
         pendingMoves.set(win, { parent, cancel });
-        win.once("will-move", gesture);
-        win.once("will-resize", gesture);
-        win.once("closed", cancel);
+        const unwatch = listen(win, { "will-move": gesture, "will-resize": gesture, closed: cancel }, true);
     });
 }
 
@@ -753,15 +726,12 @@ export async function fullscreen(event: IpcMainInvokeEvent, key: string, id: num
     await new Promise<void>((resolve, reject) => {
         const finish = () => {
             clearTimeout(timer);
-            if (full) win.removeListener("enter-full-screen", finish);
-            else win.removeListener("leave-full-screen", finish);
-            win.removeListener("closed", finish);
+            unwatch();
             resolve();
         };
         const timer = setTimeout(finish, 1600);
-        if (full) win.once("enter-full-screen", finish);
-        else win.once("leave-full-screen", finish);
-        win.once("closed", finish);
+        const eventName = full ? "enter-full-screen" : "leave-full-screen";
+        const unwatch = listen(win, { [eventName]: finish, closed: finish }, true);
         try { win.setFullScreen(full); }
         catch (error) { reject(error); finish(); }
     });

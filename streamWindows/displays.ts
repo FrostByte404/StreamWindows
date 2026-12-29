@@ -5,7 +5,7 @@ import { type Area, constrain, correctedSize, displayFor, focusAreas, type GridC
 import { generation, profile, settings } from "./profiles";
 import { clearStatus, enabled, feedback, invalidate, later, resetPulse, safely } from "./runtime";
 import { watched } from "./video";
-import { bar, bounds, desktop, getWindow, type LayoutRequest, liveDocument, nativeWindows, pinned, rendererBounds, requestPin, returning, storePin, titleVisible, tracked, windowArea, workArea } from "./windowState";
+import { bar, bounds, desktop, getWindow, type LayoutRequest, liveDocument, nativeWindows, pinned, rendererBounds, requestPin, returning, storePin, titleVisible, tracked, windowArea, windowPlacement, workArea } from "./windowState";
 
 const displayIds = new WeakMap<Area, number>();
 const displayScales = new WeakMap<Area, number>();
@@ -81,7 +81,7 @@ async function readDesktop(api: NonNullable<ReturnType<typeof desktop>>, serial:
             if (!after?.full || before?.id !== after.id) nativeOwned.delete(w);
             if (after?.full && expanded.has(w)) restoreWindow(w, false);
         }
-        if (changed) { updateDisplays(); invalidate(); }
+        if (changed) updateDisplays(true);
         resetPulse();
         return true;
     } catch {
@@ -197,9 +197,8 @@ export async function detectDisplays() {
         if (!enabled || session !== generation) return;
         if (details?.screens.length) {
             displays = details;
-            updateDisplays();
+            updateDisplays(true);
             resetPulse();
-            invalidate();
             return reportDisplays(false);
         }
     } catch { /* A permission denial is normal in some Electron builds. */ }
@@ -565,9 +564,8 @@ export function moveToDisplay(w: Window, screen: Area, interactive = false) {
 }
 export function snapshot(t: Tile, w = getWindow(t)): Slot | undefined {
     if (!w || !movable(w)) return;
-    const area = bounds(w);
-    if (!valid(area)) return;
-    return { owner: slotOwner(t), area, pin: isPinned(t, w), screen: windowArea(w) };
+    const { area, screen } = windowPlacement(w);
+    if (valid(area)) return { owner: slotOwner(t), area, pin: isPinned(t, w), screen };
 }
 export function putSlot(t: Tile, slot: Slot, position = true, request?: LayoutRequest) {
     const w = getWindow(t);
@@ -603,30 +601,38 @@ function positionOnDisplay(w: Window, original: Placement, screens: Area[], requ
 
 // Sample live ScreenDetails with the status timer so changes to the taskbar,
 // scaling or connected displays are handled while the manager is closed.
-export function updateDisplays() {
+export function updateDisplays(refresh = false) {
     if (!activeDisplayList()) return;
     const screens = monitors();
-    if (!screens.length) return;
-    const next = screens;
-    const changed = topology !== next;
-    topology = next;
+    if (!screens.length) {
+        if (refresh) invalidate();
+        return;
+    }
+    const changed = topology !== screens;
+    topology = screens;
     for (const { w } of tracked.values()) {
         if (!movable(w)) continue;
         const last = recent.get(w), missing = displaced.get(w);
-        const area = bounds(w), screen = windowArea(w);
+        let current = windowPlacement(w);
+        const { area, screen } = current;
         if (!valid(area) || !valid(screen)) continue;
-        const changedWhileOpen = last && last.topology !== next;
+        const changedWhileOpen = last && last.topology !== screens;
+        let restore: Placement | undefined;
         if (missing) {
-            if (changedWhileOpen || displayFor(missing.original.screen, screens)) positionOnDisplay(w, missing.original, screens);
+            if (changedWhileOpen || displayFor(missing.original.screen, screens)) restore = missing.original;
             else if (!sameArea(area, missing.fallback)) displaced.delete(w);
         } else if (changedWhileOpen || !displayFor(screen, screens)) {
-            const previous = last ?? { screen, area };
+            const previous = last ?? current;
             const target = displayFor(previous.screen, screens);
-            if (!target || !sameArea(target, previous.screen)) positionOnDisplay(w, previous, screens);
+            if (!target || !sameArea(target, previous.screen)) restore = previous;
         }
-        recent.set(w, { screen: windowArea(w), area: bounds(w), topology: next });
+        if (restore) {
+            positionOnDisplay(w, restore, screens);
+            current = windowPlacement(w);
+        }
+        recent.set(w, { ...current, topology: screens });
     }
-    if (changed) invalidate();
+    if (changed || refresh) invalidate();
 }
 
 // Focus mode is a temporary arrangement of the existing windows on one

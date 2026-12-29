@@ -55,6 +55,10 @@ export function bounds(w: Window): Area {
 export function windowArea(w: Window): Area {
     return measurement(w, rendererBounds(w))?.screen ?? workArea(w.screen);
 }
+export function windowPlacement(w: Window) {
+    const raw = rendererBounds(w), state = measurement(w, raw);
+    return { area: state?.area ?? raw, screen: state?.screen ?? workArea(w.screen) };
+}
 
 export function sameValues(before: readonly unknown[], after: readonly unknown[]) {
     return before.length === after.length && before.every((value, i) => value === after[i]);
@@ -102,7 +106,10 @@ export function titleVisible(area: Area, screens: Area[]) {
         && area.top >= s.top && area.top < s.top + s.height - 24);
 }
 
-export const pending = new Map<string, Tile>();
+// A late arrival and a replacement can share a key. Grids and opening
+// polls keep the original request so they never act on its replacement.
+export type Opening = { tile: Tile; hasPlan: boolean; cancelled?: boolean; deadline?: number; };
+export const pending = new Map<string, Opening>();
 
 export const tracked = new Map<string, { tile: Tile; w: Window; doc: Document; syncFullscreen: () => void; dispose: (refresh?: boolean) => void; }>();
 

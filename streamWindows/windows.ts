@@ -5,11 +5,11 @@ import * as DataStore from "@api/DataStore";
 import { health, trace } from "./diagnostics";
 import { activeDisplayList, awaitingFirstMeasurement, delayedWindows, displaced, domOwned, expanded, focusView, fullScreen, isPinned, monitors, movable, moves, moveToDisplay, pendingSizes, place, placements, placeTile, positions, putSlot, restoreWindow, scanDesktop, setPin } from "./displays";
 import { attachBorderless, fullscreen, releaseFullscreen } from "./fullscreen";
-import { type Area, focusAreas, grid, sameArea, slotOwner, type Tile, valid } from "./layout";
+import { type Area, focusAreas, grid, sameArea, type Slot, slotOwner, type Tile, valid } from "./layout";
 import { account, currentAccount, generation, profile, ready, settings } from "./profiles";
-import { enabled, invalidate, later, managerKey, notify, resetPulse, safely, scheduleSync, timers } from "./runtime";
+import { cancelLater, enabled, invalidate, later, managerKey, notify, resetPulse, safely, scheduleSync } from "./runtime";
 import { voiceChannel, watched } from "./video";
-import { bounds, desktop, detached, dispatch, firstBounds, getWindow, initialized, liveDocument, nativeWindows, participant, pending, pinned, planned, poppedOut, rendererBounds, returning, stalePopouts, storedWindow, titleVisible, tracked, windowArea, workArea } from "./windowState";
+import { bounds, desktop, detached, dispatch, firstBounds, getWindow, initialized, type LayoutRequest, liveDocument, nativeWindows, type Opening, participant, pending, pinned, planned, poppedOut, rendererBounds, returning, stalePopouts, storedWindow, titleVisible, tracked, windowArea, workArea } from "./windowState";
 
 let layoutTimer: number | undefined;
 let tilingSerial = 0;
@@ -143,7 +143,7 @@ export function returnTargets(tiles: Tile[]) {
     if (!account || currentAccount() !== account) return [];
     const channel = voiceChannel();
     const targets = new Map(tiles.map(t => [t.key, t]));
-    for (const t of pending.values()) if (t.channelId === channel) targets.set(t.key, t);
+    for (const { tile } of pending.values()) if (tile.channelId === channel) targets.set(tile.key, tile);
     for (const entry of [...tracked.values(), ...unmountedWindows.values()]) {
         if (!targets.has(entry.tile.key) && originalWindow(entry, channel)) targets.set(entry.tile.key, entry.tile);
     }
@@ -288,20 +288,15 @@ type Cancellation = {
     arrival?: { w: Window; doc: Document; };
 };
 export const cancelledOpens = new Map<string, Cancellation>();
-// A late arrival or another Pop out clears cancelledOpens by key. Keep the
-// original request's cancellation visible to any grid still waiting for it.
-const cancelledRequests = new WeakSet<Tile>();
-// A confirmed open can spend the whole opening interval in Discord's
-// queue. Allow the same return grace period as a timed-out opening.
-const openingDeadlines = new WeakMap<Tile, number>();
 export function cancelOpening(tile: Tile) {
     planned.get(tile.key)?.request?.complete(false);
     const request = pending.get(tile.key);
     const cancel = request && !getWindow(tile);
-    if (cancel) cancelledRequests.add(request);
+    if (cancel) request.cancelled = true;
     undoPending(tile);
     if (cancel && tile.channelId === voiceChannel() && currentAccount() === account) {
-        const until = Math.max(Date.now(), openingDeadlines.get(request) ?? 0) + openingTimeout;
+        // Allow a full return grace period even after a long Discord queue.
+        const until = Math.max(Date.now(), request.deadline ?? 0) + openingTimeout;
         cancelledOpens.set(tile.key, { tile, until, returned: !poppedOut(tile) });
         scheduleSync();
     }
@@ -331,7 +326,7 @@ export function onWindowChange() {
 export function onPopoutRequest(channelId: string, participantId: string) {
     const key = "DISCORD_CALL_TILE_POPOUT_" + channelId + "_" + participantId;
     const request = pending.get(key);
-    if (request) openingDeadlines.set(request, Date.now() + openingTimeout);
+    if (request) request.deadline = Date.now() + openingTimeout;
     const previous = tracked.get(key) ?? unmountedWindows.get(key) ?? closedShares.get(key);
     if (previous) rewatched.delete(previous.doc);
     closedShares.delete(key);
@@ -354,49 +349,79 @@ export function undoPending(tile: Tile) {
         dispatch("CHANNEL_RTC_RETURN_PARTICIPANT", participant(tile));
 }
 
-export function open(tile: Tile, pin: boolean, opened?: (tile: Tile, w: Window) => void) {
-    if (detached(tile) || health().length) return;
-    cancelledOpens.delete(tile.key);
-    stalePopouts.delete(tile.key);
-    const plannedPin = planned.get(tile.key)?.slot.pin;
-    pending.set(tile.key, tile);
-    const failed = () => {
-        if (pending.get(tile.key) !== tile) return;
-        cancelOpening(tile);
-        notify("A window did not open. Try the stream's built-in popout.");
+// One command shares a timer and a fresh call snapshot. A later open gets
+// its own deadline, even if it replaces a cancelled request for the same key.
+export function createOpener(pin = false, opened?: (tile: Tile, w: Window) => void) {
+    let waiting: Set<Opening>;
+    return function open(tile: Tile, slot?: Slot, request?: LayoutRequest) {
+        const outside = detached(tile);
+        if (health().length || (outside && !pending.has(tile.key))) return request?.complete(false);
+        // Apply can replace a pending slot. Never reserve slots for the rest
+        // of a batch before Discord accepts the preceding open requests.
+        if (slot) planned.set(tile.key, { slot, request });
+        if (outside) return;
+        cancelledOpens.delete(tile.key);
+        stalePopouts.delete(tile.key);
+        const opening = { tile, hasPlan: !!slot };
+        pending.set(tile.key, opening);
+        try {
+            dispatch("CHANNEL_RTC_POPOUT_PARTICIPANT", participant(tile));
+            dispatch("CALL_TILE_POPOUT_WINDOW_OPEN", participant(tile));
+            const w = opened && getWindow(tile);
+            if (w) firstBounds.set(w, rendererBounds(w));
+            waiting ??= new Set();
+            waiting.add(opening);
+            if (waiting.size === 1) later(() => verify(openingPoll), openingPoll);
+        } catch (error) {
+            cancelOpening(tile);
+            throw error;
+        }
     };
     function verify(elapsed: number) {
-        if (pending.get(tile.key) !== tile) return;
-        const w = getWindow(tile);
-        if (w && !tracked.has(tile.key) && tile.channelId === voiceChannel() && currentAccount() === account)
-            unmountedWindows.set(tile.key, { tile, w, doc: liveDocument(w)! });
-        if (!watched().some(t => t.key === tile.key)) {
-            cancelOpening(tile);
+        // An opening poll can beat the account refresh. Give it time to
+        // clear old requests, or resume if the store was briefly unavailable.
+        if (currentAccount() !== account) {
             scheduleSync();
+            later(() => verify(elapsed), openingPoll);
             return;
         }
-        if (w) {
-            pending.delete(tile.key);
-            scheduleSync();
-            opened?.(tile, w);
-            const hasDefault = profile.options.profiles && profile.friends.some(s => s.owner === slotOwner(tile));
-            const useDefault = profile.options.pinNew && !planned.has(tile.key) && !pinned.has(tile.key) && !hasDefault;
-            if (plannedPin == null && (pin || useDefault)) setPin(tile, true);
-            queueTile();
-        } else if (elapsed < openingTimeout) {
+        let live: Set<string> | undefined;
+        for (const opening of waiting) {
+            const { tile } = opening;
+            const { key } = tile;
+            if (pending.get(key) !== opening) {
+                waiting.delete(opening);
+                continue;
+            }
+            live ??= new Set(watched().map(t => t.key));
+            const w = getWindow(tile);
+            const gone = !live.has(key);
+            if (!w && !gone && elapsed < openingTimeout) continue;
+            waiting.delete(opening);
+            safely(() => {
+                if (w && !tracked.has(key) && tile.channelId === voiceChannel())
+                    unmountedWindows.set(key, { tile, w, doc: liveDocument(w)! });
+                if (gone || !w) {
+                    cancelOpening(tile);
+                    if (gone) scheduleSync();
+                    else notify("A window did not open. Try the stream's built-in popout.");
+                    return;
+                }
+                pending.delete(key);
+                scheduleSync();
+                opened?.(tile, w);
+                if (!opening.hasPlan) {
+                    const pinNew = profile.options.pinNew && !pinned.has(key) &&
+                        !(profile.options.profiles && profile.friends.some(s => s.owner === slotOwner(tile)));
+                    if (pin || pinNew) setPin(tile, true);
+                }
+                queueTile();
+            });
+        }
+        if (waiting.size) {
             const delay = Math.min(openingPoll, openingTimeout - elapsed);
             later(() => verify(elapsed + delay), delay);
-        } else failed();
-    }
-    try {
-        dispatch("CHANNEL_RTC_POPOUT_PARTICIPANT", participant(tile));
-        dispatch("CALL_TILE_POPOUT_WINDOW_OPEN", participant(tile));
-        const w = opened && getWindow(tile);
-        if (w) firstBounds.set(w, rendererBounds(w));
-        later(() => verify(openingPoll), openingPoll);
-    } catch (error) {
-        cancelOpening(tile);
-        throw error;
+        }
     }
 }
 
@@ -418,16 +443,28 @@ function tileCells(area: Area, count: number) {
     return cells.every(valid) ? cells : [];
 }
 
-export function layoutAvailability(open: (Window | undefined)[]) {
+// One synchronous read for the cards and group actions. Commands still
+// look up the live window again when the user acts.
+export function windowActions(tiles: Tile[]) {
+    const outside = new Set<Tile>();
+    let count = 0;
+    const windows = tiles.map(tile => {
+        const w = getWindow(tile);
+        if (w) count++;
+        if (detached(tile, w ?? null)) outside.add(tile);
+        return w;
+    });
+    // A pending or temporarily missing video can still belong to this call.
+    const canReturn = count ? !!account && currentAccount() === account : returnTargets([]).length > 0;
     let canTile = false;
     const focusable = new Set<Window>();
-    for (const { area, windows } of windowGroups(open)) {
-        if (tileCells(area, windows.length).length) canTile = true;
-        if (focusAreas(area, windows.length).length) {
-            for (const w of windows) focusable.add(w);
+    for (const { area, windows: group } of windowGroups(windows)) {
+        if (tileCells(area, group.length).length) canTile = true;
+        if (focusAreas(area, group.length).length) {
+            for (const w of group) focusable.add(w);
         }
     }
-    return { canTile, focusable };
+    return { windows, count, outside, canOpen: outside.size < tiles.length, canReturn, canTile, focusable };
 }
 
 export function tileWindows(tiles: Tile[], quiet = false) {
@@ -464,7 +501,7 @@ export function afterFirstMeasurement(tiles: Tile[], arrange: (ready: Tile[], pa
             const current = observed.get(tile);
             // Drop only the returned window or cancelled opening. A late
             // arrival or a replacement must not inherit the old request.
-            if ((current && returning.has(current.w)) || (request && cancelledRequests.has(request))) {
+            if ((current && returning.has(current.w)) || request?.cancelled) {
                 members.delete(tile);
                 observed.delete(tile);
                 continue;
@@ -542,15 +579,13 @@ export function queueTile() {
 
 export function cancelTiling() {
     tilingSerial++;
-    if (layoutTimer == null) return;
-    window.clearTimeout(layoutTimer);
-    timers.delete(layoutTimer);
+    cancelLater(layoutTimer);
     layoutTimer = undefined;
 }
 export function resetWindows() {
     releaseWindows();
     cancelTiling();
-    for (const tile of pending.values()) safely(() => undoPending(tile));
+    for (const { tile } of pending.values()) safely(() => undoPending(tile));
     pending.clear();
     cancelledOpens.clear();
 }
