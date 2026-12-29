@@ -1,5 +1,5 @@
 {
-  "version": "1.2.11",
+  "version": "1.2.12",
   "fixtures": {
     "LEGACY": "2a1020849545288a0d902350cad0752c8a0140c3",
     "PREVIOUS": "ef936c15c95debb784d204570eb6c0805b5fe75c",
@@ -23,6 +23,7 @@
     "PREVIEW": "eb6b2df13e30bdeaffaa8771fdedc6ebc79dae7b",
     "RELEASE128": "c1ef2c2fc65034f727f90d8e0df38eae918ae43e",
     "RELEASE129": "c6ce4250875284945f0f2e23fcfd0db01784ab24",
-    "RELEASE1210": "222ed3e7e7a5f4494cddf9effa4fcf4929a38653"
+    "RELEASE1210": "222ed3e7e7a5f4494cddf9effa4fcf4929a38653",
+    "RELEASE1211": "f0a47633959d0030512443200f3dfa367438a885"
   }
 }

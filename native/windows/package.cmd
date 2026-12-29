@@ -8,7 +8,7 @@ if not exist "%CSC%" (
     exit /b 1
 )
 if not exist dist mkdir dist
-set "TARGET=dist\StreamWindows-1.2.11-Windows.exe"
+set "TARGET=dist\StreamWindows-1.2.12-Windows.exe"
 if not exist plugin-files.txt exit /b 1
 setlocal EnableDelayedExpansion
 set "PLUGIN_RESOURCES="
@@ -20,7 +20,7 @@ for /f "usebackq delims=" %%F in ("plugin-files.txt") do set "PLUGIN_RESOURCES=!
  /out:"%TARGET%" native\windows\Installer.cs || exit /b 1
 endlocal
 pushd dist || exit /b 1
-start "" /wait ".\StreamWindows-1.2.11-Windows.exe" --smoke-test
+start "" /wait ".\StreamWindows-1.2.12-Windows.exe" --smoke-test
 if errorlevel 1 exit /b 1
 popd
 echo Created %TARGET%
