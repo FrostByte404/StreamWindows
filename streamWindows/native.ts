@@ -181,8 +181,20 @@ export function manager(event: IpcMainInvokeEvent, open: boolean, keys: string[]
 
 // Only watch a camera while the same Discord frame owns an eligible share.
 // Windows reports will-move for a user's drag, never for Tile or Apply.
-type CameraSnap = { streams: Map<string, BrowserWindow>; stream?: BrowserWindow; gesture?: "move" | "resize"; lift?: () => void; borrowed?: boolean; detachedFrom?: Area; detachment?: number; dispose(): void; };
+type CameraSnap = {
+    streams: Map<string, BrowserWindow>;
+    stream?: BrowserWindow;
+    gesture?: "move" | "resize";
+    lift?: () => void;
+    borrowed?: boolean;
+    detachedFrom?: Area;
+    detachment?: number;
+    dispose(): void;
+};
 const cameraSnaps = new WeakMap<WebContents, { cameras: Map<BrowserWindow, CameraSnap>; stop(): void; }>();
+// A cross-display split can move either end of a snap more than once.
+// Follow or detach only after the final correction or rollback.
+const splitChecks = new WeakMap<BrowserWindow, Set<() => void>>();
 function stopCameraSnaps(parent: WebContents) {
     cameraSnaps.get(parent)?.stop();
 }
@@ -255,6 +267,8 @@ function watchCamera(parent: WebContents, key: string, camera: BrowserWindow, st
         let expected = source;
         const moved = () => {
             if (placing || state.gesture || !available(camera)) return;
+            const checks = splitChecks.get(camera);
+            if (checks) { checks.add(moved); return; }
             const rect = camera.getBounds();
             if (rect.x !== expected.x || rect.y !== expected.y || rect.width !== expected.width || rect.height !== expected.height) unlink();
         };
@@ -279,6 +293,8 @@ function watchCamera(parent: WebContents, key: string, camera: BrowserWindow, st
         const follow = () => {
             if (ownedKey(parent, camera) !== key || ownedKey(parent, stream) !== streamKey) return unlink();
             if (state.gesture || stream.isMinimized() || !available(camera)) return;
+            const checks = splitChecks.get(stream);
+            if (checks) { checks.add(follow); return; }
             const rect = stream.getBounds();
             // Shrink oversized popouts proportionally, keeping a smaller webcam
             // at its original size when the stream grows again.
@@ -531,26 +547,35 @@ export function split(event: IpcMainInvokeEvent, key: string, id: number, displa
     const [minWidth, minHeight] = win.getMinimumSize?.() ?? [0, 0];
     if (bounds.width < minWidth || bounds.height < minHeight) return false;
     const crossing = screen.getDisplayMatching(rect).scaleFactor !== destination.scaleFactor;
+    const correct = (actual: Electron.Rectangle, expected: Electron.Rectangle) => {
+        if (actual.x !== expected.x || actual.y !== expected.y ||
+            actual.width !== expected.width || actual.height !== expected.height) win.setBounds(expected);
+    };
     const maximized = win.isMaximized();
-    const previous = maximized ? win.getNormalBounds() : rect;
-    if (maximized) win.unmaximize();
-    win.setBounds(bounds);
-    // Both the invisible margins and the size can change on a DPI transition.
-    // Remeasure once on arrival, before a later drag can intervene.
-    if (crossing) {
-        const actual = win.getBounds();
-        if (screen.getDisplayMatching(actual).id === display) {
+    const previous = maximized && crossing ? win.getNormalBounds() : rect;
+    const checks = crossing ? new Set<() => void>() : undefined;
+    if (checks) splitChecks.set(win, checks);
+    try {
+        if (maximized) win.unmaximize();
+        win.setBounds(bounds);
+        // Windows can scale the first write using the old display's DPI.
+        // Remeasure once on arrival, including on a rejected move back.
+        const actual = crossing && win.getBounds();
+        if (actual && screen.getDisplayMatching(actual).id === display) {
             border = splitBorder(win, actual, resizeFrame);
             bounds = frame(border);
             if (bounds.width < minWidth || bounds.height < minHeight) {
-                // A smaller invisible margin can make the same cell infeasible.
-                // Restore the previous tile and leave its frame conversion intact.
                 win.setBounds(previous);
+                correct(win.getBounds(), previous);
                 if (maximized) win.maximize();
                 return false;
             }
-            if (actual.x !== bounds.x || actual.y !== bounds.y ||
-                actual.width !== bounds.width || actual.height !== bounds.height) win.setBounds(bounds);
+            correct(actual, bounds);
+        }
+    } finally {
+        if (checks) {
+            splitChecks.delete(win);
+            for (const check of checks) check();
         }
     }
     if (border) {

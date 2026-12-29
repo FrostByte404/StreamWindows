@@ -2909,18 +2909,22 @@ for (const readWhileFullscreen of [false, true]) test("simulated call · keep th
     assert.deepEqual(await current(), cell);
 });
 
+function framedInsets(win) {
+    win.getContentBounds = () => {
+        const { x, y, width, height } = win.getBounds();
+        const side = x < 0 ? 7 : 8;
+        return { x: x + side, y: y + 32, width: width - 2 * side, height: height - 32 - side };
+    };
+}
+
 async function framedDisplays(t, scale) {
     const { c, cam } = await cameraPair(t);
     const home = display(70, 0, 0, [2560, 1392], 1);
     const source = display(41, -2560, 0, [2560 * scale, 1392 * scale], scale);
     c.displays.splice(0, c.displays.length, home, source);
     cam.setBounds({ x: -900, y: 80, width: 500, height: 320 });
-    cam.getContentBounds = () => {
-        const { x, y, width, height } = cam.getBounds();
-        const side = x < 0 ? 7 : 8;
-        return { x: x + side, y: y + 32, width: width - 2 * side, height: height - 32 - side };
-    };
-    return { cam, api: c.desk.helper, key: windowKey(camera), home, source };
+    framedInsets(cam);
+    return { c, cam, api: c.desk.helper, key: windowKey(camera), home, source };
 }
 
 for (const scale of [1.75, 2]) test("simulated call · framed split reads the destination inset after moving from " + scale, async t => {
@@ -2931,15 +2935,46 @@ for (const scale of [1.75, 2]) test("simulated call · framed split reads the de
     assert.deepEqual(snap.windows[0].area, { left: 1280, top: 0, width: 1280, height: 1392 });
 });
 
-test("simulated call · a smaller destination inset cannot strand a tile below minimum width", async t => {
+for (const maximized of [false, true]) test("simulated call · a smaller destination inset restores a rejected tile, maximized=" + maximized, async t => {
     const { cam, api, key, home, source } = await framedDisplays(t, 1.75);
     assert.ok(await api.split(key, cam.id, home.id, "right"));
     cam.getMinimumSize = () => [1293, 100];
     const before = cam.getBounds();
+    let full = maximized;
+    cam.isMaximized = () => full;
+    cam.getNormalBounds = cam.getBounds;
+    cam.unmaximize = () => { full = false; };
+    cam.maximize = () => { full = true; };
+    const set = cam.setBounds;
+    cam.setBounds = rect => {
+        const scale = cam.getBounds().x < 0 ? 1.75 : 1;
+        const ratio = scale / (rect.x < 0 ? 1.75 : 1);
+        set({ ...rect, width: Math.round(rect.width * ratio), height: Math.round(rect.height * ratio) });
+    };
     assert.equal(await api.split(key, cam.id, source.id, "left"), false);
-    assert.deepEqual(cam.getBounds(), before);
+    assert.equal(cam.isMaximized(), maximized);
+    assert.deepEqual(cam.getNormalBounds(), before);
     const snap = await api.snapshot([key]);
     assert.deepEqual(snap.windows[0].area, { left: 1280, top: 0, width: 1280, height: 1392 });
+});
+
+for (const video of [camera, screen]) test("simulated call · a rejected split keeps the camera attached when moving " + video, async t => {
+    const { c, cam, api, source } = await framedDisplays(t, 1.75);
+    const stream = c.pop(screen), moving = c.pop(video), key = windowKey(video);
+    framedInsets(stream);
+    c.click("Pin", c.card(screen));
+    await c.advance(700);
+    Object.assign(source, display(source.id, -640, 0, [1120, 840], 1.75));
+    cam.getMinimumSize = () => [350, 100];
+    moving.getMinimumSize = () => [333, 100];
+    cam.setBounds({ x: 1610, y: 400, width: 380, height: 210 });
+    cam.dragTo(240, 160);
+    assert.ok(follows(cam, stream) && cam.pinned);
+    assert.equal(await api.split(key, moving.id, source.id, "left"), false);
+    assert.ok(follows(cam, stream) && cam.pinned);
+    moving.getMinimumSize = () => [180, 100];
+    assert.ok(await api.split(key, moving.id, source.id, "left"));
+    assert.ok(!follows(cam, stream) && !cam.pinned);
 });
 
 test("simulated call · thin frameless popouts do not reserve a nonexistent painted border", async t => {
@@ -3205,6 +3240,22 @@ async function pinnedPair(t) {
     assert.ok(stream.pinned && cam.pinned);
     return pair;
 }
+
+test("simulated call · retry a Discord pin after the camera disappeared during confirmation", async t => {
+    const { c, cam } = await pinnedPair(t);
+    c.discordPin(camera, true);
+    await c.advance(175);
+    c.windows.delete(windowKey(camera));
+    c.popouts.emit();
+    await c.advance(75);
+    c.windows.set(windowKey(camera), cam);
+    c.popouts.emit();
+    await c.advance(700);
+    c.discordPin(camera, true);
+    await c.advance(800);
+    cam.dragTo(1640, 420);
+    assert.ok(cam.pinned);
+});
 
 for (const explicit of [false, true]) test("simulated call · minimize a pinned share, explicit camera pin=" + explicit, async t => {
     const { c, stream, cam } = await pinnedPair(t);
