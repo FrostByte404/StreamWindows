@@ -6,7 +6,7 @@ import { ApplicationStreamingStore, ChannelRTCStore, PopoutWindowStore, React, S
 
 import { onChange, onKey, openManager, patch, queueAutoOpen, resume, startController, stopController } from "./controller";
 import { onPinRequest } from "./displays";
-import { settings } from "./profiles";
+import { hostSettings, settings } from "./profiles";
 import { enabled } from "./runtime";
 import { onPopoutRequest, onStreamWatch, onWindowChange } from "./windows";
 
@@ -15,7 +15,7 @@ export default definePlugin({
     description: "Open screen shares and live cameras in separate windows, pin videos or arrange windows by monitor.",
     authors: [{ name: "StreamWindows", id: 0n }],
     tags: ["Media", "Utility"],
-    settings,
+    settings: hostSettings,
     settingsAboutComponent: () => React.createElement("button", {
         type: "button", onClick: openManager,
         style: { padding: "10px 16px", borderRadius: 8, background: "#a8b2ff", color: "#161932", fontWeight: 600, cursor: "pointer" }

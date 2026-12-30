@@ -2890,6 +2890,34 @@ test("a stale native snapshot does not confer ownership of an external fullscree
     f.plugin.stop();assert.equal(active,true);
 });
 
+for (const retry of ["same account", "other account", "already migrated"]) test("migration marker unavailable then " + retry, async () => {
+    const db = new Map();
+    let unavailable = true;
+    const f = fixture(false, db, "Win32", ctx => {
+        ctx.plugin.settings.store.autoOpen = true;
+        ctx.DataStore.get = async key => {
+            if (unavailable) throw Error("Local storage unavailable");
+            if (key === "StreamWindows:accountOptions") return retry === "already migrated";
+        };
+    });
+    const model = inside(f, "model");
+    await settled();
+    f.flush();
+    assert.equal(model.config.autoOpen, false, "Do not enable an unverified setting");
+    assert.equal(f.plugin.settings.store.autoOpen, true, "Keep the original until migration is resolved");
+    assert.equal(db.size, 0);
+    f.plugin.stop();
+    if (retry === "other account") f.ctx.UserStore.getCurrentUser = () => ({ id: "second" });
+    unavailable = false;
+    f.plugin.start();
+    await settled();
+    f.flush();
+    assert.equal(model.config.autoOpen, retry === "same account");
+    assert.equal(db.has("StreamWindows:manager:self"), retry === "same account");
+    assert.equal(db.has("StreamWindows:manager:second"), false);
+    f.plugin.stop();
+});
+
 test("a failed first profile read preserves unmigrated settings only for the original account", async () => {
     const db = new Map();
     const f = fixture(false, db, "Win32", ctx => {

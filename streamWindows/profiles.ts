@@ -81,7 +81,7 @@ function readProfile(data: Partial<Profile>): Profile {
 function hostOption(key: keyof Behavior, description: string) {
     return { type: OptionType.BOOLEAN, description, default: behaviorDefaults[key], onChange: hostChanged } as const;
 }
-export const settings = definePluginSettings({
+export const hostSettings = definePluginSettings({
     borderless: hostOption("borderless", "Keep the title bar visible until fullscreen. Double-click the video or use the fullscreen shortcut."),
     compactBar: hostOption("compactBar", "With Borderless enabled, replace the title bar with a top-center drag handle. It hides after 1.5 seconds without pointer movement."),
     remember: hostOption("remember", "Remember the last window size and position for each stream in this call across sessions."),
@@ -90,6 +90,13 @@ export const settings = definePluginSettings({
     autoTile: hostOption("autoTile", "Tile windows on each monitor when popouts open or close. This overrides saved positions.")
 });
 
+// A first login may have legacy options, or the host may still mirror the
+// previous account. Use neutral values until ownership is known. Do not
+// overwrite the only legacy copy just to mask it during a failed read.
+let unverified: { owner: string; store: Behavior; } | undefined;
+export const settings = {
+    get store() { return unverified?.store ?? hostSettings.store; }
+};
 let syncingOptions = false, migrated = false;
 export function behavior() {
     const result = { ...behaviorDefaults };
@@ -116,34 +123,35 @@ export function currentAccount() {
     catch { fault("getCurrentUser"); return ""; }
 }
 export function loadProfile() {
-    const signedOut = !account;
+    const previous = account;
     const id = account = currentAccount(), version = ++generation;
     ready = readOnly = false;
     profile = freshProfile();
     // Discord may start before UserStore is ready. Leave the legacy values
     // in their original store until there is an account to migrate them to.
     // A real logout still clears the previous account's mirrored settings.
-    if (!id && signedOut) return;
+    if (!id && !previous) return;
     // Mirror the host settings UI into each account's existing profile.
     // Import legacy global values once, before another account can use them.
+    const first = !previous || unverified?.owner === id;
+    unverified = undefined;
     const legacy = behavior();
     const hasLegacy = behaviorKeys.some(key => legacy[key] !== behaviorDefaults[key]);
-    if (hasLegacy) applyBehavior(behaviorDefaults);
+    const candidate = first && !migrated && hasLegacy;
+    if (candidate) unverified = { owner: id, store: { ...behaviorDefaults } };
+    else if (hasLegacy) applyBehavior(behaviorDefaults);
     if (!id) return;
     Promise.allSettled([DataStore.get<Profile>("StreamWindows:manager:" + id),
         DataStore.get<boolean>(migrationKey)]).then(([saved, migration]) => {
         if (version !== generation || !enabled) return;
         if (migration.status === "rejected") throw migration.reason;
         migrated = migrated || !!migration.value;
-        if (saved.status === "rejected") {
-            // Only a confirmed first migration can reuse the legacy global
-            // options. Never mirror another signed-in account after a failure.
-            if (signedOut && !migrated && hasLegacy) applyBehavior(legacy);
-            throw saved.reason;
-        }
+        unverified = undefined;
+        if (candidate && migrated) applyBehavior(behaviorDefaults);
+        if (saved.status === "rejected") throw saved.reason;
         const data = saved.value;
         if (data) profile = readProfile(data);
-        const importing = !data?.behavior && !migrated && hasLegacy;
+        const importing = !data?.behavior && !migrated && candidate;
         if (data?.behavior) applyBehavior(profile.behavior);
         else if (importing) applyBehavior(legacy);
         ready = true;

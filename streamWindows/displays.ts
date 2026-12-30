@@ -324,6 +324,7 @@ export function placeTile(w: Window, cell: Area, screen: Area, request?: LayoutR
     let waitingForScale: Area | undefined;
     const scaleDeadline = Date.now() + 2000;
     let corrected = false;
+    let confirmInset: (() => Promise<boolean>) | undefined;
     const finish = (ok: boolean) => request?.complete(ok);
     const current = () => enabled && generation === session && placements.get(w) === target &&
         liveDocument(w) === doc && !returning.has(w) && (!request || request.current());
@@ -407,6 +408,18 @@ export function placeTile(w: Window, cell: Area, screen: Area, request?: LayoutR
         }
 
         canCross = false;
+        // An occluded popout can report the main window's bounds until
+        // splitting reveals it. Correct once using that popout's own frame,
+        // and only if the first split is still exactly where we put it.
+        if (confirmInset && state && sameArea(actual, cell)) {
+            const measured = nativeWindows.get(w);
+            if (measured?.id === state.id && !measured.splitBorder && resizeFrame(measured)) {
+                const apply = confirmInset;
+                confirmInset = undefined;
+                commitNative(state.id, apply);
+                return;
+            }
+        }
         // Windows can apply resizeTo at the source scale and clamp to the
         // source work area before moveTo lands. A DPI transition can also
         // shift the origin by a frame inset. Only accept that shift on first
@@ -530,7 +543,10 @@ export function placeTile(w: Window, cell: Area, screen: Area, request?: LayoutR
     if (split && id != null && state?.area && needsNativeFrame(state)) {
         const shape = gridCell && gridCell.count <= maxGridCount ? gridCell : templateSplit(screen, cell, !!api.dockCamera);
         if (shape) {
-            return commitNative(state.id, () => split(state.key, state.id, id, shape, resizeFrame(state)));
+            const inset = resizeFrame(state);
+            if (!inset && state.supportsStreamWindowSplit)
+                confirmInset = () => split(state.key, state.id, id, shape, true);
+            return commitNative(state.id, () => split(state.key, state.id, id, shape, inset));
         }
     }
     if (!send()) {

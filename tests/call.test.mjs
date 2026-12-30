@@ -3371,6 +3371,33 @@ test("regression131 · Apply waits for Chromium to publish the visible resize fr
     assert.deepEqual(frames(), [[0, 0, 1280, 1392], [1280, 0, 1280, 1392]]);
 });
 
+// A fully occluded Electron window can report its opener until the first
+// placement actually uncovers it. No amount of polling reveals the inset.
+for (const index of [0, 1]) for (const manual of [false, true])
+    test("regression131 · late frame after split, window " + index + ", manual resize=" + manual, async t => {
+        const group = await groupCall(t, 2);
+        const { c } = group;
+        const open = c.desk.open;
+        let order = 0;
+        c.desk.open = (...args) => {
+            const win = open(...args);
+            if (order++ === index) {
+                win.setBounds({ x: 1020, y: 526, width: 520, height: 340 });
+                const host = c.doc.defaultView;
+                for (const prop of ["screenX", "screenY", "outerWidth", "outerHeight"]) win.w[prop] = host[prop];
+            }
+            return win;
+        };
+        c.click("Pop out all");
+        await c.advance(1150);
+        const win = group.windows[index];
+        const next = { ...win.getBounds(), width: 937 };
+        if (manual) win.setBounds(next);
+        await c.advance(6000);
+        if (manual) assert.deepEqual(win.getBounds(), next, "A manual resize takes precedence");
+        else assert.deepEqual(group.frames(), [[0, 0, 1280, 1392], [1280, 0, 1280, 1392]]);
+    });
+
 for (const index of [0, 1]) for (const change of [1, 200]) test("regression131 · resize before fresh grid, window " + index + ", width change " + change, async t => {
     const { c, windows, frames } = await freshGroup(t, 2, { wait: 300 });
     const before = windows[index].getBounds();
