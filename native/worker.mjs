@@ -6,8 +6,8 @@ import { basename, dirname, join, resolve, isAbsolute } from "node:path";
 import { pathToFileURL } from "node:url";
 import { spawnSync } from "node:child_process";
 import {
-    acquireLock, base, buildDesktop, checkoutClient, clientRevision, clients, clone, currentVersion,
-    inspect, latestClient, managed, rendererPath, snapshotAction, verifyRenderer
+    acquireLock, base, buildDesktop, canRestore, ChangedBuild, checkoutClient, clientRevision, clients, clone, currentVersion,
+    inspect, latestClient, managed, rendererPath, rollbackVersion, snapshotAction, verifyRenderer
 } from "../installer.mjs";
 
 const denied = e => ["EPERM", "EACCES"].includes(e.code);
@@ -288,11 +288,13 @@ export function reviewClient(folder, name, parent = join(base, "clients"), lates
 
 function checkUnchanged(root, name, before) {
     const current = snapshotClient(root, name);
+    const detected = current.plugin;
     // New installers relabel older test builds. Their exact plugin and
     // distribution hashes must still match the original manifest.
     if (current.plugin.split("-")[0] === before.plugin) current.plugin = before.plugin;
     if (JSON.stringify(current) !== JSON.stringify(before))
-        throw Error("The client changed during setup. Review the selected build again.");
+        throw new ChangedBuild("The client changed during setup. Review the selected build again.");
+    return detected;
 }
 
 function swapClient(root, replacement, saved, verify, move = renameSync) {
@@ -325,7 +327,8 @@ export function updateClient(folder, name, from, revision, options = {}) {
         return;
     }
     const storage = mkdtempSync(join(parent, ".sw-" + basename(root) + "-" + Date.now() + "-"));
-    const next = join(storage, "candidate"), saved = join(storage, "previous");
+    const eligible = canRestore(before.plugin);
+    const next = join(storage, "candidate"), saved = join(storage, eligible ? "previous" : "retired");
     progress("download");
     console.log("Staging update in " + storage);
     (options.checkout ?? checkoutClient)(name, next, revision);
@@ -345,7 +348,7 @@ export function updateClient(folder, name, from, revision, options = {}) {
     progress("switch");
     console.log("Verifying the new client and retaining the previous build…");
     swapClient(root, next, saved, () => checkUnchanged(root, name, after), options.move);
-    console.log("Previous client: " + saved);
+    console.log((eligible ? "Previous client: " : "Retired client files: ") + saved);
     console.log(name + " updated to " + revision.slice(0, 10) + ". Restart Discord to try it.");
 }
 
@@ -353,20 +356,42 @@ export function restoreClient(folder, name, parent = join(base, "clients"), prog
     progress("restore");
     const root = managedRoot(folder, name, parent);
     const prefix = ".sw-" + basename(root) + "-";
-    const storage = readdirSync(parent).filter(item => item.startsWith(prefix)
+    const snapshots = readdirSync(parent).filter(item => item.startsWith(prefix)
         && /^[0-9]{13}-[a-zA-Z0-9]{6}$/.test(item.slice(prefix.length)))
-        .sort().reverse().map(item => join(parent, item))
-        .find(dir => lstatSync(dir).isDirectory() && lstatSync(join(dir, "previous"), { throwIfNoEntry: false })?.isDirectory());
-    if (!storage) throw Error("No previous managed client build is available for this folder.");
-    const saved = join(storage, "previous"), manifest = join(storage, "snapshot.json");
-    regular(manifest);
-    const before = JSON.parse(readFileSync(manifest, "utf8"));
+        .sort().reverse();
     console.log("Verifying the saved client and plugin…");
-    checkUnchanged(saved, name, before);
-    // Retain the replaced tree too, including any edits made after updating.
-    swapClient(root, saved, join(storage, "replaced"), () => checkUnchanged(root, name, before));
-    console.log("Replaced files retained in " + storage);
-    console.log("Restored " + name + " " + before.revision.slice(0, 10) + " with StreamWindows " + before.plugin + ". Restart Discord.");
+    let skipped = 0;
+    for (const item of snapshots) {
+        const storage = join(parent, item), saved = join(storage, "previous"), manifest = join(storage, "snapshot.json");
+        let before;
+        try {
+            if (!lstatSync(storage).isDirectory() || !lstatSync(saved, { throwIfNoEntry: false })?.isDirectory()) continue;
+            const info = lstatSync(manifest);
+            if (!info.isFile() || info.nlink !== 1 || info.size > 65536) throw new ChangedBuild("Invalid snapshot manifest.");
+            before = JSON.parse(readFileSync(manifest, "utf8"));
+            if (typeof before?.plugin !== "string") throw new ChangedBuild("Missing plugin version.");
+            // Older installers wrote bare versions even for previews. Verify the real
+            // files before switching and again inside the reversible swap.
+            if (![rollbackVersion, rollbackVersion + "-stable", currentVersion].includes(before.plugin)) continue;
+            if (!canRestore(checkUnchanged(saved, name, before))) continue;
+        } catch (error) {
+            // An access, I/O or Git failure must not silently select an older revision.
+            if (!(error instanceof ChangedBuild || error instanceof SyntaxError || error.code === "ENOENT")) throw error;
+            skipped++;
+            console.warn("Skipping an incomplete or changed client backup: " + item);
+            continue;
+        }
+        // Once a switch starts, any failure must stop the operation.
+        swapClient(root, saved, join(storage, "replaced"), () => {
+            if (!canRestore(checkUnchanged(root, name, before))) throw Error("Unsupported plugin rollback.");
+        });
+        console.log("Replaced files retained in " + storage);
+        if (skipped) console.log("Skipped " + skipped + " incomplete or changed client backups.");
+        console.log("Restored " + name + " " + before.revision.slice(0, 10) + " with StreamWindows " + before.plugin + ". Restart Discord.");
+        return;
+    }
+    throw Error("No previous managed client build with StreamWindows " + rollbackVersion + " or " + currentVersion + " is available."
+        + (skipped ? " Some backups were incomplete or changed." : ""));
 }
 
 
@@ -462,7 +487,7 @@ export function main(config = process.env) {
         link: "Connection verified. Reopen Discord and enable StreamWindows in Plugins.",
         build: "Build verified. Discord was left unchanged.",
         remove: "Plugin removed from this build. The client mod is still installed.",
-        rollback: "Version 0.3.0 restored in this build. Restart Discord."
+        rollback: "Version " + rollbackVersion + " restored in this build. Restart Discord."
     };
     console.log(done[action]);
 }

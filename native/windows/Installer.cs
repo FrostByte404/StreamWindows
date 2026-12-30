@@ -53,15 +53,16 @@ sealed class Installer : Form
         } catch(IOException) {} catch(UnauthorizedAccessException) {}
     }
     static readonly string[] Modes = { "install", "link", "build", "remove", "rollback", "client", "restore" };
-    static readonly string[] Tasks = { "Install or update", "Repair connection", "Build only", "Remove plugin", "Restore 0.3.0", "Update client", "Restore previous" };
+    const string RollbackVersion = "1.3.0";
+    static readonly string[] Tasks = { "Install or update", "Repair connection", "Build only", "Remove plugin", "Restore " + RollbackVersion, "Update client", "Restore previous" };
     static readonly string[] Hints = {
         "Build from source. Connect Discord only if it isn't already using this build.",
         "Connect a verified existing build without reinstalling dependencies or rebuilding.",
         "Rebuild only this source. If Discord uses it, restart Discord afterward.",
         "Remove StreamWindows from this build. Other plugins and the client mod stay in place.",
-        "Rebuild from a verified 0.3.0 backup. Requires an existing 1.3.1 installation.",
-        "Check the latest client code and build separately. The current managed build is saved.",
-        "Restore the full build saved before the last client update. Keep the replaced files."
+        "Rebuild from a verified " + RollbackVersion + " backup. Requires an unchanged 1.3.1 installation.",
+        "Build separately. Only StreamWindows " + RollbackVersion + " and the current release qualify for restore.",
+        "Restore the last verified client with StreamWindows " + RollbackVersion + " or 1.3.1. Keep the replaced files."
     };
     // The native button and combo box still own focus, keyboard input and accessibility.
     // Only the closed surfaces are painted here. High Contrast uses the system controls.
@@ -661,6 +662,8 @@ sealed class Installer : Form
         Run(start,EventArgs.Empty);
         if(waiting || busy || SourcePath!=second || !start.Text.StartsWith("Repair"))
             throw new InvalidOperationException("Check again must preserve the target and wait for confirmation.");
+        task.SelectedIndex=4;
+        if(locate.Enabled || discord.Enabled || !start.Text.StartsWith("Restore " + RollbackVersion)) throw new InvalidOperationException("Plugin restore selection failed.");
         task.SelectedIndex=6;
         if(locate.Enabled || discord.Enabled || !start.Text.StartsWith("Restore previous")) throw new InvalidOperationException("Restore selection failed.");
         standardMode.Checked=true;
@@ -1052,7 +1055,7 @@ sealed class Installer : Form
             State("Choose an existing build",true);
             advice.Text=Mode=="remove" ? "To remove StreamWindows, select the "+mod.Text+" folder that contains it." :
                 Mode=="link" ? "Choose the verified "+mod.Text+" build you want to connect to Discord." :
-                Mode=="rollback" ? "Choose the "+mod.Text+" folder with StreamWindows 1.3.1 and a saved 0.3.0 copy." :
+                Mode=="rollback" ? "Choose the "+mod.Text+" folder with StreamWindows 1.3.1 and a saved "+RollbackVersion+" copy." :
                 "Choose the managed "+mod.Text+" folder you want to "+(Mode=="client"?"update.":"restore.");
         } else if(NeedsDiscord) {
             State("Choose a Discord installation",true);

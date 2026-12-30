@@ -136,8 +136,8 @@ Quit Discord first. In Advanced, select the same client and source folder you us
 | **Build only** | Rebuilds the selected source without changing Discord’s files. An already connected client loads the result on restart. Use a separate checkout for isolated testing. |
 | **Remove plugin** | Removes recognized StreamWindows files and rebuilds. Keeps the client and other plugins installed. |
 | **Update client** | Review the latest upstream revision and build a new managed copy with the bundled StreamWindows plugin. Quit Discord first. |
-| **Restore previous** | Recover the complete saved build from before an **Update client** operation without downloading or rebuilding the client. |
-| **Restore 0.3.0** | Rebuilds from a verified 0.3.0 plugin backup for the same client. Requires an unchanged 1.3.1 plugin. The client version and Discord settings stay in place. |
+| **Restore previous** | Restore the most recent eligible **Update client** snapshot offline. It must contain verified v1.3.0 or the exact current build. |
+| **Restore 1.3.0** | Rebuild from all 17 verified v1.3.0 source files for the same client. Requires an unchanged 1.3.1 plugin. The client version and Discord settings stay in place. |
 
 If another modification is detected, use its own installer to remove it before reconnecting. If setup refuses to overwrite edited plugin files, keep a copy of your changes and use a separate trusted checkout.
 
@@ -153,6 +153,8 @@ If another modification is detected, use its own installer to remove it before r
 
 ## Logs and backups
 
-Open `%LOCALAPPDATA%\StreamWindows` in File Explorer. Look in `clients` for managed source copies, `tools` for build tools, `logs` for graphical installer logs and `backups` for previous plugin and build files when available. A failed build attempts to restore the previous plugin and bundle.
+Keep the `backups` folder on a regular local path. Setup refuses to write recovery files through a junction or symbolic link. If you relocated this folder, preserve its contents and restore a regular directory at the original location before running setup.
+
+Open `%LOCALAPPDATA%\StreamWindows` in File Explorer. Look in `clients` for managed source copies, `tools` for build tools, `logs` for graphical installer logs and `backups` for previous plugin and build files when available. A failed build attempts to restore the files that were in place before setup, even during an upgrade from an older version. Older releases and previews are excluded from manual restore. Setup keeps their recovery files under `retired-` backup names or in a `retired` client folder.
 
 When [reporting an issue](https://github.com/FrostByte404/StreamWindows/issues/new/choose), include your Windows version, client revision if known, plugin version, installation method and first error. For popouts, add the video counts, scaling on each display and steps to reproduce. Omit names, IDs, private paths, tokens and call media. Review any diagnostic excerpt before posting.

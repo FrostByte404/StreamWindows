@@ -43,8 +43,8 @@ export function check(load = read) {
     expect("streamWindows/diagnostics.ts", 'version = "' + v + '"', "SW_RENDERER_" + marker);
     expect("streamWindows/native.ts", "SW_NATIVE_" + marker);
     expect("streamWindows/ui.tsx", "StreamWindows " + v);
-    expect("native/windows/Installer.cs", 'AssemblyVersion("' + v + '.0")', 'new Version("' + v + '")');
-    expect("installer.mjs", 'export const currentVersion = "' + v + '";');
+    expect("native/windows/Installer.cs", 'AssemblyVersion("' + v + '.0")', 'new Version("' + v + '")', 'const string RollbackVersion = "1.3.0";');
+    expect("installer.mjs", 'export const currentVersion = "' + v + '";', 'export const rollbackVersion = "1.3.0";');
     expect("native/worker.mjs", "snapshotAction(plugin)", "after.plugin !== currentVersion");
     expect("native/test.mjs", "SW_RENDERER_" + marker, "SW_NATIVE_" + marker);
     expect("native/TESTING.md", "SW_RENDERER_" + marker);
@@ -138,7 +138,7 @@ function prepare(manifest, next) {
     edit("native/TESTING.md", text => replaceOnce(text, "Test upgrades from ", "Test upgrades from v" + old + ", "));
     edit("docs/development.md", text => {
         const anchor = "| `STREAMWINDOWS_PREVIEW`";
-        return replaceOnce(text, anchor, "| `STREAMWINDOWS_RELEASE" + previous + "` | `" + sha.slice(0, 7) + "` | v" + old + " Windows upgrade and restore |\n" + anchor);
+        return replaceOnce(text, anchor, "| `STREAMWINDOWS_RELEASE" + previous + "` | `" + sha.slice(0, 7) + "` | v" + old + " Windows upgrade and failed-update recovery |\n" + anchor);
     });
     fixtures["RELEASE" + previous] = sha;
     updates.set("release.json", JSON.stringify({ version: next, fixtures }, null, 2) + "\n");

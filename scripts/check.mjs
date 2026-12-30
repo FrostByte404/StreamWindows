@@ -110,7 +110,7 @@ try {
     if (full && availableParallelism() >= files.length + 2) {
         // Both workers read the same immutable history but own their Git repositories.
         // Complementary filters on the same file also cover new and renamed tests.
-        const history = "^(?:upgrade restores |(?:Vencord|Equicord) (?:updates and restores|upgrades and restores|updates only) )";
+        const history = "^(?:upgrade restores |(?:Vencord|Equicord) (?:updates and retires|upgrades and (?:checks|retires)|updates only) )";
         tasks.push(run("Migrations", ["native/test.mjs"], ["--test-name-pattern=" + history]));
         tasks.push(run("Installer", ["native/test.mjs"], ["--test-skip-pattern=" + history]));
     } else if (full) files.push("native/test.mjs");
@@ -124,7 +124,7 @@ try {
     // Minimum complete Windows groups in this revision, including the
     // conditional DOM, browser and installer registrations.
     if (strict) {
-        const expected = counts.length === 1 ? [1196] : [92, 133, 971];
+        const expected = counts.length === 1 ? [1210] : [92, 147, 971];
         if (counts.some((n, i) => n < expected[i]))
             throw Error("Incomplete Windows suite. Expected at least " + expected + ", got " + counts);
     }

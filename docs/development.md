@@ -50,7 +50,7 @@ Run these commands from the project root as your normal user. The command-line s
 4. If Discord already uses this checkout, answer **N** at the final installer prompt and restart Discord completely. Otherwise, quit Discord and answer **Y** to apply the build. Use only one client modification per Discord installation.
 5. Reopen Discord and enable **StreamWindows** on the client’s **Plugins** page. Keep the active checkout in place.
 
-Use a separate checkout when testing. Existing checkouts retain other user plugins and their current upstream revision. For upgrades from older releases, see [backups and recovery](setup.md#update-repair-or-remove). If a verified 0.3.0 backup is available for the selected client and the bundled plugin version is installed, choose **R** when offered to rebuild the older plugin.
+Use a separate checkout when testing. Existing checkouts retain other user plugins and their current upstream revision. For upgrades from older releases, see [backups and recovery](setup.md#update-repair-or-remove). With the exact current plugin installed and a verified v1.3.0 backup for the selected client, choose **R** to rebuild v1.3.0. Older versions and previews remain upgrade fixtures. Only a failed transaction may restore its original files regardless of version.
 
 ## Project map
 
@@ -240,19 +240,19 @@ The bare command skips tests when optional inputs are absent. For manual runs, p
 | `STREAMWINDOWS_RELEASE113` | `cdab809` | v1.1.3 release with all 17 plugin files |
 | `STREAMWINDOWS_RELEASE114` | `99a1d1e` | v1.1.4 release before the fullscreen listener fix |
 | `STREAMWINDOWS_RELEASE115` | `4ee7481` | v1.1.5 release before the manager and installer redesign |
-| `STREAMWINDOWS_RELEASE120` | `3a6c88a` | v1.2.0 Windows upgrade and restore |
-| `STREAMWINDOWS_RELEASE121` | `615732c` | v1.2.1 Windows upgrade and restore |
-| `STREAMWINDOWS_RELEASE122` | `2596aeb` | v1.2.2 Windows upgrade and restore |
-| `STREAMWINDOWS_RELEASE123` | `ef493a7` | v1.2.3 Windows upgrade and restore |
-| `STREAMWINDOWS_RELEASE124` | `cc42d74` | v1.2.4 Windows upgrade and restore |
-| `STREAMWINDOWS_RELEASE125` | `d676827` | v1.2.5 Windows upgrade and restore |
-| `STREAMWINDOWS_RELEASE126` | `d8c59a5` | v1.2.6 Windows upgrade and restore |
-| `STREAMWINDOWS_RELEASE127` | `28fbc10` | v1.2.7 Windows upgrade and restore |
-| `STREAMWINDOWS_RELEASE128` | `c1ef2c2` | v1.2.8 Windows upgrade and restore |
-| `STREAMWINDOWS_RELEASE129` | `c6ce425` | v1.2.9 Windows upgrade and restore |
-| `STREAMWINDOWS_RELEASE1210` | `222ed3e` | v1.2.10 Windows upgrade and restore |
-| `STREAMWINDOWS_RELEASE1211` | `f0a4763` | v1.2.11 Windows upgrade and restore |
-| `STREAMWINDOWS_RELEASE1212` | `fa61ba2` | v1.2.12 Windows upgrade and restore |
+| `STREAMWINDOWS_RELEASE120` | `3a6c88a` | v1.2.0 Windows upgrade and failed-update recovery |
+| `STREAMWINDOWS_RELEASE121` | `615732c` | v1.2.1 Windows upgrade and failed-update recovery |
+| `STREAMWINDOWS_RELEASE122` | `2596aeb` | v1.2.2 Windows upgrade and failed-update recovery |
+| `STREAMWINDOWS_RELEASE123` | `ef493a7` | v1.2.3 Windows upgrade and failed-update recovery |
+| `STREAMWINDOWS_RELEASE124` | `cc42d74` | v1.2.4 Windows upgrade and failed-update recovery |
+| `STREAMWINDOWS_RELEASE125` | `d676827` | v1.2.5 Windows upgrade and failed-update recovery |
+| `STREAMWINDOWS_RELEASE126` | `d8c59a5` | v1.2.6 Windows upgrade and failed-update recovery |
+| `STREAMWINDOWS_RELEASE127` | `28fbc10` | v1.2.7 Windows upgrade and failed-update recovery |
+| `STREAMWINDOWS_RELEASE128` | `c1ef2c2` | v1.2.8 Windows upgrade and failed-update recovery |
+| `STREAMWINDOWS_RELEASE129` | `c6ce425` | v1.2.9 Windows upgrade and failed-update recovery |
+| `STREAMWINDOWS_RELEASE1210` | `222ed3e` | v1.2.10 Windows upgrade and failed-update recovery |
+| `STREAMWINDOWS_RELEASE1211` | `f0a4763` | v1.2.11 Windows upgrade and failed-update recovery |
+| `STREAMWINDOWS_RELEASE1212` | `fa61ba2` | v1.2.12 Windows upgrade and failed-update recovery |
 | `STREAMWINDOWS_RELEASE130` | `bdb8766` | v1.3.0 Windows upgrade and restore |
 | `STREAMWINDOWS_TEST131` | `8c904dc` | First v1.3.1 Windows candidate, before the Settings menu and camera edge fixes |
 | `STREAMWINDOWS_TEST131B` | `dfa94bd` | Second v1.3.1 Windows candidate, before the idle monitor map and Settings panel |

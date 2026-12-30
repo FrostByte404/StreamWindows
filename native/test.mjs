@@ -6,7 +6,7 @@ import { join, dirname, delimiter } from "node:path";
 import { tmpdir } from "node:os";
 import { fileURLToPath } from "node:url";
 import { checkRunning, reviewClient, updateClient, restoreClient, apply, targetAt, plan, recoveryHint } from "./worker.mjs";
-import { files as pluginFiles, acquireLock, clients, dataFolder, clientRevision, installedVersion, replaceAndBuild, verifyRenderer, inspect, rendererPath, buildDesktop, toolArgs } from "../installer.mjs";
+import { files as pluginFiles, acquireLock, clients, dataFolder, clientRevision, installedVersion, replaceAndBuild, verifyRenderer, inspect, rendererPath, buildDesktop, toolArgs, stableSource } from "../installer.mjs";
 import childProcess, { execFileSync } from "node:child_process";
 import { syncBuiltinESMExports } from "node:module";
 
@@ -443,6 +443,11 @@ for (const version of Object.keys(upgrades)) test("upgrade restores "+version+" 
     run(f.build);
     assert.equal(installedVersion(inspect(f.root,"Vencord").installed),"1.3.1");
     assert.equal(f.check().action,"link");
+    if (version === floor) assert.ok(stableSource("Vencord", backups));
+    else {
+        assert.ok(readdirSync(backups).some(folder => folder.startsWith("retired-Vencord-")));
+        assert.equal(stableSource("Vencord", backups), undefined);
+    }
 });
 test("the second Windows preview is upgradeable only as a complete set",()=>{
     const files=new Map([
@@ -586,9 +591,8 @@ function updateFixture(t, name) {
     const { before, from, fresh, revision } = clientSeed(name);
     const f = managedFixture(t, name, before);
     const parent = dirname(f.root);
-    f.copy(currentRelease ? "1.1.0" : stable ? "1.0.0" : "");
+    f.copy();
     f.build();
-    if (currentRelease || stable) writeFileSync(f.renderer, bundle.replace("1.3.1",currentRelease ? "1.1.0" : "1.0.0"));
     const other = join(dirname(f.plugin), "extra.ts");
     writeFileSync(other, "custom");
     const options = {
@@ -610,6 +614,215 @@ function updateFixture(t, name) {
     };
     const update = overrides => updateClient(f.root,name,from,revision,{...options,...overrides});
     return {...f,update,parent,from,revision,options,other};
+}
+
+const floor = "1.3.0-stable";
+function withReadDenied(t, file, run) {
+    const read = fs.readFileSync;
+    const stub = t.mock.method(fs, "readFileSync", (path, ...args) => {
+        if (path === file) throw Object.assign(Error("Access denied"), { code: "EACCES" });
+        return read(path, ...args);
+    });
+    try {
+        syncBuiltinESMExports();
+        run();
+    } finally {
+        stub.mock.restore();
+        syncBuiltinESMExports();
+    }
+}
+
+function storedClient(f) {
+    return join(f.parent, readdirSync(f.parent).find(dir => dir.startsWith(".sw-")));
+}
+
+function verifyRetired(f, name) {
+    const storage = storedClient(f);
+    assert.ok(!existsSync(join(storage, "previous")));
+    assert.throws(() => restoreClient(f.root, name, f.parent), /No previous.*1\.3\.0/);
+    assert.equal(clientRevision(f.root), f.revision);
+    assert.equal(inspect(f.root, name).plugin, "1.3.1");
+    verifyRenderer(name, join(f.root, "dist"));
+    const retired = join(storage, "retired");
+    assert.equal(clientRevision(retired), f.from);
+    assert.equal(readFileSync(join(retired, "src/userplugins/extra.ts"), "utf8"), "custom");
+    return inspect(retired, name);
+}
+
+for (const name of ["Vencord", "Equicord"]) {
+    test(name + " rollback policy restores all 17 verified v1.3.0 files and rejects mixed builds", { skip: !fixtureFor(floor) }, t => {
+        const f = managedFixture(t, name);
+        f.copy();
+        f.build();
+        const dir = join(f.root, "backups");
+        const saved = join(dir, name + "-1760000000000-aBC123");
+        const other = name === "Vencord" ? "Equicord" : "Vencord";
+        const rollback = fn => replaceAndBuild(inspect(f.root, name), fn, dir, true);
+        cpSync(fixtureFor(floor), join(dir, other + "-1760000000000-aBC123"), { recursive: true });
+        assert.throws(() => rollback(assert.fail), /1\.3\.0/);
+        cpSync(fixtureFor(floor), saved, { recursive: true });
+        const index = join(saved, "index.ts");
+        assert.equal(stableSource(name, dir), index);
+        const style = join(saved, "style.css");
+        writeFileSync(style, "changed");
+        assert.throws(() => rollback(assert.fail), /1\.3\.0/);
+        rmSync(style);
+        assert.equal(stableSource(name, dir), undefined);
+        const copy = join(f.root, "copy.css");
+        copyFileSync(join(fixtureFor(floor), "style.css"), copy);
+        linkSync(copy, style);
+        assert.equal(stableSource(name, dir), undefined);
+        rmSync(style);
+        copyFileSync(join(fixtureFor(floor), "style.css"), style);
+        const extra = join(saved, "additional.ts");
+        writeFileSync(extra, "custom");
+        assert.equal(stableSource(name, dir), undefined);
+        rmSync(extra);
+        const linked = join(dir, name + "-1760000000001-ABCDEF");
+        symlinkSync(saved, linked, "junction");
+        assert.equal(stableSource(name, dir), index);
+        fs.unlinkSync(linked);
+        cpSync(saved, linked, { recursive: true });
+        withReadDenied(t, join(linked, "style.css"), () => assert.equal(stableSource(name, dir), index));
+        assert.equal(stableSource(name, dir), join(linked, "index.ts"));
+        const build = marker => {
+            writeFileSync(f.renderer, releasedBundle("1.3.0"));
+            writeFileSync(join(dirname(f.renderer), "patcher.js"), marker);
+        };
+        assert.throws(() => rollback(() => build(patcher)), /restored/);
+        assert.equal(inspect(f.root, name).plugin, "1.3.1");
+        verifyRenderer(name, join(f.root, "dist"));
+        rollback(() => build("SW_NATIVE_130_RELEASE"));
+        assert.equal(inspect(f.root, name).plugin, floor);
+        for (const file of pluginFiles)
+            assert.deepEqual(readFileSync(join(f.plugin, file)), readFileSync(join(saved, file)));
+        assert.throws(() => rollback(assert.fail), /1\.3\.1/);
+        const generated = join(f.root, "generated-backups");
+        const redirected = join(f.root, "redirected");
+        mkdirSync(generated);
+        symlinkSync(generated, redirected, "junction");
+        assert.throws(() => replaceAndBuild(inspect(f.root, name), assert.fail, redirected), /link/i);
+        assert.deepEqual(readdirSync(generated), []);
+        assert.equal(inspect(f.root, name).plugin, floor);
+        fs.unlinkSync(redirected);
+        replaceAndBuild(inspect(f.root, name), f.build, generated);
+        assert.equal(inspect(f.root, name).plugin, "1.3.1");
+        const automatic = stableSource(name, generated);
+        verifyRenderer(name, join(dirname(automatic), "dist"), "rollback");
+        replaceAndBuild(inspect(f.root, name), () => build("SW_NATIVE_130_RELEASE"), generated, true);
+        assert.equal(inspect(f.root, name).plugin, floor);
+    });
+
+    for (const version of ["1.0.0", "1.1.0"]) test(name + " rollback policy retires unmarked " + version,
+        { skip: !fixtureFor(version) }, t => {
+        const f = updateFixture(t, name);
+        f.copy(version);
+        writeFileSync(f.renderer, "StreamWindows " + version);
+        writeFileSync(join(dirname(f.renderer), "patcher.js"), "original patcher");
+        f.update();
+        const old = verifyRetired(f, name);
+        assert.equal(old.plugin, version);
+        assert.equal(readFileSync(rendererPath(name, old.dist), "utf8"), "StreamWindows " + version);
+    });
+
+    test(name + " rollback policy refuses a retired snapshot with a current-looking version", { skip: !fixtureFor(firstCandidate) }, t => {
+        const f = updateFixture(t, name);
+        f.copy(firstCandidate);
+        const version = firstCandidate.split("-")[0];
+        writeFileSync(f.renderer, releasedBundle(version));
+        writeFileSync(join(dirname(f.renderer), "patcher.js"), "SW_NATIVE_" + version.replaceAll(".", "") + "_RELEASE");
+        f.update();
+        const storage = storedClient(f);
+        const snapshot = join(storage, "snapshot.json");
+        const original = JSON.parse(readFileSync(snapshot));
+        renameSync(join(storage, "retired"), join(storage, "previous"));
+        writeFileSync(snapshot, JSON.stringify({ ...original, plugin: version }));
+        assert.throws(() => restoreClient(f.root, name, f.parent), /No previous.*1\.3\.0/);
+        assert.equal(clientRevision(f.root), f.revision);
+        assert.equal(inspect(f.root, name).plugin, "1.3.1");
+        assert.equal(readFileSync(f.other, "utf8"), "custom");
+    });
+
+    test(name + " rollback policy skips a newer legacy snapshot for a verified v1.3.0 fallback",
+        { skip: !fixtureFor(floor) || !fixtureFor("1.2.12-stable") }, t => {
+        const f = updateFixture(t, name);
+        const prior = updateFixture(t, name);
+        for (const [target, label] of [[f, floor], [prior, "1.2.12-stable"]]) {
+            target.copy(label);
+            const version = label.split("-")[0];
+            writeFileSync(target.renderer, releasedBundle(version));
+            writeFileSync(join(dirname(target.renderer), "patcher.js"), "SW_NATIVE_" + version.replaceAll(".", "") + "_RELEASE");
+            target.update();
+        }
+        const old = storedClient(prior);
+        renameSync(join(old, "retired"), join(old, "previous"));
+        const newer = join(f.parent, ".sw-" + name + "-9999999999999-abc123");
+        renameSync(old, newer);
+        restoreClient(f.root, name, f.parent);
+        assert.equal(inspect(f.root, name).plugin, floor);
+        assert.ok(existsSync(join(newer, "previous")));
+        assert.throws(() => restoreClient(f.root, name, f.parent), /No previous.*1\.3\.0/);
+        assert.equal(inspect(f.root, name).plugin, floor);
+    });
+
+    test(name + " rollback policy skips damaged snapshots but stops on a failed switch", t => {
+        const f = updateFixture(t, name);
+        f.update();
+        const valid = storedClient(f);
+        const duplicate = i => {
+            const path = join(f.parent, ".sw-" + name + "-999999999999" + i + "-abc123");
+            cpSync(valid, path, { recursive: true });
+            return path;
+        };
+        const blocked = duplicate(1);
+        const manifest = join(blocked, "snapshot.json");
+        withReadDenied(t, manifest, () => {
+            assert.throws(() => restoreClient(f.root, name, f.parent), { code: "EACCES" });
+        });
+        assert.equal(clientRevision(f.root), f.revision);
+        for (const path of [valid, blocked]) assert.ok(existsSync(join(path, "previous")));
+        const collision = join(blocked, "replaced");
+        mkdirSync(collision);
+        writeFileSync(join(collision, "custom.txt"), "preserve");
+        assert.throws(() => restoreClient(f.root, name, f.parent), /EEXIST|ENOTEMPTY|EPERM|EACCES/);
+        assert.equal(clientRevision(f.root), f.revision);
+        assert.equal(readFileSync(join(collision, "custom.txt"), "utf8"), "preserve");
+        const edited = join(blocked, "previous/src/userplugins/streamWindows/style.css");
+        writeFileSync(edited, "edits");
+        const missing = join(duplicate(2), "snapshot.json");
+        rmSync(missing);
+        const malformed = join(duplicate(3), "snapshot.json");
+        writeFileSync(malformed, "{");
+        const renderer = rendererPath(name, join(duplicate(4), "previous/dist"));
+        rmSync(renderer);
+        restoreClient(f.root, name, f.parent);
+        assert.equal(clientRevision(f.root), f.from);
+        assert.equal(readFileSync(edited, "utf8"), "edits");
+        assert.equal(readFileSync(malformed, "utf8"), "{");
+        assert.ok(!existsSync(missing));
+        assert.ok(!existsSync(renderer));
+    });
+
+    test(name + " rollback policy recovers an interrupted upgrade from a retired version",
+        { skip: !fixtureFor("1.2.12-stable") }, t => {
+        const f = updateFixture(t, name);
+        f.copy("1.2.12-stable");
+        writeFileSync(f.renderer, releasedBundle("1.2.12"));
+        writeFileSync(join(dirname(f.renderer), "patcher.js"), "SW_NATIVE_1212_RELEASE");
+        assert.throws(() => f.update({ move(from, to) {
+            if (from.endsWith("candidate")) {
+                const old = join(storedClient(f), "retired");
+                assert.equal(inspect(old, name).plugin, "1.2.12-stable");
+                assert.equal(readFileSync(join(old, "src/userplugins/extra.ts"), "utf8"), "custom");
+                throw Error("interrupted switch");
+            }
+            renameSync(from, to);
+        } }), /Previous client restored.*interrupted switch/);
+        assert.equal(clientRevision(f.root), f.from);
+        assert.equal(inspect(f.root, name).plugin, "1.2.12-stable");
+        verifyRenderer(name, join(f.root, "dist"), "snapshot1212");
+        assert.equal(readFileSync(f.other, "utf8"), "custom");
+    });
 }
 
 test("installer phases distinguish a client switch from an offline restore", t => {
@@ -680,6 +893,16 @@ for (const name of ["Vencord","Equicord"]) {
     });
     test(name + " quarantines partial output and removes only its own empty directory on failure", t => {
         const f = managedFixture(t, name);
+        const linked = join(f.root, "linked-backups");
+        const outside = join(f.root, "unrelated");
+        mkdirSync(outside);
+        symlinkSync(outside, linked, "junction");
+        assert.throws(() => replaceAndBuild(inspect(f.root, name), () => {
+            f.build(); throw Error("partial");
+        }, linked), /link/i);
+        assert.ok(!existsSync(f.plugin) && !existsSync(f.renderer));
+        assert.deepEqual(readdirSync(outside), []);
+        fs.unlinkSync(linked);
         assert.throws(() => replaceAndBuild(inspect(f.root, name), () => {
             f.build(); throw Error("broken");
         }, join(f.root,"backups")), /restored/);
@@ -813,7 +1036,7 @@ test("a running Discord locks its build but unrelated checkouts remain usable", 
     acquireLock(f.root, dirname(f.root))();
 });
 
-test("a reclassified preview restores with unchanged hashes and a no-op rebuild fails", {skip:!preview}, t => {
+test("a reclassified preview stays retired and a no-op rebuild fails", {skip:!preview}, t => {
     const f = updateFixture(t,"Vencord");
     f.copy("1.1.1-test"); f.build();
     writeFileSync(f.renderer,bundle.replace("1.3.1","1.1.1"));
@@ -822,7 +1045,7 @@ test("a reclassified preview restores with unchanged hashes and a no-op rebuild 
     const saved = JSON.parse(readFileSync(path,"utf8"));
     assert.equal(saved.plugin, "1.1.1-test");
     writeFileSync(path, JSON.stringify({ ...saved, plugin: "1.1.1" }));
-    restoreClient(f.root, "Vencord", f.parent);
+    assert.equal(verifyRetired(f, "Vencord").plugin, "1.1.1-test");
     assert.throws(() => replaceAndBuild(inspect(f.root,"Vencord"), () => {}, join(f.parent,"backups")), /restored/);
 });
 
@@ -919,7 +1142,7 @@ for (const name of ["Vencord","Equicord"]) {
     });
 }
 
-for (const name of ["Vencord","Equicord"]) test(name+" updates and restores the v1.1.1 renderer and desktop helper together",
+for (const name of ["Vencord","Equicord"]) test(name+" updates and retires the v1.1.1 renderer and desktop helper together",
     {skip:!fixtureFor("1.1.1")},t=>{
         const f=updateFixture(t,name);
         f.copy("1.1.1");
@@ -929,10 +1152,11 @@ for (const name of ["Vencord","Equicord"]) test(name+" updates and restores the 
         writeFileSync(helper,"SW_NATIVE_111_RELEASE");
         f.update();
         assert.equal(f.check().version,"1.3.1");
-        restoreClient(f.root,name,f.parent);
-        assert.equal(f.check().version,"1.1.1");
-        assert.equal(readFileSync(helper,"utf8"),"SW_NATIVE_111_RELEASE");
-        assert.match(readFileSync(f.renderer,"utf8"),/SW_RENDERER_111_RELEASE/);
+        const retired = verifyRetired(f, name);
+        assert.equal(retired.plugin,"1.1.1");
+        const renderer = rendererPath(name, retired.dist);
+        assert.equal(readFileSync(join(dirname(renderer),"patcher.js"),"utf8"),"SW_NATIVE_111_RELEASE");
+        assert.match(readFileSync(renderer,"utf8"),/SW_RENDERER_111_RELEASE/);
     });
 
 for(const name of ["Vencord","Equicord"])test(name+" checks the running loader even during an incomplete update",t=>{
@@ -1352,7 +1576,9 @@ test("v1.3.1 Windows metadata, filename and launcher match the plugin release", 
         "START-HERE.txt", ".github/workflows/native.yml"]) {
         const text = releaseFile(path);
         assert.match(text, /1\.3\.1\b/, path);
-        for (const version of text.match(/\d+\.\d+\.\d+\b/g) ?? []) {
+        // Only the explicit rollback target may name the stable fallback.
+        const metadata = path === "native/windows/Installer.cs" ? text.replace('const string RollbackVersion = "1.3.0";', "") : text;
+        for (const version of metadata.match(/\d+\.\d+\.\d+\b/g) ?? []) {
             // The installer's update smoke test simulates this older build.
             if (path === "native/windows/Installer.cs" && version === "1.1.4") continue;
             assert.ok(!old.has(version), path + " still references " + version);
@@ -1420,7 +1646,7 @@ for (const name of ["Vencord", "Equicord"]) {
         const previous = releasedBundle(version);
         const marker = "SW_NATIVE_" + id + "_RELEASE";
 
-        test(name + " upgrades and restores the published v" + version + " build", { skip: !fixture }, t => {
+        test(name + " upgrades and checks restore policy for published v" + version, { skip: !fixture }, t => {
             const f = updateFixture(t, name);
             f.copy(label);
             const helper = join(dirname(f.renderer), "patcher.js");
@@ -1459,13 +1685,21 @@ for (const name of ["Vencord", "Equicord"]) {
             const saved = JSON.parse(readFileSync(file, "utf8"));
             assert.equal(saved.plugin, label);
             if (label !== version) writeFileSync(file, JSON.stringify({ ...saved, plugin: version }));
-            restoreClient(f.root, name, f.parent);
-            assert.deepEqual(f.check(), before);
-            assert.equal(readFileSync(f.renderer, "utf8"), previous);
-            assert.equal(readFileSync(helper, "utf8"), marker);
-            assert.deepEqual(readdirSync(f.plugin).sort(), readdirSync(fixture).sort());
+            let prior;
+            if (label === floor) {
+                restoreClient(f.root, name, f.parent);
+                assert.deepEqual(f.check(), before);
+                prior = inspect(f.root, name);
+            } else {
+                prior = verifyRetired(f, name);
+            }
+            const renderer = rendererPath(name, prior.dist);
+            assert.equal(readFileSync(renderer, "utf8"), previous);
+            assert.equal(readFileSync(join(dirname(renderer), "patcher.js"), "utf8"), marker);
+            const plugin = dirname(prior.target);
+            assert.deepEqual(readdirSync(plugin).sort(), readdirSync(fixture).sort());
             for (const file of readdirSync(fixture))
-                assert.deepEqual(readFileSync(join(f.plugin, file)), readFileSync(join(fixture, file)));
+                assert.deepEqual(readFileSync(join(plugin, file)), readFileSync(join(fixture, file)));
 
             writeFileSync(join(f.plugin, version === "1.1.4" ? "native.ts" : "ui.tsx"), "local edits");
             assert.throws(f.check, /unrecognized edits/i);
@@ -1534,8 +1768,7 @@ for (const name of ["Vencord", "Equicord"]) test(name + " updates only an intact
     const saved = JSON.parse(readFileSync(snapshot, "utf8"));
     assert.equal(saved.plugin, firstCandidate);
     writeFileSync(snapshot, JSON.stringify({ ...saved, plugin: version }));
-    restoreClient(f.root, name, f.parent);
-    assert.equal(f.check().version, firstCandidate);
+    assert.equal(verifyRetired(f, name).plugin, firstCandidate);
 });
 
 for (const [candidate, action, markers] of [
@@ -1547,7 +1780,7 @@ for (const [candidate, action, markers] of [
     [settingsCandidate, "snapshot131rc7", " alignStreamWindowEdges vc-sw-standby data-layout-sheet vc-sw-layouts data-sw-page vc-sw-settings-dialog"],
     [controlsCandidate, "snapshot131rc8", " alignStreamWindowEdges vc-sw-standby data-layout-sheet vc-sw-layouts data-sw-page vc-sw-settings-dialog vc-sw-tile-hint"],
     [previewsCandidate, "snapshot131rc9", " alignStreamWindowEdges vc-sw-standby data-layout-sheet vc-sw-layouts data-sw-page vc-sw-settings-dialog vc-sw-tile-hint data-sw-preview-fps"]
-]) for (const name of ["Vencord", "Equicord"]) test(name + " upgrades and restores " + candidate, { skip: !fixtureFor(candidate) }, t => {
+]) for (const name of ["Vencord", "Equicord"]) test(name + " upgrades and retires " + candidate, { skip: !fixtureFor(candidate) }, t => {
     const f = updateFixture(t, name);
     const dir = join(f.root, "dist");
     const version = candidate.split("-")[0];
@@ -1568,9 +1801,9 @@ for (const [candidate, action, markers] of [
     f.update();
     verifyRenderer(name, dir);
     assert.throws(() => verifyRenderer(name, dir, action), /Unexpected StreamWindows/);
-    restoreClient(f.root, name, f.parent);
-    assert.equal(f.check().version, candidate);
-    verifyRenderer(name, dir, action);
+    const retired = verifyRetired(f, name);
+    assert.equal(retired.plugin, candidate);
+    verifyRenderer(name, retired.dist, action);
 });
 
 test("the first release candidate upgrades only with its original files and renderer", {skip:!fixtureFor("1.1.2-stable")}, t=>{

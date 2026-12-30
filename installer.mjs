@@ -12,7 +12,7 @@ const here = dirname(fileURLToPath(import.meta.url));
 const source = join(here, "streamWindows", "index.ts");
 const relative = join("src", "userplugins", "streamWindows", "index.ts");
 const sha = path => createHash("sha256").update(readFileSync(path)).digest("hex");
-const stableHash = "0e36c04bf64a747bd14db2f1e592ea5130d6a5ea1c1392aa9868f1471494c3fb";
+const legacy030Hash = "0e36c04bf64a747bd14db2f1e592ea5130d6a5ea1c1392aa9868f1471494c3fb";
 export const files = readFileSync(join(here, "plugin-files.txt"), "utf8").trim().split(/\r?\n/);
 if (new Set(files).size !== files.length || !files.includes("index.ts") || !files.includes("native.ts")
     || files.some(file => !/^[A-Za-z][A-Za-z0-9_-]*\.(?:tsx?|css)$/.test(file))) throw Error("Invalid plugin file manifest.");
@@ -477,6 +477,14 @@ const previews111 = [preview111, preview111b, preview111c, preview111d, preview1
 
 // New releases need one entry here. Keep the original labels for saved backups.
 export const currentVersion = "1.3.1";
+export const rollbackVersion = "1.3.0";
+const rollbackLabel = rollbackVersion + "-stable";
+
+// Only pass labels derived from an exact source inventory, never a saved manifest.
+export function canRestore(plugin) {
+    return plugin === currentVersion || plugin === rollbackLabel;
+}
+
 const releases = new Map([
     ["1.3.1-rc9", previews131],
     ["1.3.1-rc8", controls131],
@@ -526,12 +534,12 @@ export function installedVersion(current, packaged) {
     if (matches(shipped05)) return "0.5.0";
     if (matches(packaged ?? inventory(dirname(source)))) return currentVersion;
     for (const [label, hashes] of releases) if (matches(hashes)) return label;
-    if (current.size === 1 && current.get("index.ts") === stableHash) return "0.3.0";
+    if (current.size === 1 && current.get("index.ts") === legacy030Hash) return "0.3.0";
     return "Older or incomplete";
 }
 const previous = new Set([
     "f3ba23c19df66d6318124e2fcb8745a5b05936c7c006ba707783257fb3b67d89",
-    stableHash,
+    legacy030Hash,
     "f604d4868c5b12768254a9f557903e07d435b2e4ea00b6ff2936058644fb76f4",
     "e05689826f91929406747a390364401bbdae3ab0eb8e21b27023526eda6255bd",
     "6f0613038185fce4a835a8b1dcd43e3e80c3a6d8f3fd3a0fb826570e5f3e40ee",
@@ -602,6 +610,9 @@ function inventory(dir) {
     }
     return entries;
 }
+// Only confirmed content mismatches can be skipped while looking for a backup.
+export class ChangedBuild extends Error {}
+
 function checkSource(dir) {
     // Check at inspection and again before staging. A plugin manager can
     // install its own checkout between these two steps.
@@ -614,11 +625,11 @@ function checkSource(dir) {
     const packaged = inventory(dirname(source));
     if (packaged.size !== files.length) throw Error("Extract the complete StreamWindows archive.");
     if (existsSync(dir) && readdirSync(dir).some(file => !current.has(file)))
-        throw Error("Unexpected files in StreamWindows. Preserve this folder and choose a separate build.");
+        throw new ChangedBuild("Unexpected files in StreamWindows. Preserve this folder and choose a separate build.");
     const plugin = installedVersion(current, packaged);
     const legacy = current.size === 1 && previous.has(current.get("index.ts"));
     if (plugin === "Older or incomplete" && !legacy)
-        throw Error("Unrecognized edits or incomplete StreamWindows files. Choose a separate build.");
+        throw new ChangedBuild("Unrecognized edits or incomplete StreamWindows files. Choose a separate build.");
     return { installed: current, plugin };
 }
 const sourcePaths = ["src", "src/userplugins", "src/userplugins/streamWindows", relative];
@@ -640,8 +651,7 @@ export function inspect(root, name) {
     checkBuildPaths(root);
     const target = join(root, relative);
     const { installed, plugin } = checkSource(dirname(target));
-    const oldHash = installed.get("index.ts") ?? null;
-    return { name, root, version: pin(manifest.packageManager), target, oldHash, installed, plugin, dist: join(root, "dist"), script: manifest.scripts?.build };
+    return { name, root, version: pin(manifest.packageManager), target, installed, plugin, dist: join(root, "dist"), script: manifest.scripts?.build };
 }
 
 export function discover(name, home = homedir(), folder = here) {
@@ -758,7 +768,7 @@ export function verifyRenderer(name, dist, action = "install") {
         throw Error("Linked desktop build directory.");
     for (const path of [renderer, patcher]) {
         const st = lstatSync(path, { throwIfNoEntry: false });
-        if (!st?.isFile() || st.nlink !== 1 || !st.size) throw Error("Missing or incomplete desktop build at " + path);
+        if (!st?.isFile() || st.nlink !== 1 || !st.size) throw new ChangedBuild("Missing or incomplete desktop build at " + path);
     }
     const bundle = readFileSync(renderer, "utf8");
     const helper = readFileSync(patcher, "utf8");
@@ -767,11 +777,12 @@ export function verifyRenderer(name, dist, action = "install") {
     const markers = (source, pattern) => new Set(source.match(pattern) ?? []);
     const natives = markers(helper, /SW_NATIVE_[A-Z0-9_]+/g);
     const renderers = markers(bundle, /SW_RENDERER_[A-Z0-9_]+/g);
-    const unexpected = () => Error("Unexpected StreamWindows version in " + renderer + " or " + patcher);
-    if (action === "remove" || action === "rollback") {
-        if (grip !== (action === "rollback") || manager || natives.size || renderers.size) throw unexpected();
+    const unexpected = () => new ChangedBuild("Unexpected StreamWindows version in " + renderer + " or " + patcher);
+    if (action === "remove") {
+        if (grip || manager || natives.size || renderers.size) throw unexpected();
         return;
     }
+    if (action === "rollback") action = snapshotAction(rollbackLabel);
     const build = builds.find(entry => entry.action === action);
     if (!build) throw unexpected();
     const version = build.label.split("-")[0].replaceAll(".", "\\.");
@@ -805,42 +816,66 @@ export function buildDesktop(project, action, progress = () => {}) {
     }, undefined, action === "rollback", action === "remove");
 }
 
-// Restore only the exact previous release. Never run files from a backup.
+function matchesRollback(folder) {
+    if (!lstatSync(folder).isDirectory()) return false;
+    const entries = readdirSync(folder, { withFileTypes: true });
+    const sources = entries.filter(entry => !entry.isDirectory() || !["dist", "failed-dist"].includes(entry.name));
+    return sources.length === shipped130.size && sources.every(entry => {
+        const path = join(folder, entry.name);
+        const expected = shipped130.get(entry.name);
+        return expected && entry.isFile() && lstatSync(path).nlink === 1 && sha(path) === expected;
+    });
+}
+
+// Rebuild from verified sources only. Never execute the saved client's build.
 export function stableSource(name, dir = join(base, "backups")) {
-    if (!existsSync(dir)) return;
+    if (!Object.hasOwn(clients, name) || !lstatSync(dir, { throwIfNoEntry: false })?.isDirectory()) return;
     for (const child of readdirSync(dir).sort().reverse()) {
         if (!child.startsWith(name + "-")) continue;
-        const path = join(dir, child, "index.ts");
-        if (existsSync(path) && sha(path) === stableHash) return path;
+        const folder = join(dir, child);
+        try {
+            if (matchesRollback(folder)) return join(folder, "index.ts");
+        } catch (error) {
+            // Unlike client snapshots, every eligible source is byte-for-byte identical.
+            if (!["ENOENT", "EACCES", "EPERM", "EBUSY"].includes(error.code)) throw error;
+            console.warn("Skipping an unreadable " + name + " source backup (" + error.code + ").");
+        }
     }
 }
 export function replaceAndBuild(project, build, backupDir = join(base, "backups"), rollback = false, remove = false, move = renameSync) {
-    const input = rollback ? stableSource(project.name, backupDir) : source;
-    if (!input || (rollback && project.oldHash !== sha(source)))
-        throw Error("Rollback requires this 1.3.1 build and an intact 0.3.0 source backup for this client.");
     const { name, target, dist } = project;
     checkBuildPaths(project.root);
     const dir = dirname(target);
     const hadBuild = existsSync(dist), hadDir = existsSync(dir);
-    const { installed: before } = checkSource(dir);
+    const { installed: before, plugin } = checkSource(dir);
     if (!sameInventory(before, project.installed))
         throw Error("The plugin changed during setup. Please retry.");
+    const input = rollback ? stableSource(name, backupDir) : source;
+    if (rollback && (remove || plugin !== currentVersion || !input))
+        throw Error("Rollback requires this " + currentVersion + " build and an intact " + rollbackVersion + " source backup for this client.");
 
     if (remove && (!before.size || readdirSync(dir).some(file => !before.has(file))))
         throw Error("Removal requires a recognized StreamWindows folder with no extra files.");
     let backup;
+    function checkBackupFolder() {
+        const stat = lstatSync(backupDir, { throwIfNoEntry: false });
+        if (stat && !stat.isDirectory()) throw Error("Backups require a regular folder. Replace the link with a local directory at " + backupDir);
+    }
     function createBackup() {
         mkdirSync(backupDir, { recursive: true });
-        return mkdtempSync(join(backupDir, name + "-" + Date.now() + "-"));
+        checkBackupFolder();
+        // Keep pre-upgrade recovery files separate from selectable backups.
+        const prefix = before.size && !canRestore(plugin) ? "retired-" : "";
+        return mkdtempSync(join(backupDir, prefix + name + "-" + Date.now() + "-"));
     }
     if (before.size || hadBuild) {
         backup = createBackup();
         for (const file of before.keys()) copyFileSync(join(dir, file), join(backup, file));
         if (hadBuild) cpSync(dist, join(backup, "dist"), { recursive: true });
         console.log("Backup: " + backup);
-    }
+    } else checkBackupFolder(); // A first build can still need somewhere to isolate partial output.
     mkdirSync(dir, { recursive: true });
-    const desired = remove ? new Map() : rollback ? new Map([["index.ts", stableHash]]) : inventory(dirname(source));
+    const desired = remove ? new Map() : rollback ? shipped130 : inventory(dirname(source));
     const touched = [];
     let moved = false, staged = false;
     try {
@@ -964,14 +999,14 @@ export async function main(name, mode = "setup") {
         if (!root) throw Error("Invalid selection.");
         unlock ??= acquireLock(root);
         project = inspect(root, name);
-        if (project.oldHash === sha(source) && stableSource(name)) {
+        if (project.plugin === currentVersion && stableSource(name)) {
             console.log("This folder already has StreamWindows 1.3.1.");
-            const task = (await ask("Enter R to restore 0.3.0, Q to quit, or press Enter to rebuild 1.3.1: ")).toUpperCase();
+            const task = (await ask("Enter R to restore " + rollbackVersion + ", Q to quit, or press Enter to rebuild " + currentVersion + ": ")).toUpperCase();
             if (task === "Q") return;
             if (task && task !== "R") throw Error("Invalid choice.");
             rollback = task === "R";
         }
-        const version = rollback ? "0.3.0" : "1.3.1";
+        const version = rollback ? rollbackVersion : currentVersion;
         const fresh = !existsSync(join(root, "node_modules", "esbuild", "package.json")) || !existsSync(rendererPath(name, project.dist));
         console.log("\nSelected: " + root + "\nPackage manager: pnpm " + project.version);
         console.log("Setup backs up the existing plugin and dist folder before rebuilding. Other plugins stay in place.");
