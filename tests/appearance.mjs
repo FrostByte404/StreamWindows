@@ -450,9 +450,8 @@ if (process.env.STREAMWINDOWS_SCREENSHOTS === "1") test("refresh the manager scr
     c.click("Design layout");
     const find = label => c.doc.querySelector('[aria-label="' + label + '"]');
     c.input(find("Design name"), "Game night");
-    const menus = [...c.doc.querySelectorAll(".vc-sw-displays select")];
-    c.input(menus[0], "Single");
-    c.input(menus[1], "Vertical stack");
+    c.input(find("Template for display 1"), "Single");
+    c.input(find("Template for display 2"), "Vertical stack");
     for (const [i, owner] of ["11", "12", "camera:11"].entries()) {
         c.input(find("Selected slot"), String(i));
         c.input(find("Assign stream"), owner);

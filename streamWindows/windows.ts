@@ -596,7 +596,7 @@ export function afterFirstMeasurement(tiles: Tile[], arrange: (ready: Tile[], pa
     const openDeadline = Date.now() + (openingMove ? lookupTimeout : openingTimeout);
     function check(remaining: number) {
         // Auto-tile reschedules itself on arrival. It must not cancel an
-        // explicit destination, which has its own command serial.
+        // explicit destination unless the new layout includes this window.
         if (!enabled || generation !== session || (!openingMove && serial !== tilingSerial)) return cancelled?.();
         let opening = false;
         const ready: Tile[] = [];
@@ -687,7 +687,8 @@ export function queueTile() {
     });
 }
 
-export function cancelTiling() {
+export function cancelTiling(claimed?: Iterable<Tile>) {
+    if (claimed) for (const tile of claimed) displayOpenings.delete(tile.key);
     tilingSerial++;
     cancelLater(layoutTimer);
     layoutTimer = undefined;

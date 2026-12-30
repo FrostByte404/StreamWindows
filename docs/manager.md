@@ -4,7 +4,7 @@
 
 Join a call with a live camera or start watching someone else’s screen share. Move the pointer over a video or its popout and click the split-window icon at the upper left. It fades after 2.5 seconds of inactivity or when you move away. Move over the video again or tab to the button to reveal it. You can also right-click a watched share and choose **Stream Manager**, or use **Open Stream Manager** in the plugin’s settings.
 
-Before joining a call, open **Streams** and choose **Design a layout** or **Find displays**. The empty view also shows your manager shortcut when shortcuts are enabled. In the development build, **Streams** and **Layouts** are the two main tabs. Use the **Settings** cog at the top right to open any of the seven settings pages. **Advanced** shows the plugin version. In v1.2.12, **Audio** has its own tab.
+Before joining a call, open **Streams** and choose **Design a layout** or **Find displays**. The empty view also shows your manager shortcut when shortcuts are enabled. StreamWindows v1.3.0 has two tabs, **Streams** and **Layouts**. Use the **Settings** cog at the top right to open any of the seven settings pages. **Advanced** shows the plugin version.
 
 [Shortcuts](#default-shortcuts) · [Webcam snapping](#snap-a-webcam-to-a-share) · [Popout controls](#popout-controls) · [Layouts](#save-a-layout-or-a-streamer-default) · [Audio](#focus-mode-and-the-stream-mixer) · [Diagnostics](#updates-and-diagnostics)
 
@@ -28,7 +28,7 @@ If pinned videos cover Discord, open Stream Manager from a popout or press **Ctr
 
 **Streams** lists the screen shares you’re watching and other participants’ live cameras. It excludes your own previews, locally disabled cameras and people with audio only. Each person’s camera and screen share have separate cards, pins, saved positions and layout assignments.
 
-In the development build, click the name on a card to select it. The highlighted monitor shows where its window is now. Click another monitor to move it there. The map orders monitors from left to right and keeps the display numbers from the menu. For a video still in the call, use the map or **Open on…** to open its window on a specific display.
+Click the name on a card to select it. The highlighted monitor shows where its window is now. Click another monitor to move it there. The map orders monitors from left to right and keeps the display numbers from the menu. For a video still in the call, use the map or **Open on…** to open its window on a specific display.
 
 The map samples frames locally from videos already playing in popouts. If a frame is unavailable, a landscape represents a share and a webcam represents a camera. No frames go to disk, into reports or to another service. Closing the manager or leaving **Streams** stops sampling. Each monitor shows up to four previews and a count of any others.
 
@@ -74,20 +74,20 @@ To remember one person’s window across calls, choose **More → Set default** 
 
 ## Focus mode and the stream mixer
 
-**Focus mode** enlarges one window and arranges the others beside it. On a portrait display, the smaller windows go below. Open two or more windowed streams on the same monitor, then choose **More → Focus mode** on a video card in the development build. In v1.2.12, choose **Focus mode** directly on the card. Switch focus by choosing another stream. **Restore windows** returns the windows to their previous sizes and positions. Other monitors and audio levels stay unchanged.
+**Focus mode** enlarges one window and arranges the others beside it. On a portrait display, the smaller windows go below. Open two or more windowed streams on the same monitor, then choose **More → Focus mode** on a video card. Switch focus by choosing another stream. **Restore windows** returns the windows to their previous sizes and positions. Other monitors and audio levels stay unchanged.
 
-In **Settings → Audio**, turn on **Enable stream volume**. In v1.2.12, open the **Audio** tab directly. This experimental mixer works only when Discord exposes an independent connection for the watched stream. It excludes voice connections. If controls are unavailable, try **Refresh audio** or use Discord’s own stream volume.
+In **Settings → Audio**, turn on **Enable stream volume**. This experimental mixer works only when Discord exposes an independent connection for the watched stream. It excludes voice connections. If controls are unavailable, try **Refresh audio** or use Discord’s own stream volume.
 
 ![Audio settings with connection units for two shares and a saved volume level](audio.png)
 
 - On **Streams**, move a share’s slider from 0% to 200%. **Reset** sets it to 100%. **Mute** silences one share and **Restore** recalls the last positive level for that share.
 - **Auto · Discord** uses Discord’s stream volume setting. Moving a slider follows the same volume curve as Discord and can persist in Discord’s settings. **Auto · Connection** uses the individual stream connection when that setting is unavailable. For an incorrect connection reading, **Gain (0–2)** treats 1 as normal and **Percent (0–200)** treats 100 as normal. The override resets on reconnect or when you disable the mixer.
 - **Solo** temporarily silences other available streams. **Mute all streams** silences all available shares. **Restore mix** brings back the previous levels. Adjusting a slider ends the temporary mix. Levels changed outside the plugin and replacement connections keep their own values.
-- On a share, **More → Save level** stores a local preference for that streamer. The next time their share connects, the mixer applies it once if the stream is audible. **Update level** replaces the preference. Choose **Settings → Audio → Forget level** to remove it. In v1.2.12, use **Save level**, **Update level** and **Forget level** on the **Audio** tab. Each account can store up to 50 levels.
+- On a share, **More → Save level** stores a local preference for that streamer. The next time their share connects, the mixer applies it once if the stream is audible. **Update level** replaces the preference. Choose **Settings → Audio → Forget level** to remove it. Each account can store up to 50 levels.
 
 ## Choose a built-in layout
 
-In the development build, open **Layouts** and choose a display. The two built-in layouts work without a saved layout. Applying either turns off **Auto-tile**.
+Open **Layouts** and choose a display. The two built-in layouts work without a saved layout. Applying either turns off **Auto-tile**.
 
 - **Side by side** gives two videos equal halves of the display. Choose which video goes on the left and which goes on the right.
 - **Camera over stream** fills the display’s work area with the share and pins a smaller webcam over it. Choose the share, camera and one of the four inside corners. The default is **Bottom right**. With the desktop helper, the camera follows the share when you move or resize it, even with **Snap to edges** off. Drag the camera away to detach it.

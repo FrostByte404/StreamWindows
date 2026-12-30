@@ -235,17 +235,13 @@ function available(win: BrowserWindow) {
 }
 
 function setTopmost(win: BrowserWindow, value: boolean, retry = true) {
-    if (!value && !win.isAlwaysOnTop()) return false;
+    if (!value && !win.isAlwaysOnTop()) return;
     // Electron reapplies its default behind-taskbar placement on activation.
     // That can silently drop a pin after a successful readback. Set the level
     // even when Discord already set the flag, and verify the result once.
     const apply = () => value ? win.setAlwaysOnTop(true, "pop-up-menu") : win.setAlwaysOnTop(false);
     apply();
-    if (retry && !win.isDestroyed() && win.isAlwaysOnTop() !== value) {
-        apply();
-        return true;
-    }
-    return false;
+    if (retry && !win.isDestroyed() && win.isAlwaysOnTop() !== value) apply();
 }
 
 let detachment = 0;
@@ -370,7 +366,9 @@ function watchCamera(parent: WebContents, key: string, camera: BrowserWindow, st
                     const dx = !right ? 0 : sameSides ? b.x + b.width - a.x - a.width : outer;
                     const dy = !bottom ? 0 : Math.min(expected.y + expected.height - rect.y - rect.height,
                         Math.max(0, b.y + b.height - a.y - a.height));
-                    if ((!dx && !dy) || Math.abs(dx) > 3 || Math.abs(dy) > 2 || (right && Math.abs(outer) > 2)) return;
+                    // A two-DIP content error can round to three on the outer frame.
+                    const roundedFrame = sameSides && Math.abs(dx) === 2 && Math.abs(outer - dx) === 1;
+                    if ((!dx && !dy) || Math.abs(dx) > 3 || Math.abs(dy) > 2 || (right && Math.abs(outer) > 2 && !roundedFrame)) return;
                     // Keep corrections within two DIP even if the rounded
                     // content and exterior disagree by an extra pixel.
                     const left = x - Math.max(-2, Math.min(2, dx));
@@ -547,7 +545,7 @@ export function snapshot(event: IpcMainInvokeEvent, keys: string[], cameras: str
     }
     managers.get(parent)?.update(matches);
     return {
-        build: "SW_NATIVE_1212_RELEASE",
+        build: "SW_NATIVE_130_RELEASE",
         displays: screen.getAllDisplays().map(({ id, scaleFactor, workArea: a }) => ({
             id, scaleFactor, left: a.x, top: a.y, width: a.width, height: a.height
         })),
@@ -591,10 +589,10 @@ export function pin(event: IpcMainInvokeEvent, key: string, id: number, value: b
     const retry = available(win) && (value || (!snap?.stream && win.isVisible()));
     cancelLevel(win);
     const late = value && !win.isAlwaysOnTop();
-    const retried = setTopmost(win, value, retry);
+    setTopmost(win, value, retry);
     // If Discord missed the confirmation, its delayed write can reset the
     // level without changing the boolean. Settle once, never revive an unpin.
-    if (late && !retried && observed.has(parent) && !win.isDestroyed() && win.isAlwaysOnTop()) {
+    if (late && observed.has(parent) && !win.isDestroyed() && win.isAlwaysOnTop()) {
         const timer = setTimeout(() => {
             pendingLevels.delete(win);
             try {

@@ -76,6 +76,16 @@ test("simulated call · camera and share offer the same display and window actio
     assert.equal(displayButton(c, 2).querySelectorAll(".vc-sw-landscape").length, 1);
 });
 
+test("simulated call · layout previews follow monitor map order without renumbering displays", async t => {
+    const c = await call(t);
+    c.click("Layouts");
+    c.click("Design layout");
+    const menus = [...manager(c).querySelectorAll(".vc-sw-displays select")];
+    assert.deepEqual(menus.map(m => m.getAttribute("aria-label")), [2, 1, 3].map(n => "Template for display " + n));
+    c.input(menus[0], "Single");
+    assert.equal(layoutField(c, "Slot display").value, "1");
+});
+
 test("simulated call · monitor map opens only the selected camera, then moves the share independently", async t => {
     const c = await call(t, { cameras: [camera], audio: "discord" });
     c.settings({ autoTile: false, audio: true });
@@ -301,6 +311,24 @@ for (const retry of [6000, 12000]) test("simulated call · monitor choice during
     await c.advance(2000);
     assert.ok(c.pop(screen));
     assert.equal(c.pop(screen).getBounds().x >= 1921, retry < 10000);
+});
+
+for (const selected of [true, false]) test("simulated call · Apply supersedes only its own pending monitor choices, selected=" + selected, async t => {
+    const c = await call(t, { shares: three });
+    c.settings({ autoTile: false });
+    c.state.openDelay = 1560;
+    const target = selected ? screen : share("13");
+    selectSource(c, target);
+    c.click(displayButton(c, 2));
+    await c.advance(130);
+    c.click("Layouts");
+    c.click("Apply side by side");
+    await c.advance(6500);
+    assert.doesNotMatch(layoutStatus(c), /Could not/);
+    assert.equal(c.pop(target).getBounds().x < 0, !selected);
+    const left = c.pop(screen).getBounds(), right = c.pop(share("12")).getBounds();
+    assert.equal(left.x + left.width, right.x);
+    assert.equal(left.width + right.width, 1921);
 });
 
 test("simulated call · delayed monitor map destination survives a normal mount, but a newer Move wins", async t => {
@@ -1557,6 +1585,45 @@ for (const delay of [0, 100]) test("simulated call · Undo after custom layout w
     assert.deepEqual([stream.getBounds(), cam.getBounds()], before);
 });
 
+for (const action of ["pin other", "move other", "timeout", "pin target", "return target"]) test("simulated call · action during Apply measurement · " + action, async t => {
+    const c = await call(t, { shares: three });
+    c.settings({ autoTile: false });
+    await popAll(c);
+    const first = c.pop(screen), third = share("13");
+    first.setBounds({ x: 130, y: 90, width: 700, height: 450 });
+    for (const win of c.windows.values()) win.getContentBounds = win.getBounds;
+    await c.advance(1600);
+    const read = c.desk.helper.rememberBounds;
+    let reads = 0;
+    c.desk.helper.rememberBounds = async (...args) => {
+        reads++;
+        const result = await read(...args);
+        await new Promise(resolve => first.w.setTimeout(resolve, action === "timeout" ? 1410 : 310));
+        return result;
+    };
+    c.click("Layouts");
+    c.click("Apply side by side");
+    await c.advance(75);
+    assert.equal(reads, 2);
+    c.click("Streams");
+    if (action === "move other") move(c, third, 1);
+    else if (action === "return target") c.click("Return", c.card(screen));
+    else c.click("Pin", c.card(action === "pin target" ? screen : third));
+    await c.advance(4500);
+    assert.ok(!layoutField(c, "Undo layout"));
+    if (action.endsWith("target")) {
+        assert.match(layoutStatus(c), /windows changed/i);
+        if (action === "return target") assert.ok(!c.pop(screen));
+        else assert.ok(first.pinned);
+    } else {
+        const right = c.pop(share("12")).getBounds(), left = first.getBounds();
+        assert.equal(left.x + left.width, right.x);
+        assert.equal(left.width + right.width, 1921);
+        if (action === "move other") assert.ok(c.pop(third).getBounds().x < 0);
+        else assert.ok(c.pop(third).pinned);
+    }
+});
+
 for (const resize of ["before", "after"]) test("simulated call · native resize " + resize + " Apply while the renderer catches up", async t => {
     const { c, stream, cam } = await cameraPair(t);
     for (const win of [stream, cam]) win.getContentBounds = win.getBounds;
@@ -1631,6 +1698,27 @@ test("simulated call · Undo cannot split an overlay restore across a minimized 
     assert.deepEqual([stream.getBounds(), cam.getBounds()], split);
     assert.ok(!cam.pinned);
     assert.match(layoutStatus(c), /windows changed/i);
+});
+
+test("simulated call · late Discord confirmation after a dropped first pin preserves the Windows level", async t => {
+    const { c, stream } = await cameraPair(t);
+    c.state.ignorePin = true;
+    const set = stream.setAlwaysOnTop;
+    let drop = true, level;
+    stream.setAlwaysOnTop = (value, next) => {
+        if (value && drop) {
+            drop = false;
+            return stream.emit("always-on-top-changed", {}, true);
+        }
+        level = next;
+        set(value);
+    };
+    c.click("Pin", c.card(screen));
+    await c.advance(275);
+    assert.ok(stream.pinned);
+    stream.setAlwaysOnTop(true);
+    await c.advance(1020);
+    assert.equal(level, "pop-up-menu");
 });
 
 for (const source of ["Discord control", "late Discord confirmation"]) test("simulated call · protect the share pin on focus after " + source, async t => {
@@ -1770,6 +1858,18 @@ test("simulated call · Undo layout keeps newer display feedback while the place
     await c.advance(4400);
     assert.deepEqual(stream.getBounds(), before);
     assert.match(layoutStatus(c), /Detected \d+ desktop displays/);
+});
+
+for (const failure of ["refused", "timeout"]) test("simulated call · camera attachment " + failure + " keeps Undo without reporting success on tab change", async t => {
+    const { c } = await cameraPair(t);
+    c.desk.helper.dockCamera = async () => failure === "timeout" ? new Promise(() => {}) : false;
+    c.click("Layouts");
+    c.click("Apply camera overlay");
+    await c.advance(8000);
+    assert.match(layoutStatus(c), /Could not (attach|confirm)/);
+    c.click("Streams");
+    assert.ok(layoutField(c, "Undo layout"));
+    assert.doesNotMatch(layoutStatus(c), /Layout applied/i);
 });
 
 for (const manual of [false, true]) test("simulated call · Undo layout preserves pin ownership after docking fails, manual=" + manual, async t => {
@@ -4441,10 +4541,12 @@ test("simulated call · custom slots fill free quarters on the selected display 
     await c.advance(1100);
     c.click("Layouts");
     c.click("Design layout");
-    const previews = manager(c).querySelectorAll(".vc-sw-preview");
-    const positions = i => [...previews[i].querySelectorAll("button")].map(({ style }) =>
-        [Math.round(parseFloat(style.left)), Math.round(parseFloat(style.top))]);
     const field = label => manager(c).querySelector('[aria-label="' + label + '"]');
+    const positions = i => {
+        const display = field("Template for display " + (i + 1)).parentElement;
+        return [...display.querySelectorAll(".vc-sw-preview button")].map(({ style }) =>
+            [Math.round(parseFloat(style.left)), Math.round(parseFloat(style.top))]);
+    };
     for (let i = 0; i < 4; i++) c.click("Add custom slot");
     assert.deepEqual(positions(0), [[0, 0], [50, 0], [0, 50], [50, 50]]);
     c.click("Add custom slot");
@@ -4661,6 +4763,24 @@ for (const title of [false, true]) test("simulated call · retain the fallback g
     else {
         assert.ok(ticks > 0, "Visible grip should observe native movement");
         assert.equal(grip.dataset.swIdle, "true");
+    }
+});
+
+for (const scale of [1.25, 1.5]) test("simulated call · fractional camera frame rounds one DIP wider than its content at " + scale, async t => {
+    const { c, stream, cam } = await cameraPair(t);
+    c.displays[0] = display(70, 0, 0, [2880, 1620], scale);
+    cam.dragTo(1120, 780);
+    const set = cam.setBounds;
+    cam.setBounds = box => set({ ...box, width: box.width + 3, height: box.height + 1 });
+    cam.getContentBounds = () => ({ ...cam.getBounds(), width: cam.getBounds().width - 1 });
+    stream.getContentBounds = stream.getBounds;
+    for (const x of [200, 260, 300]) {
+        stream.setBounds({ ...stream.getBounds(), x });
+        await c.advance(500);
+        const b = cam.getContentBounds();
+        assert.equal(b.x + b.width, x + 1200);
+        assert.equal(b.y + b.height, 960);
+        assert.equal(b.width, 322);
     }
 });
 
@@ -5294,7 +5414,9 @@ for (const borrowed of [false, true]) test("simulated call · recover a dropped 
     cam.dragTo(240, 160);
     await c.advance(1500);
     assert.ok(stream.pinned && cam.pinned);
-    assert.equal(attempts, 2);
+    // The requested share settles its level once after Discord. The
+    // attached camera only retries its own missed write.
+    assert.equal(attempts, borrowed ? 2 : 3);
     cam.dragTo(1640, 420);
     assert.equal(cam.pinned, false);
 });
@@ -5534,7 +5656,9 @@ for (const hidden of [true, false]) test("simulated call · a dropped Windows pi
     await c.advance(800);
     assert.ok(stream.pinned && cam.pinned);
     assert.equal(main.pinned, !hidden);
-    assert.deepEqual(retries.sort(), (hidden ? [stream, cam] : [stream, cam, main]).map(w => w.id).sort());
+    const expected = [stream, stream, cam];
+    if (!hidden) expected.push(main);
+    assert.deepEqual(retries.sort(), expected.map(w => w.id).sort());
     assert.equal(stream.isVisible(), !hidden);
     assert.equal(cam.isVisible(), !hidden);
     c.click("Unpin", c.card(screen));

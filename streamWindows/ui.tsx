@@ -286,15 +286,18 @@ function SourceIcon({ camera }: { camera?: boolean; }) {
     </svg>;
 }
 
+function monitorOrder(screens: Area[]) {
+    return screens.map((screen, index) => ({ screen, index }))
+        .sort((a, b) => a.screen.left - b.screen.left || a.screen.top - b.screen.top);
+}
+
 function MonitorMap({ model: m, tiles, screens, windows, locations, selected, blocked }: Props & {
     tiles: Tile[]; screens: Area[]; windows: (Window | undefined)[]; locations: (Area | undefined)[]; selected: number; blocked: boolean;
 }) {
     const tile = tiles[selected], w = windows[selected];
     const name = m.titleFor(m.slotOwner(tile));
-    const displays = screens.map((screen, index) => ({ screen, index }))
-        .sort((a, b) => a.screen.left - b.screen.left || a.screen.top - b.screen.top);
     return <div className="vc-sw-map" role="group" aria-label="Monitor map">
-        {displays.map(({ screen, index }) => {
+        {monitorOrder(screens).map(({ screen, index }) => {
             const current = locations[selected] === screen;
             const label = "Display " + (index + 1);
             const action = (w ? "Move " : "Pop out ") + name + " to " + label;
@@ -543,7 +546,7 @@ function Editor({ model: m, draft, edit, screens }: Props & { screens: Area[]; d
         </div>
         {missing && <p>Some slots use missing displays. Select them below to move them to another display.</p>}
         <div className="vc-sw-displays">
-            {screens.map((screen, index) => (
+            {monitorOrder(screens).map(({ screen, index }) => (
                 <div key={index}>
                     <strong>Display {index + 1}</strong>
                     <small>{screen.width} × {screen.height} · {screen.left}, {screen.top}</small>
@@ -930,7 +933,7 @@ function Support({ model: m }: Props) {
     const [report, setReport] = useState("");
     return <>
         <div className="vc-sw-card">
-            <Row title="StreamWindows 1.2.12" hint={m.updateStatus || "Check GitHub for a newer stable version."}>
+            <Row title="StreamWindows 1.3.0" hint={m.updateStatus || "Check GitHub for a newer stable version."}>
                 <button disabled={m.checking} onClick={() => void m.checkUpdates()}>Check for updates</button>
                 <a href={m.releasePage} target="_blank" rel="noreferrer">Releases ↗</a>
             </Row>
@@ -1066,7 +1069,7 @@ export function Manager({ model, modalProps, dialog }: ManagerProps) {
                     </ErrorBoundary>
                 </section>
                 <footer role="status">{model.canUndoLayout && (page === "Streams" || page === "Layouts")
-                    ? <>{model.status || "Layout applied."}
+                    ? <>{model.status || "Previous layout available."}
                         <button className="vc-sw-undo" aria-label="Undo layout" onClick={event => {
                             const button = event.currentTarget;
                             if (button === button.ownerDocument.activeElement)
