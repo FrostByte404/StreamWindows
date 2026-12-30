@@ -216,6 +216,24 @@ function managedFixture(t,name) {
     return {...f,root,config,check,plugin,renderer,loader,copy,build};
 }
 
+for (const outcome of ["success", "failure", "upgrade"]) test("preserve source edited during a client build · " + outcome, {
+    skip: outcome === "upgrade" && !fixtureFor(previewsCandidate)
+}, t => {
+    const f = managedFixture(t, "Vencord");
+    f.copy(outcome === "upgrade" ? previewsCandidate : undefined);
+    f.build();
+    const project = inspect(f.root, "Vencord");
+    const file = join(f.plugin, "ui.tsx");
+    const oldBundle = readFileSync(f.renderer);
+    assert.throws(() => replaceAndBuild(project, () => {
+        f.build();
+        writeFileSync(file, "local work");
+        if (outcome !== "success") throw Error("interrupted");
+    }, join(f.root, "backups")), /No new build applied/);
+    assert.equal(readFileSync(file, "utf8"), "local work");
+    assert.deepEqual(readFileSync(f.renderer), oldBundle);
+});
+
 test("setup inspects each bundled file once per probe and sees later edits", t => {
     const f = managedFixture(t, "Vencord");
     f.copy();

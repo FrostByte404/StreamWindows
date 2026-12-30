@@ -507,9 +507,12 @@ const releases = new Map([
     ["1.1.2-stable", shipped112]
 ]);
 
+function sameInventory(current, ref) {
+    return current.size === ref.size && [...ref].every(([file, hash]) => current.get(file) === hash);
+}
 export function installedVersion(current, packaged) {
     if (!current.size) return "None";
-    const matches = ref => current.size === ref.size && [...ref].every(([file, hash]) => current.get(file) === hash);
+    const matches = ref => sameInventory(current, ref);
     if (matches(candidate112)) return "1.1.2-rc1";
     if (matches(preview112b)) return "1.1.2-test2";
     if (matches(preview112a)) return "1.1.2-test1";
@@ -618,6 +621,12 @@ function checkSource(dir) {
         throw Error("Unrecognized edits or incomplete StreamWindows files. Choose a separate build.");
     return { installed: current, plugin };
 }
+function checkBuildPaths(root) {
+    for (const p of ["src", "src/userplugins", "src/userplugins/streamWindows", relative, "dist"]) {
+        const path = join(root, p);
+        if (lstatSync(path, { throwIfNoEntry: false })?.isSymbolicLink()) throw Error("Refusing to write through a linked path: " + path);
+    }
+}
 export function inspect(root, name) {
     if (!Object.hasOwn(clients, name)) throw Error("Unknown client");
     const manifest = json(join(root, "package.json"));
@@ -627,10 +636,7 @@ export function inspect(root, name) {
     if (manifest.name !== name.toLowerCase() || clean(remote) !== clean(official(name)) ||
         ![".git", "src/plugins", "scripts/build/build.mjs", "pnpm-lock.yaml"].every(p => existsSync(join(root, p))))
         throw Error("This folder is not a verified " + name + " source checkout. Select the correct folder or create a separate build.");
-    for (const p of ["src", "src/userplugins", "src/userplugins/streamWindows", relative, "dist"]) {
-        const path = join(root, p);
-        if (lstatSync(path, { throwIfNoEntry: false })?.isSymbolicLink()) throw Error("Refusing to write through a linked path: " + path);
-    }
+    checkBuildPaths(root);
     const target = join(root, relative);
     const { installed, plugin } = checkSource(dirname(target));
     const oldHash = installed.get("index.ts") ?? null;
@@ -812,10 +818,11 @@ export function replaceAndBuild(project, build, backupDir = join(base, "backups"
     if (!input || (rollback && project.oldHash !== sha(source)))
         throw Error("Rollback requires this 1.3.1 build and an intact 0.3.0 source backup for this client.");
     const { name, target, dist } = project;
+    checkBuildPaths(project.root);
     const dir = dirname(target);
     const hadBuild = existsSync(dist), hadDir = existsSync(dir);
     const { installed: before } = checkSource(dir);
-    if (JSON.stringify([...before]) !== JSON.stringify([...project.installed]))
+    if (!sameInventory(before, project.installed))
         throw Error("The plugin changed during setup. Please retry.");
 
     if (remove && (!before.size || readdirSync(dir).some(file => !before.has(file))))
@@ -834,7 +841,7 @@ export function replaceAndBuild(project, build, backupDir = join(base, "backups"
     mkdirSync(dir, { recursive: true });
     const desired = remove ? new Map() : rollback ? new Map([["index.ts", stableHash]]) : inventory(dirname(source));
     const touched = [];
-    let moved = false;
+    let moved = false, staged = false;
     try {
         for (const file of files) {
             const dest = join(dir, file);
@@ -843,7 +850,7 @@ export function replaceAndBuild(project, build, backupDir = join(base, "backups"
             if (desired.has(file)) copyFileSync(join(dirname(input), file), dest);
             else if (before.has(file)) unlinkSync(dest);
         }
-        if (JSON.stringify([...inventory(dir)]) !== JSON.stringify([...desired]))
+        if (!sameInventory(inventory(dir), desired))
             throw Error("StreamWindows file verification failed.");
         // Empty userplugin directories are imported by both clients. Remove only
         // a verified empty directory and recreate it if the build fails.
@@ -864,12 +871,27 @@ export function replaceAndBuild(project, build, backupDir = join(base, "backups"
                 unlinkSync(path);
             }
         }
+        staged = true;
         build();
+        checkBuildPaths(project.root);
+        if (remove ? existsSync(dir) : !sameInventory(checkSource(dir).installed, desired))
+            throw Error("StreamWindows source changed during the build. Check local edits before retrying.");
         verifyRenderer(name, dist, remove ? "remove" : rollback ? "rollback" : "install");
     } catch (error) {
-        if (moved) mkdirSync(dir);
+        checkBuildPaths(project.root);
+        if (moved && !existsSync(dir)) mkdirSync(dir);
+        // Restore only the files setup staged. A client build or an editor
+        // may have changed one since then, even when the build itself failed.
+        let edited = false;
         for (const file of touched.reverse()) {
             const dest = join(dir, file);
+            if (staged) {
+                const item = lstatSync(dest, { throwIfNoEntry: false });
+                if (item ? !item.isFile() || item.nlink !== 1 || sha(dest) !== desired.get(file) : desired.has(file)) {
+                    edited = true;
+                    continue;
+                }
+            }
             if (before.has(file)) copyFileSync(join(backup, file), dest);
             else if (existsSync(dest) && sha(dest) === desired.get(file)) unlinkSync(dest);
         }
@@ -891,6 +913,7 @@ export function replaceAndBuild(project, build, backupDir = join(base, "backups"
             console.log("Incomplete build retained in " + retained);
         }
         if (hadBuild) cpSync(join(backup, "dist"), dist, { recursive: true });
+        if (edited) throw Error("No new build applied. Local edits were preserved. Check the plugin files before retrying. " + error.message);
         throw Error("No new build applied. Previous plugin and build files restored where present. " + error.message);
     }
 }
