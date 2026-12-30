@@ -27,6 +27,7 @@ jobs:
           node-version: 24
       - run: npm install --no-save --package-lock=false esbuild@0.28.2 jsdom@26.1.0 react@18.3.1 react-dom@18.3.1
       - run: node scripts/release.mjs check
+      - run: node --test tests/cleanup.test.mjs
       - run: node scripts/check.mjs
       - run: node --expose-gc tests/performance.mjs
       - run: native\windows\package.cmd

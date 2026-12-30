@@ -3,6 +3,7 @@
 /clients/
 /tools/
 /backups/
+/.100x/
 node_modules/
 dist/
 *.zip

@@ -91,6 +91,8 @@ Both commands check the minified module graph for cycles and run 250 open and re
 
 ### Choose a regression tier
 
+On Windows, install PowerShell 7.2 or newer with `pwsh` on PATH for tiers 3 and 4. They also run `node --test tests/cleanup.test.mjs` separately from `--strict`. The cleanup tests create isolated Git repositories and use a historical plugin tree from the full Git history.
+
 | Tier | Command | Coverage |
 | --- | --- | --- |
 | 1 · Development | `node scripts/check.mjs --quick` | Unit and component tests, static import checks, recent call regressions and the hosted contract. CSS or visual test edits require Chromium. Edits to the call matrix run the matrix. |
@@ -105,6 +107,32 @@ For tiers 3 and 4 use a clean commit, complete Git history, [DOM and Chromium to
 The installer and migration workers read one batch of manifests and one batch of historical blobs. With enough CPUs they split the same file using complementary filters. Each test writes to its own checkout. Browser tests share Chromium processes by launch options, with a new context per page. The desktop styles each get a fresh copy of the compiled probe. Run tests that change global DOM state serially inside a worker.
 
 For a standalone performance check, set `STREAMWINDOWS_DOM_ROOT` and `STREAMWINDOWS_TEST_ROOT` to the absolute DOM tools directory containing esbuild and run `node --expose-gc tests/performance.mjs`. Use the development build of React for profiling. The JSON in `dist/performance.json` separates simulated milliseconds from actual elapsed and CPU milliseconds. Compare the same Node version, host, client tools and workload. CI checks deterministic operation counts against the observed bounds for three repetitions. Timing and post-GC heap deltas include the fictional host. They are diagnostics, not Discord decoding or GPU measurements.
+
+### Local maintenance
+
+Keep generated packages and test output under `dist/`. The local `.100x/` area can also contain active worktrees, test environments and recovery data. Never delete either directory wholesale. Run these from the root of the checkout you intend to inspect using PowerShell 7.2 or newer on Windows.
+
+```powershell
+pwsh -NoProfile -File scripts/cleanup.ps1 -Scope Report
+pwsh -NoProfile -File scripts/cleanup.ps1 -Scope Routine -DryRun
+pwsh -NoProfile -File scripts/cleanup.ps1 -Scope Full -KeepDays 14 -DryRun
+```
+
+| Scope | Eligible outputs |
+| --- | --- |
+| Report | Logical sizes of checkout directories, including ignored files. Hard links count once per path. |
+| Temp | Empty directories left by old installer smoke runs. |
+| Browser | Expected images in design differences identical to tracked references. Actual and difference images stay. |
+| Routine | Temp and Browser. Preview weekly or after a failed run. |
+| Tests | Complete, unedited 17-file copies of the old v1.1.4 mutation fixture. Requires its Git tree. |
+| Build | Duplicate source maps from parked, offline upgrade simulations with a matching retained retry copy. |
+| Full | All four cleanup categories. Review monthly or before reclaiming space. |
+
+Every cleanup defaults to preview and a 14-day retention period. Stop related builds, tests and applications first. Review the paths and logical byte count, then repeat the chosen command with `-Apply` in place of `-DryRun`. Windows command lines and file locks can indicate use, but cannot prove every program is idle. Close other shells working in those directories. The tool checks for active references and locks, rejects redirects, and leaves tracked files, ordinary untracked work, client backups, installers and dependency caches alone.
+
+Each run saves a manifest with original paths and a compressed, verified copy of each distinct payload under `.100x/quarantine/<run-id>/` before moving any file. The quarantine occupies some of the space recovered. Keep it for recovery. On interruption check for a pending file there and retain it. Preview recovery with `pwsh -NoProfile -File scripts/cleanup.ps1 -Restore RUN_ID`, then append `-Apply` to restore missing entries. Recovery refuses to overwrite other content. There is no automatic purge.
+
+For maintenance script changes run `node --test tests/cleanup.test.mjs` directly as well as the usual fast checks. These tests need full Git history.
 
 ### Run simulated calls on GitHub
 

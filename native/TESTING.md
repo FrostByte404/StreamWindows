@@ -13,7 +13,7 @@ Installer v1.3.1 includes the matching plugin. [Check the published build](../do
 
 ## Windows installer previews
 
-The app icon comes from [StreamWindows.svg](icons/StreamWindows.svg). After changing the artwork, run `node native/icons/build.mjs` with the browser test tools to rebuild all ten sizes in the Windows icon. Check the title bar and logo on both themes.
+The app icon comes from [StreamWindows.svg](icons/StreamWindows.svg). When using the documented browser tools under `dist/dom-tools`, set `$env:STREAMWINDOWS_BROWSER_ROOT = (Resolve-Path dist/dom-tools).Path` in PowerShell. After changing the artwork, run `node native/icons/build.mjs` to rebuild all ten sizes in the Windows icon. Check the title bar and logo on both themes.
 
 Run `node native/windows/preview.mjs` from the root on a Windows desktop with Node 24, .NET Framework 4.8 and Windows SDK 10.0.19041 or newer. The command generates light and dark previews of the update, expanded repair and collapsed repair screens under `dist/previews/`. It builds a temporary copy of the form with a sample Equicord update and leaves the installed client and Windows theme alone.
 

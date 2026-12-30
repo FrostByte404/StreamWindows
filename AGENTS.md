@@ -53,6 +53,8 @@ StreamWindows is a Windows desktop user plugin for Vencord and Equicord on Elect
 
 ## Run checks
 
+Run `pwsh -NoProfile -File scripts/cleanup.ps1 -Scope Routine -DryRun` from the checkout you intend to inspect. Follow [local maintenance](docs/development.md#local-maintenance) for recovery and the Windows cleanup tests. Keep current builds, historical fixtures, active checkouts and unique failure evidence.
+
 Use Git, Node.js 24 and esbuild from the repository root. See [local development](docs/development.md#local-development-with-codex) for the shared tooling cache and `STREAMWINDOWS_TEST_ROOT`. Add a failing regression test in `test.mjs` or `tests/call.test.mjs` for plugin changes, or in `native/test.mjs` for installer changes.
 
 | Command | Coverage |

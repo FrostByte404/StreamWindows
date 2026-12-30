@@ -39,6 +39,7 @@ const targets = ["Vencord", "Equicord"].map(name => {
 env.STREAMWINDOWS_TEST_ROOT = targets[0].path;
 node("scripts/release.mjs", "check");
 node("scripts/check.mjs", "--strict");
+node("--test", "tests/cleanup.test.mjs");
 if (qualify) node("--expose-gc", "tests/performance.mjs");
 for (const { name, path, revision } of targets) {
     checkSource();

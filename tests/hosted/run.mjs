@@ -17,7 +17,6 @@ if (!Object.hasOwn(clients, name) || !options.length ||
     throw Error("On Windows use node tests/hosted/run.mjs Vencord|Equicord --desktop, --existing or both");
 if (existing && !process.env.STREAMWINDOWS_TEST_ROOT)
     throw Error("Set STREAMWINDOWS_TEST_ROOT to a separate built client checkout for --existing.");
-const work = realpathSync.native(mkdtempSync(join(tmpdir(), "sw-sim-")));
 const report = {
     client: name, pluginCommit: clientRevision(process.cwd()), node: process.version, windows: release(),
     integration: "Source simulation with client plugin IPC. Desktop bundles built and verified separately.",
@@ -26,6 +25,7 @@ const report = {
 };
 const output = resolve("dist", "simulator", name + ".json");
 mkdirSync("dist/simulator", { recursive: true });
+const work = realpathSync.native(mkdtempSync(join(tmpdir(), "sw-sim-")));
 function save() {
     writeFileSync(output, JSON.stringify(report, null, 2) + "\n");
 }

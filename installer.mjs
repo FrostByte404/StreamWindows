@@ -299,8 +299,8 @@ const candidate131 = new Map([
     ["ui.tsx","995e309230bb99a45af4048223b1aaec4d15578bd499517fd2bd24da4a2e6791"],
     ["windowState.ts","a3a679fec853fb0a1d932c06057fbb31995400ab280664f36b38aa404745ee9c"]
 ]);
-// The menu build (dfa94bd) shares the current desktop helper, but its
-// renderer predates the idle map and Settings panel.
+// The menu build (dfa94bd) predates the idle map and Settings panel.
+// Keep its exact helper and renderer hashes together for in-place upgrades.
 const menu131 = new Map([
     ...candidate131,
     ["displays.ts","7b730258d251b783d1089d96d90f8612d07df28fc978182193961eadc8c01a70"],
