@@ -4,7 +4,7 @@ import "./style.css";
 
 import ErrorBoundary from "@components/ErrorBoundary";
 import type { RenderModalProps } from "@vencord/discord-types";
-import { Modal, React, ReactDOM, useState } from "@webpack/common";
+import { React, ReactDOM, useState } from "@webpack/common";
 import type { ReactNode } from "react";
 
 import type { Model } from "./controller";
@@ -90,6 +90,12 @@ function Volume({ model, tile, value }: StreamProps & { value?: number; }) {
 }
 
 const symbols = {
+    home: "M3 10 12 3l9 7v10H3zM9 20v-7h6v7",
+    return: "M9 4 3 10l6 6M3 10h12a5 5 0 0 1 0 10h-4",
+    open: "M14 3h7v7M21 3 10 14M10 5H4v15h15v-6",
+    grid: "M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z",
+    displays: "M2 4h16v12H2zM10 16v4M6 20h8M21 8v11h-3",
+    close: "M5 5l14 14M19 5 5 19",
     reset: "M4 5v6h6m-6 0a8 8 0 1 1 2 7",
     pin: "M15 3l6 6-2 2-1-1-5 5v4l-1 1-8-8 1-1h4l5-5-1-1zM8 16l-5 5",
     fullscreen: "M4 9V4h5m6 0h5v5m0 6v5h-5m-6 0H4v-5",
@@ -98,12 +104,16 @@ const symbols = {
     volume: "M3 9h4l5-5v16l-5-5H3zM16 9q3 3 0 6m3-9q6 6 0 12"
 };
 
+function Icon({ icon }: { icon: keyof typeof symbols; }) {
+    return <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+            strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d={symbols[icon]} /></svg>;
+}
+
 function IconButton({ label, icon, pressed, disabled, onClick }: {
     label: string; icon: keyof typeof symbols; pressed?: boolean; disabled?: boolean; onClick(): void;
 }) {
     return <button type="button" className="vc-sw-icon" disabled={disabled} title={label} aria-label={label} aria-pressed={pressed} onClick={onClick}>
-        <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor"
-            strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d={symbols[icon]} /></svg>
+        <Icon icon={icon} />
     </button>;
 }
 
@@ -126,10 +136,15 @@ function popoutVideo(doc: Document) {
 function inlineVideo(doc: Document, tile: Tile) {
     // A user's share and camera have different participant IDs. Never guess
     // from the name, tile order or the one video left in a focused call.
-    const matches = [...doc.querySelectorAll<HTMLElement>("[data-selenium-video-tile]")]
-        .filter(host => host.dataset.seleniumVideoTile === tile.participantId);
-    const videos = matches.length === 1 && matches[0].querySelectorAll("video");
-    return videos && videos.length === 1 ? videos[0] : undefined;
+    const selector = "[data-selenium-video-tile],[data-call-tile]";
+    if (!tile.participantId) return;
+    const matches = [...doc.querySelectorAll<HTMLElement>(selector)]
+        .filter(host => (host.dataset.seleniumVideoTile || host.dataset.callTile) === tile.participantId);
+    // A call wrapper and its inner tile can identify the same video.
+    const videos = matches[0]?.querySelectorAll("video");
+    if (videos?.length !== 1) return;
+    const video = videos[0];
+    if (matches.every(host => host.contains(video)) && video.closest(selector) === matches.at(-1)) return video;
 }
 
 function VideoStats({ model, tile, w }: StreamProps & { w?: Window; }) {
@@ -138,7 +153,7 @@ function VideoStats({ model, tile, w }: StreamProps & { w?: Window; }) {
     const [text, setText] = useState(unavailable);
     React.useEffect(() => {
         const owner = line.current?.ownerDocument.defaultView;
-        if (!owner) return;
+        if (!owner || line.current?.closest(".vc-sw-underlay")) return;
         let previous: { video: HTMLVideoElement; frames: number; time: number; } | undefined;
         function sample() {
             const before = previous;
@@ -166,7 +181,7 @@ function VideoStats({ model, tile, w }: StreamProps & { w?: Window; }) {
         sample();
         const timer = owner.setInterval(sample, 1000);
         return () => owner.clearInterval(timer);
-    }, [model, tile.key, w]);
+    }, [model, tile.key, tile.participantId, w]);
     return <small ref={line} className="vc-sw-stats" title={"Video resolution and playback rate: " + text}>{text}</small>;
 }
 
@@ -222,28 +237,51 @@ function WebcamArt() {
     </svg>;
 }
 
-// A local preview of playback Discord already owns. No new media connection,
-// storage, or frame export. Keep the landscape underneath for unavailable video.
+// A source can appear in several templates. Resolve it once per tick
+// and share one timer across the visible previews in a manager.
+type PreviewFrames = Map<Window | string, HTMLVideoElement | undefined>;
+type Paint = (frames: PreviewFrames) => void;
+const previews = new WeakMap<Window, { paints: Set<Paint>; timer: number; }>();
+function watchPreview(owner: Window, paint: Paint) {
+    let loop = previews.get(owner);
+    if (!loop) {
+        const paints = new Set<Paint>();
+        const timer = owner.setInterval(() => {
+            const frames: PreviewFrames = new Map();
+            for (const draw of paints) draw(frames);
+        }, 100);
+        loop = { paints, timer };
+        previews.set(owner, loop);
+    }
+    loop.paints.add(paint);
+    paint(new Map());
+    return () => {
+        if (!loop.paints.delete(paint) || loop.paints.size) return;
+        owner.clearInterval(loop.timer);
+        previews.delete(owner);
+    };
+}
+
 function Thumbnail({ model, w, camera, cool, inline }: Props & { w?: Window; camera?: boolean; cool: boolean; inline?: Tile; }) {
     const canvas = React.useRef<HTMLCanvasElement>(null);
     const doc = w && model.liveDocument(w);
     React.useEffect(() => {
         const target = canvas.current;
         const owner = target?.ownerDocument.defaultView;
-        if (!target || !owner || (!doc && !inline)) return;
-        let timer: number;
-        let visible = true;
+        const key = w ?? inline?.participantId;
+        if (!target || !owner || !key || (w && !doc) || target.closest(".vc-sw-underlay")) return;
+        let stop: (() => void) | undefined;
+        let visible = !owner.IntersectionObserver;
         const clear = () => {
             if (target.hidden) return;
             target.hidden = true;
             target.width = 320; // Reset the backing buffer too.
         };
-        const paint = () => {
+        const paint = (frames: PreviewFrames) => {
             if (!model.active || !target.isConnected || (w && model.liveDocument(w) !== doc)) return clear();
-            timer = owner.setTimeout(paint, 600);
-            if (!visible || target.ownerDocument.hidden) return clear();
             try {
-                const video = doc ? popoutVideo(doc) : inline && !w ? inlineVideo(owner.document, inline) : undefined;
+                if (!frames.has(key)) frames.set(key, doc ? popoutVideo(doc) : inline && inlineVideo(owner.document, inline));
+                const video = frames.get(key);
                 if (!video || video.paused || video.ended || video.readyState < 2 || !video.videoWidth || !video.videoHeight) return clear();
                 const context = target.getContext("2d");
                 if (!context) return clear();
@@ -255,13 +293,27 @@ function Thumbnail({ model, w, camera, cool, inline }: Props & { w?: Window; cam
                 target.hidden = false;
             } catch { clear(); }
         };
+        const update = () => {
+            if (visible && !owner.document.hidden) stop ??= watchPreview(owner, paint);
+            else {
+                stop?.();
+                stop = undefined;
+                clear();
+            }
+        };
         const observer = owner.IntersectionObserver && new owner.IntersectionObserver(([entry]) => {
             visible = entry.isIntersecting;
-            if (!visible) clear();
+            update();
         });
         if (target.parentElement) observer?.observe(target.parentElement);
-        paint();
-        return () => { observer?.disconnect(); owner.clearTimeout(timer); clear(); };
+        owner.document.addEventListener("visibilitychange", update);
+        update();
+        return () => {
+            owner.document.removeEventListener("visibilitychange", update);
+            observer?.disconnect();
+            stop?.();
+            clear();
+        };
     }, [doc, w, model, inline?.participantId]);
     return <>
         {camera ? <WebcamArt /> : <Landscape cool={cool} />}
@@ -270,7 +322,7 @@ function Thumbnail({ model, w, camera, cool, inline }: Props & { w?: Window; cam
 }
 
 function BrandIcon({ launcher = false }: { launcher?: boolean; }) {
-    const size = launcher ? 22 : 28;
+    const size = launcher ? 22 : 32;
     return <svg className={launcher ? undefined : "vc-sw-brand"} aria-hidden="true" width={size} height={size} viewBox="0 0 64 64">
         <path fill="white" fillRule="evenodd" d="M14 12h16q4 0 4 4v32q0 4-4 4H14q-4 0-4-4V16q0-4 4-4ZM16 23v18l12-9Z" />
         <rect x="38" y="12" width="16" height="18" rx="4" fill="#f4f2ff" />
@@ -335,8 +387,9 @@ type CardState = { area?: Area; name: string; level?: number; hasDefault: boolea
 function StreamCard({ tile, model: m, index, selected, select, w, screens, display, single, canFocus, outside,
     area, name, level, hasDefault, savedLevel }: CardProps & CardState) {
     const focused = m.focused === tile.key;
-    const position = !w ? (outside ? "Opening…" : "In call")
-        : m.fullScreen(w) ? "Fullscreen" : m.minimized(w) ? "Minimized" : "Window " + area?.width + " × " + area?.height;
+    const state = !w ? (outside ? "Opening…" : "In call")
+        : m.fullScreen(w) ? "Fullscreen" : m.minimized(w) ? "Minimized" : undefined;
+    const position = state ?? "Window " + area?.width + " × " + area?.height;
     const title = tile.camera ? name.replace(/ · Camera$/, "") : name;
     return (
         <div className="vc-sw-card vc-sw-video" role="group" aria-label={name}>
@@ -347,7 +400,7 @@ function StreamCard({ tile, model: m, index, selected, select, w, screens, displ
                     <SourceIcon camera={tile.camera} />
                     <span><strong title={name}>{title}</strong>
                         <span id={"vc-sw-info-" + index}>
-                            <small>{tile.camera ? "Camera" : "Screen share"} · {position}</small>
+                            <small title={position}>{tile.camera ? "Camera" : "Screen share"}<span className={state ? undefined : "vc-sw-size"}> · {position}</span></small>
                             <VideoStats model={m} tile={tile} w={w} />
                         </span>
                     </span>
@@ -445,10 +498,10 @@ function Streams({ model: m, design }: Props & { design(): void; }) {
                 {m.focused && <Row title="Focus mode" hint="Temporarily arranged on one display.">
                     <button onClick={() => m.act(m.endFocus)}>Restore windows</button>
                 </Row>}
-                {m.mixing ? <button onClick={() => m.act(m.restoreMix)}>Restore mix</button>
-                    : m.options.audio && m.channelCount > 0 && <button onClick={() => m.act(() => m.mixMode())}>Mute all streams</button>}
+                {m.mixing ? <button onClick={() => m.act(m.restoreMix)}><Icon icon="volume" />Restore mix</button>
+                    : m.options.audio && m.channelCount > 0 && <button onClick={() => m.act(() => m.mixMode())}><Icon icon="mute" />Mute all streams</button>}
                 <div className="vc-sw-actions">
-                    <button onClick={() => void m.detectDisplays()}>Find displays</button>
+                    <IconButton icon="displays" label="Find displays" onClick={() => void m.detectDisplays()} />
                     {(["home", "return", "open", "grid"] as const).map(id => {
                         const available = id === "return" ? canReturn : id === "open" ? tiles.length > 1 && canOpen
                             : count >= (id === "grid" ? 2 : 1);
@@ -457,7 +510,7 @@ function Streams({ model: m, design }: Props & { design(): void; }) {
                         const disabled = id === "grid" && !canTile;
                         return <button key={id} className={primary ? "vc-sw-primary" : undefined}
                             disabled={disabled} title={disabled ? "Put two windowed videos on the same display to tile them." : undefined}
-                            onClick={() => m.act(() => m.run(id))}>{m.labels[id]}</button>;
+                            onClick={() => m.act(() => m.run(id))}><Icon icon={id} />{m.labels[id]}</button>;
                     })}
                 </div>
             </div>
@@ -469,7 +522,9 @@ type Draft = { slots: Slot[]; name: string; editing?: Preset; selected?: number;
 type Design = { draft: Draft | null; edit(draft: Draft | null): void; };
 const noSlotRoom = "No room on this display. Resize or remove a slot first.";
 
-function Editor({ model: m, draft, edit, screens }: Props & { screens: Area[]; draft: Draft; edit: Design["edit"]; }) {
+function Editor({ model: m, draft, edit, screens, onSave }: Props & {
+    screens: Area[]; draft: Draft; edit: Design["edit"]; onSave(): void;
+}) {
     const { slots, name, selected = 0 } = draft;
     const close = () => edit(null);
     const select = (index: number) => {
@@ -513,6 +568,7 @@ function Editor({ model: m, draft, edit, screens }: Props & { screens: Area[]; d
         const error = m.savePreset(name, slots, draft.editing);
         if (error) return m.notify(error);
         m.notify("Layout saved.");
+        onSave();
         close();
     }
     // Use the preview's coordinate system. Rebase only the slot actually edited.
@@ -715,8 +771,8 @@ function SlotWarning({ model: m, slots, screens }: Props & { slots: Slot[]; scre
     </>;
 }
 
-function BuiltInLayouts({ model: m, screens }: Props & { screens: Area[]; }) {
-    const [display, setDisplay] = useState(0);
+function BuiltInLayouts({ model: m, screens, design }: Props & { screens: Area[]; design(): void; }) {
+    const [destination, setDestination] = useState<Area | undefined>(screens[0]);
     const [corner, setCorner] = useState<CameraCorner>("Bottom right");
     const [choices, setChoices] = useState<Record<string, string>>({});
     const videos = m.visibleTiles;
@@ -727,7 +783,7 @@ function BuiltInLayouts({ model: m, screens }: Props & { screens: Area[]; }) {
     const left = videos.find(t => t.key === choices.Left) ?? videos[0];
     const others = videos.filter(t => t !== left);
     const right = others.find(t => t.key === choices.Right) ?? others[0];
-    const screen = screens[display];
+    const screen = destination && (screens.includes(destination) ? destination : m.currentDisplay(destination));
     function source(label: string, tiles: Tile[], tile?: Tile) {
         if (!tile) return null;
         return <label>{label}
@@ -743,15 +799,17 @@ function BuiltInLayouts({ model: m, screens }: Props & { screens: Area[]; }) {
         </span>;
     }
     function apply(a: Tile, b: Tile, position?: CameraCorner) {
-        m.act(() => m.applyPair(screen, a.key, b.key, position));
+        if (screen) m.act(() => m.applyPair(screen, a.key, b.key, position));
     }
     return <div role="group" aria-label="Built-in layouts" className="vc-sw-builtins">
         <div className="vc-sw-actions">
-            <strong>Built-in layouts</strong>
-            <select aria-label="Layout display" value={screen ? display : ""} onChange={e => setDisplay(Number(e.currentTarget.value))}>
-                {!screen && <option value="" disabled>Choose display…</option>}
-                {screens.map((s, i) => <option key={i} value={i}>Display {i + 1} · {s.width} × {s.height}</option>)}
-            </select>
+            <label>Display
+                <select aria-label="Layout display" value={screen ? screens.indexOf(screen) : ""} onChange={e => setDestination(screens[Number(e.currentTarget.value)])}>
+                    {!screen && <option value="" disabled>Choose display…</option>}
+                    {screens.map((s, i) => <option key={i} value={i}>Display {i + 1} · {s.width} × {s.height}</option>)}
+                </select>
+            </label>
+            <button className="vc-sw-primary" aria-label="Design layout" onClick={design}>Design layout</button>
         </div>
         <div className="vc-sw-pairs">
             <div className="vc-sw-card">
@@ -772,8 +830,8 @@ function BuiltInLayouts({ model: m, screens }: Props & { screens: Area[]; }) {
                         aria-label={"Pin camera at " + c} aria-pressed={corner === c} title={c}
                         onClick={() => setCorner(c)} />)}
                 </div>
-                <strong>Camera over stream</strong>
-                {share && camera ? <div>{source("Stream", shares, share)}{source("Camera", cameras, camera)}</div>
+                <strong>Camera over stream{camera && cameras.length === 1 && <small>{m.titleFor(m.slotOwner(camera))}</small>}</strong>
+                {share && camera ? <div>{source("Stream", shares, share)}{cameras.length > 1 && source("Camera", cameras, camera)}</div>
                     : <small>Watch a share with a live camera to pin it over the stream.</small>}
                 <label>Corner
                     <select aria-label="Camera corner" value={corner} onChange={e => setCorner(e.currentTarget.value as CameraCorner)}>
@@ -798,12 +856,13 @@ function Layouts({ model: m, draft, edit }: Props & Design) {
     }
     const [transfer, setTransfer] = useState<string | null>(null);
     const [code, setCode] = useState("");
-    if (draft) return <Editor model={m} draft={draft} edit={edit} screens={screens} />;
+    const [expanded, setExpanded] = useState(!!(m.profile.presets.length || m.profile.friends.length));
+    if (draft) return <Editor model={m} draft={draft} edit={edit} screens={screens} onSave={() => setExpanded(true)} />;
     if (transfer !== null) return <>
         <h3>{transfer ? "Export layout" : "Import layout"}</h3>
         <p>{transfer ? "Copy this text to share sizes, positions and pins. Streamer IDs and the layout name are omitted."
             : "Paste an exported layout. Displays are assigned in order. Review the preview before saving."}</p>
-        <textarea aria-label="Layout JSON" value={transfer || code} readOnly={!!transfer}
+        <textarea autoFocus aria-label="Layout JSON" value={transfer || code} readOnly={!!transfer}
             maxLength={32768} onChange={e => setCode(e.currentTarget.value)}
             onFocus={e => { if (transfer) e.currentTarget.select(); }} />
         <div className="vc-sw-actions">
@@ -817,7 +876,10 @@ function Layouts({ model: m, draft, edit }: Props & Design) {
                         ? "This layout needs more displays. Use Find displays first." : "Check the exported layout text and try again.");
                 }
             }}>Preview import</button>}
-            <button onClick={() => setTransfer(null)}>Back</button>
+            <button onClick={e => {
+                e.currentTarget.closest<HTMLElement>('[role="dialog"]')?.focus({ preventScroll: true });
+                setTransfer(null);
+            }}>Back</button>
         </div>
     </>;
     function save() {
@@ -827,28 +889,29 @@ function Layouts({ model: m, draft, edit }: Props & Design) {
     }
     return (
         <>
-            <div className="vc-sw-actions">
-                <button className="vc-sw-primary" aria-label="Design layout" onClick={() => edit({ slots: [], name: "" })}>Design layout</button>
-                <button onClick={() => setTransfer("")}>Import</button>
-                <button onClick={() => void m.detectDisplays()}>Find displays</button>
-            </div>
-            <BuiltInLayouts model={m} screens={screens} />
-            <h3>Custom layouts</h3>
-            <p>Design a layout with custom slots or save your open windows and pins. Applying a layout turns off Auto-tile.</p>
-            <div className="vc-sw-actions">
-                <input type="text" maxLength={36} value={name} placeholder="Layout name" aria-label="Layout name"
-                    onChange={e => setName(e.currentTarget.value)}
-                    onKeyDown={e => { if (e.key === "Enter" && !e.nativeEvent.isComposing) save(); }} />
-                <button className="vc-sw-primary" onClick={save}>Save current</button>
-            </div>
-            {m.profile.presets.map(p => <LayoutRow screens={screens} key={p.name} model={m} preset={p} edit={edit} share={setTransfer} />)}
-            <h3>Streamer defaults</h3>
-            {!m.profile.friends.length && <p>Choose More → Set default on an open stream to remember its display, position and pin across calls.</p>}
-            {m.profile.friends.map(s => (
-                <Row key={s.owner} title={m.titleFor(s.owner)} hint={preferred(s)}>
-                    <button onClick={() => m.forget(s.owner)}>Forget</button>
-                </Row>
-            ))}
+            <BuiltInLayouts model={m} screens={screens} design={() => edit({ slots: [], name: "" })} />
+            <details className="vc-sw-custom" open={expanded} onToggle={e => setExpanded(e.currentTarget.open)}>
+                <summary>Custom layouts</summary>
+                <div className="vc-sw-actions">
+                    <button onClick={() => setTransfer("")}>Import</button>
+                    <button onClick={() => void m.detectDisplays()}>Find displays</button>
+                </div>
+                <p>Design a layout with custom slots or save your open windows and pins. Applying a layout turns off Auto-tile.</p>
+                <div className="vc-sw-actions">
+                    <input type="text" maxLength={36} value={name} placeholder="Layout name" aria-label="Layout name"
+                        onChange={e => setName(e.currentTarget.value)}
+                        onKeyDown={e => { if (e.key === "Enter" && !e.nativeEvent.isComposing) save(); }} />
+                    <button className="vc-sw-primary" onClick={save}>Save current</button>
+                </div>
+                {m.profile.presets.map(p => <LayoutRow screens={screens} key={p.name} model={m} preset={p} edit={edit} share={setTransfer} />)}
+                <h3>Streamer defaults</h3>
+                {!m.profile.friends.length && <p>Choose More → Set default on an open stream to remember its display, position and pin across calls.</p>}
+                {m.profile.friends.map(s => (
+                    <Row key={s.owner} title={m.titleFor(s.owner)} hint={preferred(s)}>
+                        <button onClick={() => m.forget(s.owner)}>Forget</button>
+                    </Row>
+                ))}
+            </details>
         </>
     );
 }
@@ -1009,6 +1072,24 @@ export function Manager({ model, modalProps, dialog }: ManagerProps) {
     const [page, setPage] = useState<Page>("Streams");
     const [draft, setDraft] = useState<Draft | null>(null);
     const [discard, askDiscard] = useState(false);
+    const panel = React.useRef<HTMLDivElement>(null);
+    React.useEffect(() => {
+        const root = panel.current;
+        if (!root) return;
+        const before = root.ownerDocument.activeElement as HTMLElement | null;
+        root.focus({ preventScroll: true });
+        return () => {
+            if (before?.isConnected && root.ownerDocument.activeElement === root.ownerDocument.body)
+                before.focus?.({ preventScroll: true });
+        };
+    }, []);
+    // An action can remove the button that initiated it. Keep keyboard
+    // navigation inside the manager without moving focus off a surviving control.
+    React.useEffect(() => {
+        const root = panel.current;
+        if (root && root.ownerDocument.hasFocus() && root.ownerDocument.activeElement === root.ownerDocument.body)
+            root.focus({ preventScroll: true });
+    });
     function select(next: Page) {
         if (next !== page) model.clearStatus();
         setPage(next);
@@ -1023,11 +1104,34 @@ export function Manager({ model, modalProps, dialog }: ManagerProps) {
         dialog.confirm = () => askDiscard(true);
         return () => { delete dialog.confirm; };
     }, [dialog, draft?.dirty]);
+    const layouts = page === "Layouts" && !draft;
+    // React 18 forwards inert as an HTML attribute. React 19 expects a boolean.
+    const backdrop: Record<string, string | boolean> = { inert: React.version?.startsWith("18.") ? "" : true };
     return (
-        <Modal {...modalProps} title="Stream Manager" size="lg">
-            <div id="vc-stream-windows-manager">
+        <div id="vc-stream-windows-manager" ref={panel} tabIndex={-1}
+            role="dialog" aria-modal="true" aria-labelledby="vc-sw-title"
+            data-layouts={layouts || undefined}
+            onKeyDown={e => {
+                if (e.defaultPrevented || e.nativeEvent.isComposing) return;
+                if (e.key === "Escape") {
+                    e.stopPropagation();
+                    e.preventDefault();
+                    if (layouts && !discard) select("Streams");
+                    else modalProps.onClose();
+                }
+                if (e.key !== "Tab") return;
+                const focusable = [...e.currentTarget.querySelectorAll<HTMLElement>(
+                    "button:enabled, input:enabled, select:enabled, textarea:enabled, summary, a[href], [tabindex='0']"
+                )].filter(n => n.tabIndex >= 0 && !n.closest('[aria-hidden="true"]') && n.checkVisibility());
+                const first = focusable[0], last = focusable.at(-1);
+                if (first && last && (e.target === e.currentTarget || e.target === (e.shiftKey ? first : last))) {
+                    e.preventDefault();
+                    (e.shiftKey ? last : first).focus();
+                }
+            }}>
+            <header>
+                <h1 id="vc-sw-title"><BrandIcon />Stream Manager</h1>
                 <nav aria-label="Stream Manager pages">
-                    <BrandIcon />
                     {mainPages.map(name => (
                         <button key={name} title={name} aria-label={name} aria-pressed={name === page} onClick={() => select(name)}>
                             <svg aria-hidden="true" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinejoin="round" strokeLinecap="round">
@@ -1036,6 +1140,8 @@ export function Manager({ model, modalProps, dialog }: ManagerProps) {
                             {name}
                         </button>
                     ))}
+                </nav>
+                <div className="vc-sw-utilities">
                     <label className="vc-sw-settings">
                         <svg aria-hidden="true" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinejoin="round">
                             <path d="M9.2 4.3 10 2h4l.8 2.3 2.4 1.4 2.4-.4 2 3.4-1.5 2v2.6l1.5 2-2 3.4-2.4-.4-2.4 1.4L14 22h-4l-.8-2.3-2.4-1.4-2.4.4-2-3.4 1.5-2v-2.6l-1.5-2 2-3.4 2.4.4Z" />
@@ -1047,38 +1153,44 @@ export function Manager({ model, modalProps, dialog }: ManagerProps) {
                             {settingsPages.map(name => <option key={name}>{name}</option>)}
                         </select>
                     </label>
-                </nav>
-                <section key={page} aria-label={page}>
-                    <h2>{page}</h2>
-                    <ErrorBoundary>
-                        {model.health.length > 0 && <div role="alert">
-                            <strong>Stream controls paused</strong>
-                            <p>Discord functions unavailable · {model.health.join(", ")}</p>
-                            <p>Retry after Discord loads. If this continues, check for a compatible client or restore your previous build in the installer.</p>
-                            <button onClick={() => model.recheck()}>Check again</button>
-                        </div>}
-                        {discard ? <div role="alert" className="vc-sw-card">
-                            <strong>Discard your unsaved layout changes?</strong>
-                            <div className="vc-sw-actions">
-                                <button className="vc-sw-primary" onClick={() => { askDiscard(false); select("Layouts"); }}>Keep editing</button>
-                                <button onClick={dialog.close}>Discard and close</button>
-                            </div>
-                        </div> : model.ready ? <PageContent model={model} page={page} draft={draft} edit={edit}
-                            design={() => { if (!draft) edit({ slots: [], name: "" }); select("Layouts"); }} />
-                            : !model.health.length && <p>Loading settings…</p>}
-                    </ErrorBoundary>
-                </section>
-                <footer role="status">{model.canUndoLayout && (page === "Streams" || page === "Layouts")
-                    ? <>{model.status || "Previous layout available."}
-                        <button className="vc-sw-undo" aria-label="Undo layout" onClick={event => {
-                            const button = event.currentTarget;
-                            if (button === button.ownerDocument.activeElement)
-                                button.closest("#vc-stream-windows-manager")?.querySelector<HTMLButtonElement>("nav [aria-pressed=true]")?.focus({ preventScroll: true });
-                            model.act(model.undoLayout);
-                        }}>Undo</button></>
-                    : model.status}</footer>
-            </div>
-        </Modal>
+                    <IconButton icon="close" label="Close Stream Manager" onClick={() => modalProps.onClose()} />
+                </div>
+            </header>
+            {layouts && model.ready && !!model.visibleTiles.length &&
+                <div className="vc-sw-underlay" aria-hidden="true" {...backdrop}>
+                    <ErrorBoundary><Streams model={model} design={() => select("Layouts")} /></ErrorBoundary>
+                </div>}
+            <section key={page} aria-label={page}>
+                <h2>{page}</h2>
+                {layouts && <IconButton label="Back to streams" icon="close" onClick={() => select("Streams")} />}
+                <ErrorBoundary>
+                    {model.health.length > 0 && <div role="alert">
+                        <strong>Stream controls paused</strong>
+                        <p>Discord functions unavailable · {model.health.join(", ")}</p>
+                        <p>Retry after Discord loads. If this continues, check for a compatible client or restore your previous build in the installer.</p>
+                        <button onClick={() => model.recheck()}>Check again</button>
+                    </div>}
+                    {discard ? <div role="alert" className="vc-sw-card">
+                        <strong>Discard your unsaved layout changes?</strong>
+                        <div className="vc-sw-actions">
+                            <button className="vc-sw-primary" onClick={() => { askDiscard(false); select("Layouts"); }}>Keep editing</button>
+                            <button onClick={dialog.close}>Discard and close</button>
+                        </div>
+                    </div> : model.ready ? <PageContent model={model} page={page} draft={draft} edit={edit}
+                        design={() => { if (!draft) edit({ slots: [], name: "" }); select("Layouts"); }} />
+                        : !model.health.length && <p>Loading settings…</p>}
+                </ErrorBoundary>
+            </section>
+            <footer role="status">{model.canUndoLayout && (page === "Streams" || page === "Layouts")
+                ? <>{model.status || "Previous layout available."}
+                    <button className="vc-sw-undo" aria-label="Undo placement" title="Restore the previous window positions and pins" onClick={event => {
+                        const button = event.currentTarget;
+                        if (button === button.ownerDocument.activeElement)
+                            button.closest("#vc-stream-windows-manager")?.querySelector<HTMLButtonElement>("nav [aria-pressed=true]")?.focus({ preventScroll: true });
+                        model.act(model.undoLayout);
+                    }}>Undo placement</button></>
+                : model.status}</footer>
+        </div>
     );
 }
 
@@ -1099,6 +1211,10 @@ const launcherCSS = `
 .vc-sw-launch[data-popout="full"] {top:12px}
 .vc-sw-launch:hover,.vc-sw-launch:focus-visible {background:#4958cc}
 .vc-sw-launch:focus-visible {outline:2px solid white; outline-offset:2px}
+@media (forced-colors: active) {
+    .vc-sw-launch { background:ButtonFace; color:ButtonText; border-color:ButtonText }
+    .vc-sw-launch :is(path,rect) { fill:currentColor }
+}
 `;
 
 function usePointerIdle(host: HTMLElement | null, control: "launcher" | "grip", model?: Model) {

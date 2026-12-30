@@ -32,8 +32,7 @@ test("layout editor survives native scrolling, slot changes and unmount", async 
                     contents: `
                         export { default as React, useState } from "react";
                         export { default as ReactDOM } from "react-dom";
-                        export const Modal = ({ children }) => children;
-                        export default Modal;
+                        export default function Boundary({ children }) { return children; }
                     `
                 }));
             }
@@ -46,11 +45,18 @@ test("layout editor survives native scrolling, slot changes and unmount", async 
                 ...layout, ready: true, health: [], config: {}, visibleTiles: [], getWindow: () => null, clearStatus() {},
                 windowActions: () => ({ windows: [], count: 0, canReturn: false }),
                 subscribe: () => () => {}, revision: () => 0, profile: { presets: [], friends: [] },
-                monitors: () => [{ left: 0, top: 0, width: 2560, height: 1392 }]
+                monitors: () => [{ left: 0, top: 0, width: 2560, height: 1392 }], currentDisplay: area => area
             };
             const root = createRoot(document.querySelector("main"));
-            const render = () => root.render(<Manager model={model} dialog={{}} />);
+            const onClose = () => root.unmount();
+            const render = () => root.render(<Manager model={model} dialog={{}} modalProps={{ onClose }} />);
             render();
+            window.addDefault = () => {
+                model.profile.friends = [{ owner: "11", area: { width: 640, height: 360 } }];
+                model.titleFor = () => "Alex";
+                model.forget = () => { model.profile.friends = []; render(); };
+                render();
+            };
             window.offerUndo = () => {
                 Object.assign(model, {
                     canUndoLayout: true, act: fn => fn(),
@@ -63,7 +69,7 @@ test("layout editor survives native scrolling, slot changes and unmount", async 
                 let opening = false;
                 window.opens = 0;
                 Object.assign(model, {
-                    options: {}, visibleTiles: [tile], titleFor: () => "Camera", labels: {}, act: fn => fn(),
+                    options: {}, visibleTiles: [tile], titleFor: () => "Camera", slotOwner: t => t.key, labels: {}, act: fn => fn(),
                     opening: () => opening, level: () => null,
                     windowActions: () => ({ windows: [], count: 0, outside: new Set(opening ? [tile] : []) }),
                     sendToDisplay: () => { opening = true; window.opens++; render(); }
@@ -78,11 +84,45 @@ test("layout editor survives native scrolling, slot changes and unmount", async 
     await page.route("**/*", route => route.abort());
     const errors = [];
     page.on("pageerror", e => errors.push(e.message));
-    await page.setContent(base + "<style>" + css + "</style><main></main>");
+    await page.setContent(base + "<style>" + css + "</style><main style='pointer-events:none'></main>");
     await page.addScriptTag({ content: outputFiles[0].text });
     const click = name => page.getByRole("button", { name, exact: true }).click({ timeout: 3000 });
     const selected = page.getByLabel("Selected slot");
+    await page.getByRole("dialog").waitFor();
+    assert.ok(await page.getByRole("dialog").evaluate(n => n === document.activeElement));
+    await page.keyboard.press("Shift+Tab");
+    assert.equal(await page.evaluate(() => document.activeElement.textContent), "Find displays");
+    await page.keyboard.press("Tab");
+    assert.equal(await page.evaluate(() => document.activeElement.textContent), "Streams");
+    await click("Layouts");
+    const focusText = () => page.evaluate(() => document.activeElement.textContent);
+    const inside = () => page.getByRole("dialog").evaluate(root => root.contains(document.activeElement));
+    await page.getByRole("button", { name: "Streams", exact: true }).focus();
+    await page.keyboard.press("Shift+Tab");
+    assert.equal(await focusText(), "Custom layouts");
+    await page.keyboard.press("Tab");
+    assert.equal(await focusText(), "Streams");
+    await page.getByText("Custom layouts", { exact: true }).click();
+    assert.ok(await page.getByRole("button", { name: "Save current" }).isVisible());
+    await click("Import");
+    assert.ok(await inside(), "Import left the dialog");
+    await click("Back");
+    assert.ok(await inside(), "Back from import left the dialog");
+    assert.ok(await page.getByRole("button", { name: "Save current" }).isVisible(), "Import collapsed Custom layouts");
+    await page.getByLabel("Layout display").focus();
+    await page.keyboard.press("Escape");
+    assert.ok(await page.getByRole("button", { name: "Design a layout" }).isVisible());
+    assert.ok(await inside(), "Escape from Layouts left the dialog");
+    await page.evaluate(() => window.addDefault());
+    await click("Layouts");
+    await page.getByLabel("Layout name").fill("Game night");
+    await page.getByRole("button", { name: "Forget", exact: true }).press("Enter");
+    assert.ok(await inside(), "Forgetting the last default lost focus");
+    assert.ok(await page.getByLabel("Layout name").isVisible(), "Deleting the last default hid the draft");
+    assert.equal(await page.getByLabel("Layout name").inputValue(), "Game night");
+    await page.keyboard.press("Escape");
     await click("Design a layout");
+    assert.ok(await inside(), "Opening the editor lost focus");
     await click("Add custom slot");
     await click("Add custom slot");
     assert.deepEqual(errors, []);
@@ -126,7 +166,7 @@ test("layout editor survives native scrolling, slot changes and unmount", async 
         assert.equal(webcam.y > art.y + art.height / 2, corner.startsWith("Bottom"));
     }
     await page.evaluate(() => window.offerUndo());
-    const undo = page.getByRole("button", { name: "Undo layout" });
+    const undo = page.getByRole("button", { name: "Undo placement" });
     await undo.focus({ timeout: 2000 });
     await page.keyboard.press("Enter");
     await undo.waitFor({ state: "detached", timeout: 2000 });
@@ -144,6 +184,20 @@ test("layout editor survives native scrolling, slot changes and unmount", async 
         if (selector === ".vc-sw-monitor") await page.keyboard.press("Space");
         assert.equal(await page.evaluate(() => window.opens), 1);
     }
+    await click("Layouts");
+    assert.equal(await page.getByRole("group", { name: "Monitor map" }).count(), 0);
+    await page.addStyleTag({ content: ".vc-sw-underlay { interactivity: auto !important }" });
+    await page.getByRole("button", { name: "Close Stream Manager" }).focus();
+    await page.keyboard.press("Tab");
+    assert.equal(await page.evaluate(() => document.activeElement.getAttribute("aria-label")), "Back to streams");
+    assert.ok(await page.locator(".vc-sw-underlay button").first().evaluate(el => {
+        el.focus();
+        return el !== document.activeElement;
+    }));
+    await click("Back to streams");
+    assert.ok(await inside(), "Back to streams left the dialog");
+    await page.keyboard.press("Escape");
+    assert.equal(await page.getByRole("dialog").count(), 0);
     assert.deepEqual(errors, []);
 });
 
@@ -158,6 +212,84 @@ function snapshot(element) {
     });
     return clone.outerHTML;
 }
+
+test("manager owns its desktop width, header and active video background", async t => {
+    const browser = await chromium.launch({ args: ["--mute-audio"] });
+    t.after(() => browser.close());
+    const page = await browser.newPage({ reducedMotion: "reduce", viewport: { width: 1366, height: 768 } });
+    await page.route("**/*", route => route.abort());
+    const c = await call(t, { cameras: ["11"], audio: "discord" });
+    c.settings({ audio: true });
+    c.click("Pop out all");
+    await c.advance(2500);
+    for (const tab of ["Streams", "Layouts"]) {
+        c.click(tab);
+        if (tab === "Layouts") {
+            c.click("Apply side by side");
+            await c.advance(4500);
+            c.click(c.doc.querySelector(".vc-sw-custom summary"));
+            c.input(c.doc.querySelector('[aria-label="Layout name"]'), "Saved");
+            c.click("Save current");
+            await c.advance();
+            assert.ok(c.doc.querySelector(".vc-sw-custom").open);
+        }
+        const html = snapshot(c.doc.querySelector("#vc-stream-windows-manager"));
+        await page.setContent(base + "<style>" + css + "</style><main>" + html + "</main>");
+        const panel = page.locator("#vc-stream-windows-manager");
+        const previews = panel.locator("canvas");
+        assert.ok(await previews.count() >= 2);
+        await previews.evaluateAll(nodes => nodes.forEach(n => { n.hidden = false; }));
+        assert.equal(await panel.locator(".vc-sw-scene:visible").count(), 0, "Live frames cover fallback artwork");
+        await previews.evaluateAll(nodes => nodes.forEach(n => { n.hidden = true; }));
+        assert.ok(await panel.locator(".vc-sw-scene:visible").count() >= 2);
+        await page.setViewportSize({ width: 1366, height: 768 });
+        assert.equal(await panel.getAttribute("role"), "dialog");
+        assert.equal(await panel.locator("header h1").textContent({ timeout: 1000 }), "Stream Manager");
+        assert.equal(await panel.locator("header .vc-sw-brand:visible").count(), 1);
+        assert.equal(await panel.getByRole("button", { name: "Close Stream Manager" }).count(), 1);
+        if (tab === "Streams") {
+            assert.equal((await panel.boundingBox()).width, 931);
+            const rows = await panel.locator(".vc-sw-tools button").evaluateAll(nodes =>
+                nodes.map(n => Math.round(n.getBoundingClientRect().top + n.offsetHeight / 2)));
+            assert.ok(Math.max(...rows) - Math.min(...rows) <= 1);
+        }
+        for (const [width, height] of [[1366, 768], [960, 520], [680, 520], [390, 520]]) {
+            await page.setViewportSize({ width, height });
+            assert.ok(await panel.evaluate(n => n.offsetWidth <= innerWidth && n.offsetHeight <= innerHeight
+                && n.scrollWidth <= n.clientWidth && n.querySelector("section").scrollWidth <= n.querySelector("section").clientWidth));
+            if (tab === "Layouts") {
+                assert.ok(await panel.getByRole("button", { name: "Undo placement" }).isVisible());
+                assert.ok(await panel.evaluate(n => {
+                    const rect = selector => n.querySelector(selector).getBoundingClientRect();
+                    return rect("header").bottom <= rect("section").top && rect("section").bottom <= rect("footer").top;
+                }), "Layouts covers controls at " + width + " × " + height);
+            }
+        }
+    }
+});
+
+test("launcher glyphs contrast with light and dark forced colors in both documents", async t => {
+    const c = await call(t);
+    const capture = doc => snapshot(doc.querySelector(".vc-sw-launch").closest(".vc-sw-layer"));
+    const layers = [capture(c.doc)];
+    c.click("Pop out");
+    await c.advance(2000);
+    layers.push(capture(c.pop(share("11")).doc));
+    const browser = await chromium.launch({ args: ["--mute-audio"] });
+    t.after(() => browser.close());
+    for (const layer of layers) {
+        for (const colorScheme of ["light", "dark"]) {
+            const page = await browser.newPage({ colorScheme, forcedColors: "active" });
+            await page.setContent(base + "<style>" + css + "</style>" + layer);
+            assert.ok(await page.locator(".vc-sw-launch").evaluate(node => {
+                const button = getComputedStyle(node);
+                return [...node.querySelectorAll("path,rect")].every(shape =>
+                    getComputedStyle(shape).fill === button.color && button.backgroundColor !== button.color);
+            }), colorScheme + " launcher inherits system foreground");
+            await page.close();
+        }
+    }
+});
 
 test("manager fits the panel and floating controls leave unused video clickable", async t => {
     const browser = await chromium.launch({ args: ["--mute-audio"] });
@@ -232,6 +364,11 @@ test("manager fits the panel and floating controls leave unused video clickable"
         assert.ok(await page.locator("nav").evaluate(n => n.scrollWidth === n.clientWidth));
         assert.ok(await page.locator("section").evaluate(n => n.scrollWidth <= n.clientWidth));
         assert.equal(await fullyVisible(".vc-sw-monitor"), 3);
+        assert.ok(await page.locator(".vc-sw-monitor").evaluateAll(nodes => nodes.every(node => {
+            const section = node.closest("section").getBoundingClientRect();
+            const tile = node.getBoundingClientRect();
+            return tile.left >= section.left + 3 && tile.right <= section.right - 3;
+        })), "Compact monitors leave room for keyboard focus rings");
         await checkLabels();
         const menu = page.getByLabel("Settings");
         await menu.press("End");
@@ -408,13 +545,15 @@ if (process.env.STREAMWINDOWS_SCREENSHOTS === "1") test("refresh the manager scr
             .replaceAll("Stream 12", "Sam");
         await page.setContent(base + "<style>" + css + `
             body { background:#202127; color:#f2f3f5; color-scheme:dark; --text-muted:#babcca; }
-            main { width:960px; padding:24px; }
+            main { width:979px; padding:24px; }
         </style><main>${html}</main>`);
         const clipped = await page.locator("section").evaluate(n => n.scrollWidth > n.clientWidth || n.scrollHeight > n.clientHeight);
         assert.equal(clipped, false, name);
         if (name === "streams") {
             const sizes = await page.locator(".vc-sw-monitor small").allTextContents();
             assert.deepEqual(sizes, Array(3).fill("1920 × 1080"));
+            const stats = await page.locator(".vc-sw-stats").allTextContents();
+            assert.ok(stats.length === 3 && stats.every(value => value.endsWith(" FPS")));
         }
         const path = fileURLToPath(new URL("../docs/" + name + ".png", import.meta.url));
         await page.locator("main").screenshot({ path, animations: "disabled" });
@@ -430,8 +569,13 @@ if (process.env.STREAMWINDOWS_SCREENSHOTS === "1") test("refresh the manager scr
     await c.advance(1400);
     // Feed the same playback counters as a real call, with no recorded media.
     for (const [id, fps] of [[share("11"), 60], [share("12"), 30], ["11", 24]]) {
-        const video = c.pop(id).w.document.querySelector("video");
-        Object.defineProperties(video, { paused: { value: false }, readyState: { value: 4 } });
+        const original = c.pop(id).w.document.querySelector("video");
+        const video = original.cloneNode(false);
+        original.replaceWith(video);
+        Object.defineProperties(video, {
+            paused: { value: false }, readyState: { value: 4 },
+            videoWidth: { value: id === "11" ? 1280 : 1920 }, videoHeight: { value: id === "11" ? 720 : 1080 }
+        });
         video.getVideoPlaybackQuality = () => ({
             totalVideoFrames: Math.floor(c.doc.defaultView.performance.now() * fps / 1000), droppedVideoFrames: 0
         });
@@ -442,6 +586,10 @@ if (process.env.STREAMWINDOWS_SCREENSHOTS === "1") test("refresh the manager scr
         c.input(node, String(i ? 85 : 45));
     await c.advance(400);
     c.doc.defaultView.HTMLCanvasElement.prototype.getContext = () => null;
+    c.click("Layouts");
+    await capture("builtins");
+    c.click("Streams");
+    await c.advance(2400);
     await capture("streams");
     c.click("Save level", c.card(share("11")));
     c.settingsPage("Audio");

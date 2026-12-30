@@ -234,7 +234,7 @@ async function exercise() {
             await run("applyPair(false)");
             await until(() => !camera.isAlwaysOnTop(), "Side by side kept the automatic camera pin");
             verifyTile(area, [stream, camera].map(painted), "side by side");
-            await run("click('Undo layout')");
+            await run("click('Undo placement')");
             await until(() => checkCorner() && camera.isAlwaysOnTop(), "Undo did not restore the camera and share");
             assert.deepEqual([stream, camera].map(win => win.getBounds()), resized, "Undo changed the resized overlay");
             above(camera, stream);

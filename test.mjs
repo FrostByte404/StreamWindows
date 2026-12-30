@@ -859,7 +859,11 @@ function renderHarness(f) {
     }
     const button=name=>manager().find(el=>el.type==="button"&&(el.props["aria-label"]===name || el.props.children===name ||
         (Array.isArray(el.props.children) && el.props.children.includes(name))));
-    const click=name=>{const b=button(name);assert.ok(b,"Missing "+name);b.props.onClick();};
+    const click = name => {
+        const b = button(name);
+        assert.ok(b, "Missing " + name);
+        b.props.onClick({ currentTarget: { closest: () => null } });
+    };
     return {model,manager,surface,tile,click,button};
 }
 componentTest("manager navigates all nine pages, saves layouts, edits keys and returns windows",async()=>{

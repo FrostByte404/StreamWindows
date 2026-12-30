@@ -150,7 +150,7 @@ The fullscreen tests require zero native window listeners after shutdown, includ
 
 The tests inspect DOM state, CSS, volume writes and window coordinates. Real playback, audible levels, hit testing, OS focus and fullscreen transitions, installed client integration and physical monitor seams still need [live checks](../native/TESTING.md#windows-and-equicord-regression-checks). Installer upgrades in step 9 run separately in the full suite.
 
-To regenerate the guide screenshots, set `STREAMWINDOWS_SCREENSHOTS=1` for the appearance check. Review the three images in `docs/` before committing. The fixture uses invented names and never connects to Discord.
+To regenerate the guide screenshots, set `STREAMWINDOWS_SCREENSHOTS=1` for the appearance check. Review `streams.png`, `builtins.png`, `layouts.png` and `audio.png` in `docs/` before committing. The fixture uses invented names and never connects to Discord.
 
 ### Windows Electron placement check
 
@@ -158,7 +158,9 @@ For a hardware check, set `STREAMWINDOWS_ELECTRON` to the absolute path of a sta
 
 The test uses a temporary host and two silent popouts. They are hidden by default. A local page supplies the Discord origin and blocks external requests. For each of four styles (framed, frameless, thin and transparent), the test moves the camera from each secondary display into the right half of the primary. It checks the primary again, even with one display. Compare placement results, Electron bounds and painted Windows edges. To reproduce the mixed-DPI setup, use a 100% primary and 175% and 200% secondaries.
 
-The test compares the visible frame edges from Windows Desktop Window Manager with the requested slots. For example, in the frameless case at 100% scaling, the border adds a pixel on the sides and bottom. A 1280 × 1392 slot takes a 1278 × 1391 client rectangle. Adjacent painted edges must meet at the same pixel.
+The test compares the visible frame edges from Windows Desktop Window Manager with the requested slots. In the frameless case at 100% scaling, the border adds a pixel on the sides and bottom. A 1280 × 1392 slot takes a 1278 × 1391 client rectangle. Adjacent painted edges must meet at the same pixel.
+
+Separate hidden Electron processes test framed and frameless splits at 100%, 125%, 150%, 175% and 200% without changing Windows display settings. They check for premature border resets and verify the accent written after a resize. Use the visible run for foreground order and painted seams.
 
 In each run, the test reapplies the right slot and waits 2.3 seconds. It reduces the window’s width and height by 96 pixels without moving its top-left corner. The manager must withdraw success once and leave the new size alone.
 

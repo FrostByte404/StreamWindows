@@ -24,15 +24,15 @@ Click outside chat and other text fields first. To change a shortcut, open **Sho
 
 ## Organize your windows
 
-If pinned videos cover Discord, open Stream Manager from a popout or press **Ctrl + Alt + M** with Discord focused. The manager temporarily brings Discord above overlapping pinned popouts. While raised, Discord can also cover the taskbar. Closing the manager or switching windows releases that priority. The video pins stay in place.
+If pinned videos cover Discord, open Stream Manager from a popout or press **Ctrl + Alt + M** with Discord focused. While the manager is open, focusing Discord brings it above overlapping pinned popouts. Discord can also cover the taskbar. Switch to another window or close the manager to release that priority. The videos stay open with their pins unchanged.
 
 **Streams** lists the screen shares you’re watching and other participants’ live cameras. It excludes your own previews, locally disabled cameras and people with audio only. Each person’s camera and screen share have separate cards, pins, saved positions and layout assignments.
 
 Click the name on a card to select it. The highlighted monitor shows where its window is now. Click another monitor to move it there. The map orders monitors from left to right and keeps the display numbers from the menu. For a video still in the call, use the map or **Open on…** to open its window on a specific display.
 
-The map samples frames locally from videos already playing in popouts. If a frame is unavailable, a landscape represents a share and a webcam represents a camera. No frames go to disk, into reports or to another service. Closing the manager or leaving **Streams** stops sampling. Each monitor shows up to four previews and a count of any others.
+The monitor map shows up to four previews per display and counts any others. Visible previews on **Streams** and **Layouts** sample local playback up to ten times a second. When a frame is unavailable, a landscape represents a share and a webcam represents a camera. The manager stops sampling hidden previews. It never saves frames to disk or sends them to reports or other services.
 
-The size beside **Screen share** or **Camera** is the window size. The line below shows the video resolution and frames per second (FPS) played on your computer. It updates about once a second and excludes dropped frames. A dash means the frame rate is still being measured or Discord has no counter. **Video stats unavailable** means the manager could not identify a single ready video. Try grid view or pop out the video.
+Hover over **Screen share** or **Camera** for the window size. The line below shows the video resolution and frames per second (FPS) played on your computer. It updates about once a second and excludes dropped frames. A dash means the frame rate is still being measured or Discord has no counter. **Video stats unavailable** means the manager could not identify a single ready video. Try grid view or pop out the video.
 
 Choose **Pop out** on one card or **Pop out all** to open both kinds of video. Stream Manager also recognizes popouts opened by Discord. Cameras use Discord voice chat, so the mixer only adjusts screen shares.
 
@@ -66,7 +66,7 @@ Turning off **Floating controls** leaves the launcher and compact handle availab
 
 ## Save a layout or a streamer default
 
-For a repeatable setup, arrange the windows and pins, then open **Layouts**, enter a name and click **Save current**. You can store up to 24 layouts. Use **Update** to replace a saved arrangement.
+For a repeatable setup, arrange the windows and pins, then open **Layouts → Custom layouts**, enter a name and click **Save current**. You can store up to 24 layouts. Use **Update** to replace a saved arrangement.
 
 Next time, start watching the shares you want, then choose **Apply**. StreamWindows matches saved camera and share assignments first. It fills unused slots with other available videos and leaves extras in place. Applying a layout turns off **Auto-tile**. It never starts watching a new share.
 
@@ -94,7 +94,11 @@ Open **Layouts** and choose a display. The two built-in layouts work without a s
 
 Choose a corner directly in the preview or use the **Camera corner** menu. Use Tab and Enter or Space to choose a corner by keyboard. The previews use video already playing in Discord. If a source is unavailable or ambiguous, its illustration stays visible. Previewing does not move windows. A warning names other popouts this layout may cover.
 
-After applying a layout, choose **Undo** in **Streams** or **Layouts** to restore the previous positions and pins. This returns only videos the layout opened. Undo covers the last placement when the same windows are still available to move. Finish opening windows and exit Focus mode before applying if you want to undo a move. It does not delete or edit saved layouts.
+![The Layouts panel with Side by side and Camera over stream](builtins.png)
+
+If you unplug the selected display, choose a new destination before applying a layout. Press Escape or the **Layouts** panel’s close button to return to **Streams**.
+
+Choose **Undo placement** in **Streams** or **Layouts** to restore the last arrangement, including pins, maximized windows and camera attachments. This returns only videos the layout opened. Saved layouts stay intact. Finish opening windows and exit Focus mode before applying if you want to undo a move.
 
 Switching the same camera to **Side by side** removes the automatic pin. A pin you set yourself stays on. For a different arrangement, choose **Design layout**.
 
@@ -106,7 +110,7 @@ Switching the same camera to **Side by side** removes the automatic pin. A pin y
 4. Check the slot number, display and assigned video above the controls. Use **Change template…** to replace a display’s layout. For a custom arrangement, add or remove slots, change the display, or open **Position and size** to enter the left, top, width and height in pixels. Press Enter after editing a value. Select overlapping windows from the slot list.
 5. Name the layout and choose **Save layout**. Saving leaves live windows unchanged. **Apply now** moves watched streams immediately and turns off auto-tile. **Cancel** discards edits and leaves any applied changes in place.
 
-Use **Edit / rename** to change an existing layout, **Duplicate** to create a new one, or **Update** to replace it with the current windows. To share a layout, choose **Export** and copy the selected text. It includes relative positions, display order and pins. It omits names and Discord IDs. On the other computer, select **Import**, paste the text and choose **Preview import**. Check display assignments, then give it a name and save.
+In **Custom layouts**, use **Edit / rename** to change an existing layout, **Duplicate** to create a new one, or **Update** to replace it with the current windows. To share a layout, choose **Export** and copy the selected text. It includes relative positions, display order and pins. It omits names and Discord IDs. On the other computer, select **Custom layouts → Import**, paste the text and choose **Preview import**. Check display assignments, then give it a name and save.
 
 ![Sample layout with Alex’s share on display 1 and Sam’s share above Alex’s camera on display 2](layouts.png)
 

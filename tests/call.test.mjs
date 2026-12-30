@@ -144,6 +144,34 @@ test("simulated call · playback readings distinguish one person's camera and sh
     assert.match(c.card(camera).textContent, /Video stats unavailable/);
 });
 
+test("simulated call · inline playback accepts an exact call tile and rejects ambiguous owners", async t => {
+    const c = await call(t, { cameras: [camera] });
+    const host = c.inline(camera);
+    host.dataset.callTile = host.dataset.seleniumVideoTile;
+    delete host.dataset.seleniumVideoTile;
+    Object.defineProperties(host.querySelector("video"), {
+        readyState: { value: 4 }, videoWidth: { value: 640 }, videoHeight: { value: 360 }
+    });
+    await c.advance(1100);
+    assert.match(c.card(camera).textContent, /640 × 360/);
+    assert.doesNotMatch(c.card(screen).textContent, /640 × 360/);
+    const wrapper = c.doc.createElement("div");
+    wrapper.dataset.seleniumVideoTile = host.dataset.callTile;
+    host.before(wrapper);
+    wrapper.append(host);
+    await c.advance(1100);
+    assert.match(c.card(camera).textContent, /640 × 360/, "Nested markers identify the same video");
+    const duplicate = host.cloneNode(false);
+    duplicate.append(c.doc.createElement("video"));
+    host.after(duplicate);
+    await c.advance(1100);
+    assert.match(c.card(camera).textContent, /Video stats unavailable/);
+    duplicate.remove();
+    host.dataset.callTile = "unrelated";
+    await c.advance(1100);
+    assert.match(c.card(camera).textContent, /Video stats unavailable/, "Never borrow another participant's video");
+});
+
 test("simulated call · popout readings track the video, not window size, and forget stale counters", async t => {
     const c = await call(t);
     c.click("Pop out");
@@ -195,12 +223,13 @@ test("simulated call · map previews use only the single playing popout and clea
     Object.defineProperty(video, "readyState", { value: 4 });
     Object.defineProperty(video, "paused", { value: false });
     await c.advance(700);
-    assert.deepEqual(draws, [video]);
+    const frames = draws.length;
+    assert.ok(frames >= 5 && frames <= 12 && draws.every(source => source === video), "Smooth bounded preview updates");
     assert.equal(canvas.hidden, false);
     video.after(doc.createElement("video"));
     await c.advance(700);
     assert.equal(canvas.hidden, true);
-    assert.equal(draws.length, 1);
+    assert.equal(draws.length, frames);
     video.nextSibling.remove();
     await c.advance(700);
     assert.equal(canvas.hidden, false);
@@ -212,6 +241,38 @@ test("simulated call · map previews use only the single playing popout and clea
     await c.advance(1800);
     assert.equal(draws.length, total);
     assert.ok(!canvas.isConnected && canvas.hidden);
+});
+
+test("simulated call · shared layout previews stop while hidden and on close", async t => {
+    const { c, stream } = await cameraPair(t);
+    const video = stream.doc.querySelector("video");
+    Object.defineProperties(video, { readyState: { value: 4 }, paused: { value: false } });
+    let draws = 0;
+    c.doc.defaultView.HTMLCanvasElement.prototype.getContext = () => ({
+        fillRect() {}, drawImage(source) { if (source === video) draws++; }
+    });
+    c.click("Layouts");
+    const measure = t.mock.method(stream.doc, "querySelector");
+    const reads = () => measure.mock.calls.filter(call => call.arguments[0] === "[data-popout-root]").length;
+    await c.advance(600);
+    assert.ok(reads() >= 5 && reads() <= 7);
+    assert.equal(draws, reads() * 2 + 2, "Two immediate paints, then one shared lookup per tick");
+    const hide = hidden => {
+        Object.defineProperty(c.doc, "hidden", { value: hidden, configurable: true });
+        c.doc.dispatchEvent(new c.doc.defaultView.Event("visibilitychange"));
+    };
+    hide(true);
+    const count = draws;
+    await c.advance(700);
+    assert.equal(draws, count);
+    assert.ok([...manager(c).querySelectorAll("canvas")].every(canvas => canvas.hidden));
+    hide(false);
+    await c.advance(500);
+    assert.ok(draws > count);
+    c.close();
+    const closed = draws;
+    await c.advance(700);
+    assert.equal(draws, closed);
 });
 
 for (const mode of ["autoTile", "remember", "default", "rescan", "other display removed", "replacement"]) {
@@ -1480,7 +1541,7 @@ test("simulated call · layout preview warns before covering a third popout and 
     c.input(layoutField(c, "Layout display"), "1");
     assert.doesNotMatch(overlay.parentElement.textContent, /may cover Stream 12/i);
     assert.deepEqual([...c.windows.values()].map(w => w.getBounds()), prior);
-    assert.ok(!layoutField(c, "Undo layout"));
+    assert.ok(!layoutField(c, "Undo placement"));
 });
 
 test("simulated call · Undo layout restores existing bounds and pins and returns only windows it opened", async t => {
@@ -1495,13 +1556,13 @@ test("simulated call · Undo layout restores existing bounds and pins and return
     c.click("Apply camera overlay");
     await c.advance(4100);
     assert.ok(follows(c.pop(camera), host));
-    c.click("Undo layout");
+    c.click("Undo placement");
     await c.advance(4800);
     assert.equal(c.windows.size, 1);
     assert.equal(c.pop(screen), host);
     assert.deepEqual(host.getBounds(), before);
     assert.ok(host.pinned);
-    assert.ok(!layoutField(c, "Undo layout"));
+    assert.ok(!layoutField(c, "Undo placement"));
 });
 
 test("simulated call · Undo layout can return a new pair and cannot close a replacement", async t => {
@@ -1509,7 +1570,7 @@ test("simulated call · Undo layout can return a new pair and cannot close a rep
     c.click("Layouts");
     c.click("Apply side by side");
     await c.advance(4200);
-    c.click("Undo layout");
+    c.click("Undo placement");
     await c.advance(1100);
     assert.equal(c.windows.size, 0);
     c.click("Apply side by side");
@@ -1520,7 +1581,7 @@ test("simulated call · Undo layout can return a new pair and cannot close a rep
     c.click("Pop out", c.card(camera));
     await c.advance(1200);
     assert.equal(c.windows.size, 2);
-    assert.ok(!layoutField(c, "Undo layout"));
+    assert.ok(!layoutField(c, "Undo placement"));
 });
 
 for (const delay of [0, 1500]) test("simulated call · Undo restores the resized Electron 44 overlay after " + delay + "ms", async t => {
@@ -1542,7 +1603,7 @@ for (const delay of [0, 1500]) test("simulated call · Undo restores the resized
     c.click("Apply side by side");
     await c.advance(4300);
     assert.ok(!cam.pinned);
-    c.click("Undo layout");
+    c.click("Undo placement");
     await c.advance(5000);
     assert.deepEqual([stream.getBounds(), cam.getBounds()], prior);
     assert.ok(follows(cam, stream) && cam.pinned);
@@ -1555,7 +1616,7 @@ test("simulated call · Undo after camera overlay restores free camera", async t
     c.click("Apply camera overlay");
     await c.advance(4600);
     assert.ok(follows(cam, stream));
-    c.click("Undo layout");
+    c.click("Undo placement");
     await c.advance(4400);
     stream.setBounds({ ...stream.getBounds(), x: 271 });
     assert.deepEqual(cam.getBounds(), before);
@@ -1580,7 +1641,7 @@ for (const delay of [0, 100]) test("simulated call · Undo after custom layout w
     c.click("Apply");
     await c.advance(4500);
     assert.notDeepEqual([stream.getBounds(), cam.getBounds()], before);
-    c.click("Undo layout");
+    c.click("Undo placement");
     await c.advance(4400);
     assert.deepEqual([stream.getBounds(), cam.getBounds()], before);
 });
@@ -1610,7 +1671,7 @@ for (const action of ["pin other", "move other", "timeout", "pin target", "retur
     else if (action === "return target") c.click("Return", c.card(screen));
     else c.click("Pin", c.card(action === "pin target" ? screen : third));
     await c.advance(4500);
-    assert.ok(!layoutField(c, "Undo layout"));
+    assert.ok(!layoutField(c, "Undo placement"));
     if (action.endsWith("target")) {
         assert.match(layoutStatus(c), /windows changed/i);
         if (action === "return target") assert.ok(!c.pop(screen));
@@ -1646,11 +1707,11 @@ for (const resize of ["before", "after"]) test("simulated call · native resize 
     if (resize === "before") {
         assert.match(layoutStatus(c), /Applied Side by side/);
         assert.equal(c.report().autoTile, false);
-        c.click("Undo layout");
+        c.click("Undo placement");
         await c.advance(4000);
     } else {
         assert.match(layoutStatus(c), /windows changed/);
-        assert.ok(!layoutField(c, "Undo layout"));
+        assert.ok(!layoutField(c, "Undo placement"));
     }
     assert.equal(c.report().autoTile, true);
     assert.deepEqual(stream.getBounds(), resized);
@@ -1680,7 +1741,7 @@ for (const action of ["drag", "return", "timeout"]) test("simulated call · dela
     if (action === "return") assert.equal(c.windows.size, 0);
     if (action === "drag") assert.deepEqual(stream.getBounds(), { ...before, x: 180, y: 200 });
     if (action === "timeout") assert.match(layoutStatus(c), /Applied Side by side/);
-    assert.ok(!layoutField(c, "Undo layout"));
+    assert.ok(!layoutField(c, "Undo placement"));
 });
 
 test("simulated call · Undo cannot split an overlay restore across a minimized share", async t => {
@@ -1693,7 +1754,7 @@ test("simulated call · Undo cannot split an overlay restore across a minimized 
     const split = [stream.getBounds(), cam.getBounds()];
     stream.minimized = true;
     stream.emit("minimize");
-    c.click("Undo layout");
+    c.click("Undo placement");
     await c.advance(4400);
     assert.deepEqual([stream.getBounds(), cam.getBounds()], split);
     assert.ok(!cam.pinned);
@@ -1760,10 +1821,10 @@ test("simulated call · Undo does not move a window after native validation reje
     await c.advance(4300);
     const split = stream.getBounds();
     c.desk.helper.restoreBounds = async () => false;
-    c.click("Undo layout");
+    c.click("Undo placement");
     await c.advance(4300);
     assert.deepEqual(stream.getBounds(), split);
-    assert.ok(!layoutField(c, "Undo layout"));
+    assert.ok(!layoutField(c, "Undo placement"));
     assert.match(manager(c).textContent, /Could not place/);
 });
 
@@ -1775,7 +1836,7 @@ test("simulated call · Undo scales the previous slots when the work area change
     await c.advance(4300);
     c.displays[0].workArea.height -= 48;
     await c.advance(2000);
-    c.click("Undo layout");
+    c.click("Undo placement");
     await c.advance(4500);
     const { x, y, width, height } = stream.getBounds();
     assert.deepEqual([x, y, width, height], [40, 87, 821, 470]);
@@ -1790,7 +1851,7 @@ test("simulated call · Undo layout restores the previous overlay and its automa
     c.click("Apply side by side");
     await c.advance(4300);
     assert.ok(!cam.pinned);
-    c.click("Undo layout");
+    c.click("Undo placement");
     await c.advance(4300);
     assert.deepEqual(cam.getBounds(), corner);
     assert.ok(follows(cam, stream) && cam.pinned);
@@ -1799,7 +1860,59 @@ test("simulated call · Undo layout restores the previous overlay and its automa
     assert.ok(!cam.pinned);
 });
 
-test("simulated call · Undo layout reattaches cameras even when their hosts were outside the split", async t => {
+for (const pinned of [true, false]) test("simulated call · Undo restores a manually unpinned overlay, host pin=" + pinned, async t => {
+    const c = await call(t, { cameras: [camera] });
+    c.click("Layouts");
+    c.click("Apply camera overlay");
+    await c.advance(4500);
+    c.click("Streams");
+    const cam = c.pop(camera), host = c.pop(screen);
+    if (pinned) c.click("Pin", c.card(screen));
+    c.click("Unpin", c.card(camera));
+    await c.advance(1500);
+    assert.ok(follows(cam, host));
+    c.click("Layouts");
+    c.click("Apply side by side");
+    await c.advance(4500);
+    c.click("Undo placement");
+    await c.advance(4500);
+    assert.match(layoutStatus(c), /Restored/);
+    assert.ok(follows(cam, host));
+    assert.equal(cam.pinned, pinned);
+    c.click("Streams");
+    assert.ok(c.card(camera).querySelector('[aria-label="Pin"]'));
+});
+
+test("simulated call · losing the selected layout display requires an explicit replacement", async t => {
+    const c = await call(t, { cameras: [camera] });
+    c.click("Layouts");
+    const pick = () => layoutField(c, "Layout display");
+    c.input(pick(), "1");
+    c.displays.splice(1, 1);
+    c.click("Find displays");
+    await c.advance(2300);
+    assert.equal(pick().value, "");
+    assert.ok(layoutField(c, "Apply camera overlay").disabled && layoutField(c, "Apply side by side").disabled);
+    c.input(pick(), "1");
+    assert.ok(!layoutField(c, "Apply camera overlay").disabled);
+});
+
+test("simulated call · Save current identifies the previous placement as the target of Undo", async t => {
+    const c = await call(t, { cameras: [camera] });
+    c.click("Layouts");
+    c.click("Apply side by side");
+    await c.advance(4500);
+    c.input(layoutField(c, "Layout name"), "Demo");
+    c.click("Save current");
+    await c.advance();
+    assert.match(layoutField(c, "Undo placement").textContent, /Undo (layout|placement)/);
+    c.click("Undo placement");
+    await c.advance(3500);
+    assert.match(manager(c).textContent, /Demo/);
+    assert.equal(c.report().windows, 0);
+});
+
+for (const moved of [false, true]) test("simulated call · Undo reattaches cameras outside a split, host moved=" + moved, async t => {
     const c = await call(t, { shares: ["11", "12"], cameras: [camera, "12"] });
     c.click("Layouts");
     for (const [i, id] of [camera, "12"].entries()) {
@@ -1814,9 +1927,18 @@ test("simulated call · Undo layout reattaches cameras even when their hosts wer
     c.input(layoutField(c, "Right video"), windowKey("12"));
     c.click("Apply side by side");
     await c.advance(4300);
-    c.click("Undo layout");
+    if (moved) {
+        const host = c.pop(screen);
+        const b = host.getBounds();
+        host.setBounds({ x: b.x + 130, y: b.y + 70, width: b.width - 310, height: b.height - 190 });
+        await c.advance(2100);
+    }
+    c.click("Undo placement");
     await c.advance(4800);
     for (const id of [camera, "12"]) {
+        const a = c.pop(id).getBounds(), b = c.pop(share(id)).getBounds();
+        assert.equal(a.x + a.width, b.x + b.width);
+        assert.equal(a.y + a.height, b.y + b.height);
         assert.ok(follows(c.pop(id), c.pop(share(id))), "Each camera must follow its original host");
         assert.ok(c.pop(id).pinned);
     }
@@ -1839,7 +1961,7 @@ for (const fail of [true, false]) test("simulated call · Undo layout restores A
         stream.w.resizeTo = () => {};
         stream.w.moveTo = () => {};
     }
-    c.click("Undo layout");
+    c.click("Undo placement");
     await c.advance(7200);
     assert.match(layoutStatus(c), fail ? /Could not place/ : /Restored/);
     if (!fail) assert.deepEqual(stream.getBounds(), before);
@@ -1852,7 +1974,7 @@ test("simulated call · Undo layout keeps newer display feedback while the place
     c.click("Layouts");
     c.click("Apply side by side");
     await c.advance(4200);
-    c.click("Undo layout");
+    c.click("Undo placement");
     c.click("Streams");
     c.click("Find displays");
     await c.advance(4400);
@@ -1868,7 +1990,7 @@ for (const failure of ["refused", "timeout"]) test("simulated call · camera att
     await c.advance(8000);
     assert.match(layoutStatus(c), /Could not (attach|confirm)/);
     c.click("Streams");
-    assert.ok(layoutField(c, "Undo layout"));
+    assert.ok(layoutField(c, "Undo placement"));
     assert.doesNotMatch(layoutStatus(c), /Layout applied/i);
 });
 
@@ -1884,7 +2006,7 @@ for (const manual of [false, true]) test("simulated call · Undo layout preserve
     c.click("Apply side by side");
     await c.advance(4100);
     assert.equal(cam.pinned, manual);
-    c.click("Undo layout");
+    c.click("Undo placement");
     await c.advance(4300);
     assert.ok(cam.pinned);
     c.click("Apply side by side");
@@ -1899,14 +2021,14 @@ for (const interrupt of ["leave", "apply"]) test("simulated call · Undo layout 
     c.click("Layouts");
     c.click("Apply camera overlay");
     await c.advance(4400);
-    c.click("Undo layout");
+    c.click("Undo placement");
     if (interrupt === "leave") {
         c.state.channel = "8";
         c.channel.emit();
     } else {
         c.click("Apply side by side");
         await c.advance(4600);
-        c.click("Undo layout");
+        c.click("Undo placement");
     }
     await c.advance(4600);
     assert.equal(c.report().autoTile, true);
@@ -1918,7 +2040,7 @@ test("simulated call · Undo layout stays dismissed when Auto-tile takes over du
     c.click("Apply side by side");
     c.settings({ autoTile: true });
     await c.advance(4800);
-    assert.ok(!layoutField(c, "Undo layout"));
+    assert.ok(!layoutField(c, "Undo placement"));
 });
 
 test("simulated call · layout preview warns about an unrelated popout and skips a camera following the share", async t => {
@@ -1955,7 +2077,7 @@ test("simulated call · layout preview permits resizing the share while the firs
     await c.advance(6000);
     assert.ok(attached && follows(cam, stream));
     assert.match(layoutStatus(c), /Applied Camera over stream/);
-    assert.ok(layoutField(c, "Undo layout"));
+    assert.ok(layoutField(c, "Undo placement"));
 });
 
 test("simulated call · Undo layout leaves the free camera detached after restoring its pin and position", async t => {
@@ -1964,7 +2086,7 @@ test("simulated call · Undo layout leaves the free camera detached after restor
     c.click("Layouts");
     c.click("Apply camera overlay");
     await c.advance(4100);
-    c.click("Undo layout");
+    c.click("Undo placement");
     await c.advance(4400);
     stream.setBounds({ x: 140, y: 80, width: 1000, height: 720 });
     await c.advance(1600);
@@ -1984,7 +2106,7 @@ for (const action of ["move", "pin"]) test("simulated call · Undo layout respec
         c.click(displayButton(c, 2));
     }
     await c.advance(4800);
-    assert.ok(!layoutField(c, "Undo layout"));
+    assert.ok(!layoutField(c, "Undo placement"));
     if (action === "pin") assert.ok(c.pop(camera).pinned);
     else assert.equal(c.card(screen).querySelector("select").selectedOptions[0].textContent, "Display 2");
 });
@@ -1994,7 +2116,7 @@ test("simulated call · Undo layout applies to custom templates without modifyin
     const prior = [stream, cam].map(w => w.getBounds());
     applyTemplate(c, "Vertical stack");
     await c.advance(4200);
-    c.click("Undo layout");
+    c.click("Undo placement");
     await c.advance(4300);
     assert.deepEqual([stream, cam].map(w => w.getBounds()), prior);
     c.click("Layouts");
@@ -4418,7 +4540,7 @@ test("simulated call · pre-call design and single-video actions", async t => {
 test("simulated call · compact navigation and labelled switches preserve dependent choices", async t => {
     const c = await call(t);
     c.settings({ borderless: false, compactBar: true, floating: false });
-    const settings = manager(c).querySelector('nav select[aria-label="Settings"]');
+    const settings = manager(c).querySelector('select[aria-label="Settings"]');
     const input = name => manager(c).querySelector('input[aria-label="' + name + '"]');
     assert.deepEqual([...settings.options].slice(1).map(o => o.value),
         ["General", "Appearance", "Windows", "Automation", "Audio", "Shortcuts", "Advanced"]);
@@ -4445,7 +4567,7 @@ test("simulated call · Streams has quick mixing and per-share saved levels, Set
     c.settings({ audio: true });
     const root = manager(c);
     assert.deepEqual([...root.querySelectorAll("nav button")].map(b => b.getAttribute("aria-label")), ["Streams", "Layouts"]);
-    const settings = root.querySelector('nav select[aria-label="Settings"]');
+    const settings = root.querySelector('select[aria-label="Settings"]');
     assert.ok(settings.closest("label")?.querySelector("svg"));
     assert.equal(root.querySelectorAll(".vc-sw-level input").length, 2);
     assert.doesNotMatch(c.card(camera).textContent, /Save level|Solo/);
@@ -4618,6 +4740,7 @@ test("simulated call · deleting the last layout replaces its save confirmation"
     c.input(manager(c).querySelector('[aria-label="Template for display 1"]'), "Side by side");
     c.click("Save layout");
     assert.match(layoutStatus(c), /Layout saved/);
+    assert.ok(manager(c).querySelector(".vc-sw-custom").open, "Show the new layout after leaving the editor");
     assert.equal(c.report().layouts, 1);
     c.click("Delete");
     c.click("Cancel");
@@ -5039,6 +5162,35 @@ test("simulated call · manager rises over pinned popouts and releases its tempo
     c.key("KeyM");
     c.close();
     assert.ok(main.pinned, "The host’s existing pin is not ours");
+});
+
+for (const floating of [false, true]) test("simulated call · refocus an open manager above two pins, floating=" + floating, async t => {
+    const { c, stream, cam } = await cameraPair(t);
+    const host = c.desk.host;
+    c.settings({ floating });
+    c.click("Pin", c.card(screen));
+    c.click("Pin", c.card(camera));
+    await c.advance(1800);
+    assert.ok(host.pinned);
+    for (let i = 0; i < 2; i++) {
+        host.focused = false;
+        host.emit("blur");
+        await c.advance(1200);
+        assert.ok(!host.pinned && !host.focused && stream.pinned && cam.pinned);
+        host.focused = true;
+        host.emit("focus");
+        await c.advance(2100);
+        assert.ok(host.pinned, "The existing manager should be reachable on refocus");
+    }
+    c.click(launcher(stream.doc));
+    await c.advance();
+    assert.ok(host.pinned);
+    c.close();
+    host.emit("focus");
+    await c.advance(1200);
+    assert.ok(!host.pinned && stream.pinned && cam.pinned);
+    assert.ok(c.pop(screen) === stream && c.pop(camera) === cam && stream.isVisible() && cam.isVisible());
+    assert.equal(host.listenerCount("focus"), 0);
 });
 
 test("simulated call · a lost explicit pin is recovered after placement, unpin wins", async t => {
@@ -6007,6 +6159,57 @@ test("simulated call · a split snapshot reads the Electron window state once", 
     assert.equal(state.minimized, false);
     assert.equal(full.mock.callCount(), 1);
     assert.equal(minimized.mock.callCount(), 1);
+});
+
+for (const scenario of ["external accent", "rounded Undo", "maximized Undo"]) test("simulated call · split preserves " + scenario, async t => {
+    const { c, cam } = await cameraPair(t);
+    const api = c.desk.helper, key = windowKey(camera), display = c.displays[0];
+    let color = "#556677";
+    cam.getAccentColor = () => color;
+    cam.setAccentColor = value => { color = value; };
+    cam.getContentBounds = cam.getBounds;
+    if (scenario === "maximized Undo") {
+        const normal = cam.getBounds();
+        let maximized = true;
+        cam.isMaximized = () => maximized;
+        cam.unmaximize = () => { maximized = false; cam.setBounds(normal); };
+        cam.maximize = () => { maximized = true; cam.setBounds(display.workArea); };
+        cam.getNormalBounds = () => maximized ? normal : cam.getBounds();
+        cam.maximize();
+        await c.advance(2400);
+        c.click("Layouts");
+        c.click("Apply side by side");
+        await c.advance(4600);
+        assert.ok(!maximized);
+        c.click("Undo placement");
+        await c.advance(4500);
+        assert.ok(maximized);
+        assert.deepEqual(cam.getBounds(), display.workArea);
+        assert.match(manager(c).querySelector("footer").textContent, /Restored/);
+        return;
+    }
+    display.scaleFactor = 1.5;
+    const split = () => api.split(key, cam.id, display.id, "right");
+    assert.ok(await split());
+    assert.equal(color, "#000000");
+    const b = cam.getBounds();
+    if (scenario === "external accent") {
+        cam.setAccentColor("#FF0000");
+        assert.ok(await split());
+        cam.setBounds({ ...b, width: b.width - 100 });
+        await api.snapshot([key]);
+        assert.equal(color, "#FF0000");
+        return;
+    }
+    cam.setBounds({ ...b, width: b.width + 1 });
+    await api.snapshot([key]);
+    assert.equal(color, "#000000");
+    const saved = await api.rememberBounds(key, cam.id);
+    cam.setBounds({ ...b, width: b.width - 100 });
+    await api.snapshot([key]);
+    assert.equal(color, "#556677");
+    assert.ok(await api.restoreBounds(key, cam.id, display.id, saved.token));
+    assert.equal(color, "#000000");
 });
 
 test("simulated call · scaled rounding preserves the opaque edge until a real resize", async t => {

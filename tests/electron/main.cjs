@@ -52,6 +52,40 @@ app.whenReady().then(async () => {
     await contents.executeJavaScript(readFileSync(join(__dirname, "renderer.js"), "utf8"));
     const keys = await contents.executeJavaScript("probe.open()");
     const home = screen.getPrimaryDisplay();
+    if (process.argv.includes("edges")) {
+        assert.equal(process.argv[3], "edges");
+        assert.equal(home.scaleFactor, Number(process.argv[4]));
+        const event = { sender: contents, senderFrame: contents.mainFrame };
+        const camera = children.get(keys[1]);
+        const writes = [];
+        const set = camera.setAccentColor.bind(camera);
+        camera.setAccentColor = value => { writes.push(value); set(value); };
+        const resize = () => {
+            const rect = camera.getBounds();
+            camera.setBounds({ ...rect, width: rect.width - 120 });
+            native.snapshot(event, keys);
+        };
+        for (const [i, key] of keys.entries())
+            assert.ok(native.split(event, key, children.get(key).id, home.id, i ? "right" : "left"));
+        await wait(350);
+        for (let i = 0; i < 2; i++) {
+            const { windows } = native.snapshot(event, keys);
+            assert.equal(windows.length, 2);
+            for (const win of windows) {
+                assert.ok(win.splitBorder, "Lost frame on arrival at " + home.scaleFactor);
+                assert.equal(children.get(win.key).getAccentColor(), "#000000", "Premature release at " + home.scaleFactor);
+            }
+        }
+        resize();
+        for (const pinned of [true, false]) native.pin(event, keys[1], camera.id, pinned);
+        assert.deepEqual(writes, ["#000000", null], "Restore inherited behavior, including when unfocused");
+        camera.setAccentColor("#1c80ab");
+        assert.ok(native.split(event, keys[1], camera.id, home.id, "right"));
+        resize();
+        assert.equal(camera.getAccentColor().toLowerCase(), "#1c80ab");
+        native.detach(event);
+        return app.exit(0);
+    }
     const others = screen.getAllDisplays().filter(d => d.id !== home.id).sort((a, b) => b.workArea.x - a.workArea.x);
     const cases = [];
     const accents = keys.map(key => children.get(key).getAccentColor?.());
@@ -205,6 +239,8 @@ app.whenReady().then(async () => {
         above(host, camera);
         await contents.executeJavaScript(api + "manager(false, [])");
         assert.ok(!host.isAlwaysOnTop() && stream.isAlwaysOnTop());
+        above(stream, host);
+        above(camera, host);
         // Focus and stacking can disagree when Windows removes topmost.
         // Probe the strip left of both pinned popouts, inside the host.
         const x = home.workArea.x, y = home.workArea.y;
@@ -226,6 +262,13 @@ app.whenReady().then(async () => {
             checkFront();
             await contents.executeJavaScript(api + "manager(true, [...window.popouts.keys()])");
             await until(() => host.isFocused() && host.isAlwaysOnTop(), "Manager did not activate");
+            other.focus();
+            await wait(400);
+            checkFront();
+            host.focus();
+            await until(() => host.isFocused() && host.isAlwaysOnTop(), "Manager stayed behind pins after refocus");
+            above(host, stream);
+            above(host, camera);
             other.focus();
             await wait(400);
             checkFront();
@@ -277,6 +320,29 @@ app.whenReady().then(async () => {
     assert.ok(!camera.isDestroyed(), "Closing the share also closed the camera");
     assert.ok(camera.getParentWindow() === originalParent);
     await contents.executeJavaScript("probe.stop()");
+    if (visible && process.argv[2] === "framed") {
+        const event = { sender: contents, senderFrame: contents.mainFrame };
+        const normal = camera.getBounds();
+        camera.maximize();
+        await until(() => camera.isMaximized(), "Camera did not maximize");
+        native.snapshot(event, [keys[1]]);
+        native.manager(event, true, [keys[1]]);
+        await until(() => host.isFocused(), "Manager not focused before Undo");
+        const saved = native.rememberBounds(event, keys[1], camera.id);
+        assert.ok(saved);
+        assert.ok(native.split(event, keys[1], camera.id, home.id, "right"));
+        await until(() => !camera.isMaximized(), "Split did not restore the camera");
+        assert.ok(host.isFocused(), "Split moved focus away from the manager");
+        assert.ok(native.restoreBounds(event, keys[1], camera.id, saved.display, saved.token));
+        await until(() => camera.isMaximized(), "Undo left the camera windowed");
+        await wait(300);
+        assert.ok(host.isFocused(), "Undo moved focus away from the manager");
+        camera.unmaximize();
+        await until(() => !camera.isMaximized(), "Camera stayed maximized");
+        assert.deepEqual(camera.getBounds(), normal);
+        native.manager(event, false, []);
+        native.detach(event);
+    }
     writeFileSync(join(__dirname, "results.json"), JSON.stringify({ primary: area(home.workArea), cases, shrink }));
     app.exit(0);
 }).catch(error => {

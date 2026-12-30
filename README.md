@@ -38,7 +38,7 @@ Choose **Pop out** on one card or **Pop out all** for the group. Click a name, t
 | --- | --- |
 | Two videos on one screen | **Layouts → Side by side**. Choose a display and which video goes on each side. |
 | A webcam on a share | **Layouts → Camera over stream**. Choose any corner or [drag the camera into place](docs/manager.md#snap-a-webcam-to-a-share). |
-| Your usual setup | **Save current** or [design a layout](docs/manager.md#design-a-layout) before the call. **Undo** restores the previous placement when those windows are still available. |
+| Your usual setup | Use **Layouts → Custom layouts → Save current** or [design a layout](docs/manager.md#design-a-layout) before the call. **Undo placement** restores the previous arrangement while those windows are still available. |
 | One stream front and center | **More → Focus mode**. Use **Pin** to keep a window above other apps. |
 | Different volumes per share | Turn on **Settings → Audio → Enable stream volume**, then use the [mixer on Streams](docs/manager.md#focus-mode-and-the-stream-mixer). Camera audio stays in voice chat. |
 

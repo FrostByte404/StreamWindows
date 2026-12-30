@@ -294,7 +294,8 @@ async function followCorner({ stream, camera, corner, hostId }: Overlay, slots: 
     const cameraId = target(camera), streamId = target(stream);
     if (cameraId == null || streamId == null || (hostId != null && hostId !== streamId)) return "Windows changed. Apply the layout again.";
     try {
-        if (await api.dockCamera(camera.key, cameraId, stream.key, streamId, corner)) {
+        const restore = hostId == null ? undefined : slots.has(stream) ? "pair" : "camera";
+        if (await api.dockCamera(camera.key, cameraId, stream.key, streamId, corner, restore)) {
             if (!current()) return;
             // From this point the attached camera follows the resized share.
             // Retire the old cell checks before waiting for the next snapshot.
@@ -871,7 +872,7 @@ const model = {
             resetPulse();
         };
     },
-    borderlessCSS, fullscreenCSS: bar + " { display: none !important; }", grip, monitors, detectDisplays, moveToDisplay, changeLevel, mute, saveLevel, mixMode,
+    borderlessCSS, fullscreenCSS: bar + " { display: none !important; }", grip, monitors, currentDisplay, detectDisplays, moveToDisplay, changeLevel, mute, saveLevel, mixMode,
     sendToDisplay, endFocus,
     focusMode(tile: Tile) { discardUndo(); focusMode(tile); },
     get focused() { return focusView?.key; },

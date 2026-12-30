@@ -96,7 +96,8 @@ type Desktop = {
     rememberBounds?(key: string, id: number): Promise<{ token: number; display: number; area: Area; raw?: Area; } | undefined>;
     restoreBounds?(key: string, id: number, display: number, token: number): Promise<boolean>;
     pin?(key: string, id: number, value: boolean): Promise<boolean>;
-    dockCamera?(key: string, id: number, streamKey: string, streamId: number, corner: CameraCorner): Promise<boolean>;
+    dockCamera?(key: string, id: number, streamKey: string, streamId: number, corner: CameraCorner,
+        restore?: "pair" | "camera"): Promise<boolean>;
     fullscreen(key: string, id: number, full: boolean): Promise<boolean | { full: boolean; changed: boolean; }>;
     manager?(open: boolean, keys: string[]): Promise<void>;
     detach?(): Promise<void>;

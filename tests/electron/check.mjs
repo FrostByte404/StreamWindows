@@ -40,6 +40,15 @@ for (const style of frameStyles) test("Electron · " + style + " splits from eve
             }
         }]
     });
+    if (style === "framed" || style === "frameless") {
+        for (const scale of [1, 1.25, 1.5, 1.75, 2]) {
+            execFileSync(electron, [main, style, "edges", String(scale), "--force-device-scale-factor=" + scale], {
+                cwd: dir, timeout: 30000, windowsHide: true,
+                env: { ...process.env, STREAMWINDOWS_ELECTRON_VISIBLE: "0" }
+            });
+        }
+        t.diagnostic("Inherited and custom accents after split, resize and unpin at 100–200%");
+    }
     execFileSync(electron, [main, style], { cwd: dir, timeout: 120000, windowsHide: process.env.STREAMWINDOWS_ELECTRON_VISIBLE !== "1" });
     const { primary, cases, shrink } = JSON.parse(readFileSync(join(dir, "results.json"), "utf8"));
     const half = Math.round(primary.width / 2);
