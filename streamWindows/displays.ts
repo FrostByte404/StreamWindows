@@ -588,10 +588,11 @@ export function putSlot(t: Tile, slot: Slot, position = true, request?: LayoutRe
     if (request && !request.current()) return;
     if (!w || !valid(slot.area)) return request?.complete(false);
     if (position && movable(w)) {
+        request?.placed?.(t, w);
         if (valid(slot.screen)) positionOnDisplay(w, slot, monitors(), request);
         else placeTile(w, slot.area, windowArea(w), request);
     } else request?.complete(false);
-    const automatic = request?.overlayCamera === t.key && !independentPin(t);
+    const automatic = request?.automaticPin?.(t);
     setPin(t, slot.pin);
     if (automatic) overlayPins.add(w);
 }

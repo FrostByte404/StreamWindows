@@ -92,6 +92,10 @@ In the development build, open **Layouts** and choose a display. The two built-i
 - **Side by side** gives two videos equal halves of the display. Choose which video goes on the left and which goes on the right.
 - **Camera over stream** fills the display’s work area with the share and pins a smaller webcam over it. Choose the share, camera and one of the four inside corners. The default is **Bottom right**. With the desktop helper, the camera follows the share when you move or resize it, even with **Snap to edges** off. Drag the camera away to detach it.
 
+Choose a corner directly in the preview or use the **Camera corner** menu. Use Tab and Enter or Space to choose a corner by keyboard. The previews use video already playing in Discord. If a source is unavailable or ambiguous, its illustration stays visible. Previewing does not move windows. A warning names other popouts this layout may cover.
+
+After applying a layout, choose **Undo** in **Streams** or **Layouts** to restore the previous positions and pins. This returns only videos the layout opened. Undo covers the last placement when the same windows are still available to move. Finish opening windows and exit Focus mode before applying if you want to undo a move. It does not delete or edit saved layouts.
+
 Switching the same camera to **Side by side** removes the automatic pin. A pin you set yourself stays on. For a different arrangement, choose **Design layout**.
 
 ## Design a layout

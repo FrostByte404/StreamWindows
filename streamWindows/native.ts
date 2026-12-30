@@ -525,7 +525,7 @@ export function snapshot(event: IpcMainInvokeEvent, keys: string[], cameras: str
             ...(border && { splitBorder: border }), full, pinned: !snap?.borrowed && win.isAlwaysOnTop(), minimized,
             // Suppress automatic aspect correction until a native resize ends.
             // During a move the grip still needs to see a manual drag.
-            ...(snap?.stream && snap.gesture !== "move" ? { attached: true, overlay: snap.layout } : snap?.detachedFrom && { detachedFrom: snap.detachedFrom, detachment: snap.detachment }),
+            ...(snap?.stream && !snap.stream.isDestroyed() && snap.gesture !== "move" ? { attached: true, ...(snap.layout && { overlay: snap.layout, overlayHost: snap.stream.id }) } : snap?.detachedFrom && { detachedFrom: snap.detachedFrom, detachment: snap.detachment }),
             display: screen.getDisplayMatching(rect).id,
             area: { left: rect.x - border, top: rect.y, width: rect.width + 2 * border, height: rect.height + border }
         });

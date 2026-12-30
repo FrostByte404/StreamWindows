@@ -51,6 +51,13 @@ test("layout editor survives native scrolling, slot changes and unmount", async 
             const root = createRoot(document.querySelector("main"));
             const render = () => root.render(<Manager model={model} dialog={{}} />);
             render();
+            window.offerUndo = () => {
+                Object.assign(model, {
+                    canUndoLayout: true, act: fn => fn(),
+                    undoLayout() { model.canUndoLayout = false; render(); }
+                });
+                render();
+            };
             window.testMap = () => {
                 const tile = { key: "fixture", camera: true, ownerId: "1" };
                 let opening = false;
@@ -106,13 +113,24 @@ test("layout editor survives native scrolling, slot changes and unmount", async 
     await click("Cancel");
     assert.ok(await page.getByText("Design layout", { exact: true }).isVisible());
     for (const corner of ["Top left", "Top right", "Bottom right", "Bottom left"]) {
-        await page.getByLabel("Camera corner").selectOption(corner);
+        const target = page.getByRole("button", { name: "Pin camera at " + corner, exact: true });
+        if (corner.startsWith("Top")) await target.press("Enter");
+        else await target.click();
+        assert.equal(await target.getAttribute("aria-pressed"), "true");
+        assert.equal(await page.getByLabel("Camera corner").inputValue(), corner);
         const preview = page.locator("[data-corner]");
         const art = await preview.boundingBox();
         const webcam = await preview.locator(".vc-sw-webcam").boundingBox();
+        assert.ok(webcam.width > 0 && webcam.height > 0);
         assert.equal(webcam.x > art.x + art.width / 2, corner.endsWith("right"));
         assert.equal(webcam.y > art.y + art.height / 2, corner.startsWith("Bottom"));
     }
+    await page.evaluate(() => window.offerUndo());
+    const undo = page.getByRole("button", { name: "Undo layout" });
+    await undo.focus({ timeout: 2000 });
+    await page.keyboard.press("Enter");
+    await undo.waitFor({ state: "detached", timeout: 2000 });
+    assert.ok(await page.locator("nav [aria-pressed=true]").evaluate(n => n === document.activeElement));
     await click("Streams");
     for (const selector of [".vc-sw-monitor", ".vc-sw-display"]) {
         await page.evaluate(() => window.testMap());
@@ -401,6 +419,7 @@ if (process.env.STREAMWINDOWS_SCREENSHOTS === "1") test("refresh the manager scr
     for (const [i, node] of [...c.doc.querySelectorAll(".vc-sw-level input")].entries())
         c.input(node, String(i ? 85 : 45));
     await c.advance(400);
+    c.doc.defaultView.HTMLCanvasElement.prototype.getContext = () => null;
     await capture("streams");
     c.click("Save level", c.card(share("11")));
     c.settingsPage("Audio");

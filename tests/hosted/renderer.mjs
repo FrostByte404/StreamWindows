@@ -63,6 +63,13 @@ export async function start(visible) {
 }
 export async function applyPair(overlay) {
     await click("Layouts");
+    await until(() => {
+        const previews = document.querySelectorAll(".vc-sw-pair-art[data-corner] canvas:not([hidden])");
+        return previews.length === 2 && [...previews].every((canvas, i) => {
+            const [, g, b] = canvas.getContext("2d").getImageData(120, 10, 1, 1).data;
+            return i ? b > g + 25 : g > b + 25;
+        });
+    }, "Layout preview lost the share or camera");
     const name = overlay ? "Camera over stream" : "Side by side";
     await click(overlay ? "Apply camera overlay" : "Apply side by side");
     await until(() => model.status.startsWith("Applied " + name) || model.status.startsWith("Could not"),

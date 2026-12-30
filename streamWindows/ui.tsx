@@ -225,13 +225,13 @@ function WebcamArt() {
 
 // A local preview of playback Discord already owns. No new media connection,
 // storage, or frame export. Keep the landscape underneath for unavailable video.
-function Thumbnail({ model, w, camera, cool }: Props & { w: Window; camera?: boolean; cool: boolean; }) {
+function Thumbnail({ model, w, camera, cool, inline }: Props & { w?: Window; camera?: boolean; cool: boolean; inline?: Tile; }) {
     const canvas = React.useRef<HTMLCanvasElement>(null);
-    const doc = model.liveDocument(w);
+    const doc = w && model.liveDocument(w);
     React.useEffect(() => {
         const target = canvas.current;
         const owner = target?.ownerDocument.defaultView;
-        if (!target || !doc || !owner) return;
+        if (!target || !owner || (!doc && !inline)) return;
         let timer: number;
         let visible = true;
         const clear = () => {
@@ -240,11 +240,11 @@ function Thumbnail({ model, w, camera, cool }: Props & { w: Window; camera?: boo
             target.width = 320; // Reset the backing buffer too.
         };
         const paint = () => {
-            if (!model.active || !target.isConnected || model.liveDocument(w) !== doc) return clear();
+            if (!model.active || !target.isConnected || (w && model.liveDocument(w) !== doc)) return clear();
             timer = owner.setTimeout(paint, 600);
             if (!visible || target.ownerDocument.hidden) return clear();
             try {
-                const video = popoutVideo(doc);
+                const video = doc ? popoutVideo(doc) : inline && !w ? inlineVideo(owner.document, inline) : undefined;
                 if (!video || video.paused || video.ended || video.readyState < 2 || !video.videoWidth || !video.videoHeight) return clear();
                 const context = target.getContext("2d");
                 if (!context) return clear();
@@ -263,7 +263,7 @@ function Thumbnail({ model, w, camera, cool }: Props & { w: Window; camera?: boo
         if (target.parentElement) observer?.observe(target.parentElement);
         paint();
         return () => { observer?.disconnect(); owner.clearTimeout(timer); clear(); };
-    }, [doc, w, model]);
+    }, [doc, w, model, inline?.participantId]);
     return <>
         {camera ? <WebcamArt /> : <Landscape cool={cool} />}
         <canvas ref={canvas} aria-hidden="true" width={320} height={180} hidden />
@@ -471,6 +471,7 @@ function Editor({ model: m, draft, edit, screens }: Props & { screens: Area[]; d
     };
     const setSlots = (slots: Slot[], index = selected) => edit({ ...draft, slots, selected: index, dirty: true });
     const tiles = m.visibleTiles;
+    const sources = new Map([...m.matchSlots(tiles, slots)].map(([t, slot]) => [slot, t]));
     const active = slots[selected];
     const controls = React.useRef<HTMLDivElement>(null);
     // Chromium can return a Promise here. React expects a cleanup function or nothing.
@@ -525,6 +526,7 @@ function Editor({ model: m, draft, edit, screens }: Props & { screens: Area[]; d
             <button title="Discard edits and keep any applied moves" onClick={close}>Cancel</button>
         </div>
         <p className="vc-sw-design-hint">Save keeps windows in place. Apply now moves them and turns off auto-tile.</p>
+        <SlotWarning model={m} screens={screens} slots={slots} />
         <div className="vc-sw-actions">
             <button onClick={() => void m.detectDisplays()}>Find displays</button>
             {tiles.map(t => (
@@ -549,6 +551,7 @@ function Editor({ model: m, draft, edit, screens }: Props & { screens: Area[]; d
                         {slots.map((s, i) => {
                             if (m.displayFor(s.screen, screens) !== screen) return null;
                             const a = m.scaleArea(s.area, s.screen, screen);
+                            const source = sources.get(s);
                             const label = s.owner ? m.titleFor(s.owner) : "Any stream";
                             return <button key={i} aria-pressed={i === selected} title={label}
                                 aria-label={"Slot " + (i + 1) + " · " + label}
@@ -564,7 +567,8 @@ function Editor({ model: m, draft, edit, screens }: Props & { screens: Area[]; d
                                 style={{ left: (a.left - screen.left) * 100 / screen.width + "%",
                                     top: (a.top - screen.top) * 100 / screen.height + "%",
                                     width: a.width * 100 / screen.width + "%", height: a.height * 100 / screen.height + "%" }}>
-                                {i + 1} · {label}{s.pin && " · Pinned"}
+                                {source && <Thumbnail key={source.key} model={m} inline={source} w={m.getWindow(source)} camera={source.camera} cool={i % 2 === 1} />}
+                                <span>{i + 1} · {label}{s.pin && " · Pinned"}</span>
                             </button>;
                         })}
                     </div>
@@ -626,7 +630,7 @@ function Editor({ model: m, draft, edit, screens }: Props & { screens: Area[]; d
     </>;
 }
 
-function LayoutRow({ model: m, preset, edit, share }: Props & { preset: Preset; edit(draft: Draft): void; share(text: string): void; }) {
+function LayoutRow({ model: m, preset, edit, share, screens }: Props & { screens: Area[]; preset: Preset; edit(draft: Draft): void; share(text: string): void; }) {
     const [confirm, setConfirm] = useState<"update" | "delete" | ReturnType<Model["captureLayout"]> | null>(null);
     const partial = confirm && typeof confirm === "object" ? confirm : null;
     const fewer = partial && partial.slots.length < preset.slots.length;
@@ -655,6 +659,7 @@ function LayoutRow({ model: m, preset, edit, share }: Props & { preset: Preset; 
                     : confirm === "update" ? "Replace layout" : "Delete layout"}</button>
                 <button onClick={() => setConfirm(null)}>Cancel</button>
             </> : <>
+                <SlotWarning model={m} screens={screens} slots={preset.slots} />
                 <button onClick={() => m.act(() => m.applyPreset(preset))}>Apply</button>
                 <button onClick={() => edit({ ...preset, editing: preset })}>Edit / rename</button>
                 <button onClick={() => edit({ slots: preset.slots, name: preset.name.slice(0, 31) + " copy" })}>Duplicate</button>
@@ -664,6 +669,41 @@ function LayoutRow({ model: m, preset, edit, share }: Props & { preset: Preset; 
             </>}
         </Row>
     );
+}
+
+function intersects(a: Area, b: Area) {
+    return a.left < b.left + b.width && b.left < a.left + a.width &&
+        a.top < b.top + b.height && b.top < a.top + a.height;
+}
+
+function LayoutWarning({ model: m, areas, selected }: Props & { areas: Area[]; selected: Tile[]; }) {
+    if (!areas.length) return null;
+    const covered = m.visibleTiles.filter(t => {
+        if (selected.some(s => s.key === t.key)) return false;
+        const w = m.getWindow(t);
+        if (!w || m.minimized(w) || (t.camera && m.followsShare(w, selected))) return false;
+        const b = m.bounds(w);
+        return areas.some(a => intersects(a, b));
+    });
+    if (!covered.length) return null;
+    return <small role="status" className="vc-sw-warning">
+        This layout may cover {covered.map(t => m.titleFor(m.slotOwner(t))).join(", ")}.
+    </small>;
+}
+
+function SlotWarning({ model: m, slots, screens }: Props & { slots: Slot[]; screens: Area[]; }) {
+    const matches = m.matchSlots(m.visibleTiles, slots);
+    const areas = new Map(slots.map(slot => {
+        const screen = m.displayFor(slot.screen, screens);
+        return [slot, screen ? m.scaleArea(slot.area, slot.screen, screen) : slot.area];
+    }));
+    const all = [...areas.values()];
+    const overlap = all.some((a, i) => all.some((b, j) => j > i && intersects(a, b)));
+    const occupied = [...matches.values()].map(slot => areas.get(slot)!);
+    return <>
+        {overlap && <small className="vc-sw-warning">Some layout slots overlap.</small>}
+        <LayoutWarning model={m} areas={occupied} selected={[...matches.keys()]} />
+    </>;
 }
 
 function BuiltInLayouts({ model: m, screens }: Props & { screens: Area[]; }) {
@@ -688,6 +728,11 @@ function BuiltInLayouts({ model: m, screens }: Props & { screens: Area[]; }) {
             </select>
         </label>;
     }
+    function preview(tile: Tile | undefined, camera = false, cool = false) {
+        return <span key={tile?.key}>
+            <Thumbnail model={m} w={tile && m.getWindow(tile)} inline={tile} camera={tile?.camera ?? camera} cool={cool} />
+        </span>;
+    }
     function apply(a: Tile, b: Tile, position?: CameraCorner) {
         m.act(() => m.applyPair(screen, a.key, b.key, position));
     }
@@ -702,18 +747,21 @@ function BuiltInLayouts({ model: m, screens }: Props & { screens: Area[]; }) {
         <div className="vc-sw-pairs">
             <div className="vc-sw-card">
                 <div className="vc-sw-pair-art" aria-hidden="true">
-                    <span>{left?.camera ? <WebcamArt /> : <Landscape cool={false} />}</span>
-                    <span>{right?.camera ? <WebcamArt /> : <Landscape cool />}</span>
+                    {preview(left)}{preview(right, false, true)}
                 </div>
                 <strong>Side by side</strong>
                 {left && right ? <div>{source("Left", videos, left)}{source("Right", others, right)}</div>
                     : <small>Watch two videos to place them in equal halves.</small>}
+                {screen && left && right && <LayoutWarning model={m} areas={[screen]} selected={[left, right]} />}
                 <button disabled={!screen || !right} aria-label="Apply side by side"
                     onClick={() => apply(left, right)}>Apply side by side</button>
             </div>
             <div className="vc-sw-card">
-                <div className="vc-sw-pair-art" aria-hidden="true" data-corner={corner}>
-                    <span><Landscape cool={false} /></span><span><WebcamArt /></span>
+                <div className="vc-sw-pair-art" role="group" aria-label="Camera overlay preview" data-corner={corner}>
+                    {preview(share)}{preview(camera, true)}
+                    {m.cameraCorners.map(c => <button key={c} className="vc-sw-corner" data-pos={c}
+                        aria-label={"Pin camera at " + c} aria-pressed={corner === c} title={c}
+                        onClick={() => setCorner(c)} />)}
                 </div>
                 <strong>Camera over stream</strong>
                 {share && camera ? <div>{source("Stream", shares, share)}{source("Camera", cameras, camera)}</div>
@@ -723,6 +771,7 @@ function BuiltInLayouts({ model: m, screens }: Props & { screens: Area[]; }) {
                         {m.cameraCorners.map(c => <option key={c}>{c}</option>)}
                     </select>
                 </label>
+                {screen && share && camera && <LayoutWarning model={m} areas={[screen]} selected={[share, camera]} />}
                 <button disabled={!screen || !share || !camera} aria-label="Apply camera overlay"
                     onClick={() => apply(share, camera, corner)}>Apply camera overlay</button>
             </div>
@@ -783,7 +832,7 @@ function Layouts({ model: m, draft, edit }: Props & Design) {
                     onKeyDown={e => { if (e.key === "Enter" && !e.nativeEvent.isComposing) save(); }} />
                 <button className="vc-sw-primary" onClick={save}>Save current</button>
             </div>
-            {m.profile.presets.map(p => <LayoutRow key={p.name} model={m} preset={p} edit={edit} share={setTransfer} />)}
+            {m.profile.presets.map(p => <LayoutRow screens={screens} key={p.name} model={m} preset={p} edit={edit} share={setTransfer} />)}
             <h3>Streamer defaults</h3>
             {!m.profile.friends.length && <p>Choose More → Set default on an open stream to remember its display, position and pin across calls.</p>}
             {m.profile.friends.map(s => (
@@ -1010,7 +1059,15 @@ export function Manager({ model, modalProps, dialog }: ManagerProps) {
                             : !model.health.length && <p>Loading settings…</p>}
                     </ErrorBoundary>
                 </section>
-                <footer role="status">{model.status}</footer>
+                <footer role="status">{model.canUndoLayout && (page === "Streams" || page === "Layouts")
+                    ? <>{model.status || "Layout applied."}
+                        <button className="vc-sw-undo" aria-label="Undo layout" onClick={event => {
+                            const button = event.currentTarget;
+                            if (button === button.ownerDocument.activeElement)
+                                button.closest("#vc-stream-windows-manager")?.querySelector<HTMLButtonElement>("nav [aria-pressed=true]")?.focus({ preventScroll: true });
+                            model.act(model.undoLayout);
+                        }}>Undo</button></>
+                    : model.status}</footer>
             </div>
         </Modal>
     );

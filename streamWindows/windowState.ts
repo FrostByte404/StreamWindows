@@ -85,7 +85,7 @@ export function workArea(s: Screen): Area {
 // Keep IDs in memory only. Portable layouts contain rectangles, never IDs.
 export type DesktopWindow = {
     key: string; id: number; full: boolean; pinned?: boolean;
-    supportsStreamWindowSplit?: boolean; splitBorder?: number; minimized?: boolean; area?: Area; display?: number; attached?: boolean; overlay?: CameraCorner; detachedFrom?: Area; detachment?: number;
+    supportsStreamWindowSplit?: boolean; splitBorder?: number; minimized?: boolean; area?: Area; display?: number; attached?: boolean; overlay?: CameraCorner; overlayHost?: number; detachedFrom?: Area; detachment?: number;
 };
 type Desktop = {
     snapshot(keys: string[], cameras?: string[]): Promise<{ displays: (Area & { id: number; scaleFactor?: number; })[]; windows: DesktopWindow[]; }>;
@@ -186,7 +186,13 @@ export function requestPin(t: Tile, value: boolean) {
 }
 
 // Completion belongs to this particular Apply, never to a persisted slot.
-export type LayoutRequest = { overlayCamera?: string; current(): boolean; recheck(): void; complete(placed: boolean): void; };
+export type LayoutRequest = {
+    automaticPin?(tile: Tile): boolean;
+    placed?(tile: Tile, w: Window): void;
+    current(): boolean;
+    recheck(): void;
+    complete(placed: boolean): void;
+};
 export const planned = new Map<string, { slot: Slot; request?: LayoutRequest; waiting?: Window; mounted?: Document; }>();
 export const initialized = new WeakSet<Window>();
 
