@@ -24,8 +24,10 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
+          cache: npm
+          cache-dependency-path: .github/workflows/simulator.yml
       - name: Install isolated test dependencies
-        run: npm install --no-save --package-lock=false electron@44.13.2 jsdom@26.1.0 react@18.3.1 react-dom@18.3.1
+        run: npm install --no-save --package-lock=false --prefer-offline electron@44.13.2 jsdom@26.1.0 react@18.3.1 react-dom@18.3.1
       - run: node node_modules/electron/install.js
       - run: node --test tests/hosted/contract.test.mjs
       - name: Build latest client and run twice in fresh profiles
