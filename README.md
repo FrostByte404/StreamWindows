@@ -8,10 +8,12 @@
   A Windows-only plugin for <a href="https://github.com/Vendicated/Vencord">Vencord</a> and <a href="https://github.com/Equicord/Equicord">Equicord</a>.
 </p>
 
-<p align="center">
-  <a href="https://github.com/FrostByte404/StreamWindows/releases/download/v1.2.12/StreamWindows-1.2.12-Windows.exe"><img src="docs/download-windows.svg" width="276" alt="Download the Windows installer (.exe)"></a><br>
-  <a href="https://github.com/FrostByte404/StreamWindows/releases/tag/v1.2.12">v1.2.12</a> · Windows 10 or 11 · Discord desktop · .NET Framework 4.8
-</p>
+<div align="center">
+
+[<img src="docs/download-windows.svg" width="276" alt="Download the Windows installer (.exe)">](https://github.com/FrostByte404/StreamWindows/releases/download/v1.3.0/StreamWindows-1.3.0-Windows.exe)<br>
+<a href="https://github.com/FrostByte404/StreamWindows/releases/tag/v1.3.0">v1.3.0</a> · Windows 10 or 11 · Discord desktop · .NET Framework 4.8
+
+</div>
 
 <p align="center">
   <a href="#install-or-update">Install or update</a> ·
@@ -20,9 +22,7 @@
   <a href="#help-and-privacy">Help</a>
 </p>
 
-> **Preview of v1.3.0** · The screenshots show the release candidate. The download still installs v1.2.12.
-
-The installer is unsigned. [Verify your download](docs/setup.md#verify-your-download) against [SHA256SUMS.txt](https://github.com/FrostByte404/StreamWindows/releases/download/v1.2.12/SHA256SUMS.txt) before opening it. Setup downloads and builds your client and can change Discord’s app files.
+The installer is unsigned. [Verify your download](docs/setup.md#verify-your-download) against [SHA256SUMS.txt](https://github.com/FrostByte404/StreamWindows/releases/download/v1.3.0/SHA256SUMS.txt) before opening it. Setup downloads and builds your client and can change Discord’s app files.
 
 ## Your first call
 
@@ -55,7 +55,7 @@ The screenshots use fictional participants. During a call, the previews use vide
 
 Already using **UserPlugins** or a Git clone? [Update that copy](docs/setup.md#updating-streamwindows). Install StreamWindows only once.
 
-1. Open Discord desktop once and let it finish updating. [Download the Windows EXE](https://github.com/FrostByte404/StreamWindows/releases/download/v1.2.12/StreamWindows-1.2.12-Windows.exe), verify it and open it. Setup needs internet access and Git. If needed, choose **Get Git**, install it and reopen the installer.
+1. Open Discord desktop once and let it finish updating. [Download the Windows EXE](#download), verify it and open it. Setup needs internet access and Git. If needed, choose **Get Git**, install it and reopen the installer.
 2. Choose **Standard** and select one client for this Discord installation. Use **Show path** to check the folders, or use [Advanced setup](docs/setup.md#which-folder-goes-where) for your own checkout.
 3. Choose **Quit Discord** in the Windows tray. Click **Check again** if prompted. Review the action and confirm. Keep the installed client folder in place.
 4. Reopen Discord and enable **StreamWindows** in **User Settings → Plugins**.
@@ -67,7 +67,7 @@ Already using **UserPlugins** or a Git clone? [Update that copy](docs/setup.md#u
   </picture>
 </p>
 
-[Release notes](https://github.com/FrostByte404/StreamWindows/releases/tag/v1.2.12) · [Earlier releases](https://github.com/FrostByte404/StreamWindows/releases) · [Setup and recovery](docs/setup.md) · [Verified builds](docs/compatibility.md#what-the-checks-cover)
+[Release notes](https://github.com/FrostByte404/StreamWindows/releases/tag/v1.3.0) · [Earlier releases](https://github.com/FrostByte404/StreamWindows/releases) · [Setup and recovery](docs/setup.md) · [Verified builds](docs/compatibility.md#what-the-checks-cover)
 
 ## Help and privacy
 
