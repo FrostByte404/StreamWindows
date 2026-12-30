@@ -43,8 +43,10 @@
         box-shadow: inset 0 0 0 1px #ffffff47;
         margin-right: 12px;
     }
-    & nav button[data-setting="true"] { font-size: 0; gap: 0; }
-    & nav button[data-setting="false"] + button[data-setting="true"] { margin-left: auto; }
+    & .vc-sw-settings { position: relative; margin-left: auto; display: flex; align-items: center; }
+    & .vc-sw-settings svg { position: absolute; left: 10px; pointer-events: none; color: var(--sw-muted); }
+    & .vc-sw-settings select { padding-left: 34px; cursor: pointer; }
+    & .vc-sw-settings:has(option:checked:enabled) svg { color: var(--sw-accent); }
 
     & section {
         min-width: 0;
@@ -102,7 +104,6 @@
     }
 
     & option { background: var(--sw-panel); color: inherit; }
-    & nav select { display: none; }
     & nav button {
         display: flex;
         align-items: center;
@@ -179,7 +180,6 @@
     & button.vc-sw-icon[aria-pressed="true"] { color: var(--sw-accent); }
     & button.vc-sw-icon[aria-pressed="true"] svg { fill: currentColor; }
     & .vc-sw-level .vc-sw-icon:first-of-type { order: -1; }
-    & .vc-sw-mixer { padding: 10px 0 0; border: 0; }
     & .vc-sw-empty { padding: 22px; }
     & .vc-sw-empty strong { font-size: 17px; }
     & .vc-sw-empty small { margin-top: 18px; }
@@ -378,6 +378,13 @@
     & .vc-sw-count::before { content: "●"; color: var(--sw-mint); margin-right: 7px; }
 }
 
+@container stream-manager (min-width: 736px) {
+    #vc-stream-windows-manager {
+        & nav { display: grid; grid-template-columns: 1fr repeat(2, 142px) 1fr; }
+        & nav button { justify-content: center; font-size: 15px; min-height: 42px; }
+    }
+}
+
 @container stream-manager (max-width: 795px) {
     #vc-stream-windows-manager {
         & .vc-sw-video .vc-sw-level { flex-basis: 218px; margin-right: 0; }
@@ -396,8 +403,6 @@
         & .vc-sw-more[open] { order: 2; }
         & .vc-sw-map { padding: 6px 0 10px; gap: 8px; }
         & .vc-sw-brand { display: none; }
-        & nav button[data-setting="true"] { display: none; }
-        & nav select { display: block; margin-left: auto; }
         & nav button { padding: 7px; gap: 6px; }
     }
 }
@@ -405,7 +410,7 @@
 @container stream-manager (max-width: 490px) {
     #vc-stream-windows-manager {
         & nav button svg { display: none; }
-        & nav select { margin-left: 0; }
+        & .vc-sw-settings select { padding-right: 2px; }
         & .vc-sw-level input { flex-basis: 55%; }
     }
 }

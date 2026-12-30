@@ -793,6 +793,12 @@ function callView(ctx) {
     };
 }
 
+function selectSetting(manager, name) {
+    const select = manager().find(el => el.type === "select" && el.props["aria-label"] === "Settings");
+    assert.ok(select, "Missing Settings menu");
+    select.props.onChange({ currentTarget: { value: name } });
+}
+
 function renderHarness(f) {
     const state=new Map();
     let path, idx, mounted;
@@ -866,7 +872,7 @@ componentTest("manager navigates all nine pages, saves layouts, edits keys and r
     click("Save current");click("Apply");
     assert.equal(f.db.get("StreamWindows:manager:self").presets[0].name,"Gaming");
     for(const tab of ["General","Appearance","Windows","Automation","Audio","Advanced","Shortcuts"]){
-        click(tab);assert.ok(manager().some(e=>e.type==="h2"&&e.props.children===tab));
+        selectSetting(manager,tab);assert.ok(manager().some(e=>e.type==="h2"&&e.props.children===tab));
     }
     click("Ctrl+Alt+M");
     button("Press keys…").props.onKeyDown({key:"L",nativeEvent:{code:"KeyL",ctrlKey:true,shiftKey:true},preventDefault(){},stopPropagation(){}});
@@ -1180,12 +1186,12 @@ componentTest("audio page and stream cards control the same mixer and focus sess
     const {streams}=audioFixture(f);
     model.openManager();click("Pop out all");f.flush();
     click("Focus mode");assert.ok(model.focused);click("Restore windows");assert.equal(model.focused,undefined);
-    click("Audio");click("Save level");assert.equal(model.profile.volumes.length,1);
+    click("Save level");assert.equal(model.profile.volumes.length,1);
     click("Solo");assert.equal(streams[1].level,0);click("Restore mix");assert.equal(streams[1].level,125);
     click("Mute all streams");assert.equal(streams[0].level,0);click("Restore mix");
     manager().find(e=>e.props["aria-label"]==="Volume for Stream 11").props.onChange({currentTarget:{valueAsNumber:58}});
     assert.equal(streams[0].level,58);click("Reset");assert.equal(streams[0].level,100);
-    click("Forget level");assert.equal(model.profile.volumes.length,0);
+    selectSetting(manager,"Audio");click("Forget level");assert.equal(model.profile.volumes.length,0);
     f.plugin.stop();
 });
 
@@ -1287,7 +1293,7 @@ componentTest("diagnostic export contains counts without user IDs, names or layo
     const f=fixture();await settled();const {model,click,manager}=renderHarness(f);
     model.openManager();f.press("KeyP");click("Pop out all");f.flush();
     model.savePreset("Private test name");model.profile.volumes.push({owner:"123456789012345678",level:144});
-    click("Advanced");click("Preview report");
+    selectSetting(manager,"Advanced");click("Preview report");
     const json=manager().find(e=>e.props.download==="StreamWindows-diagnostics.json").props.href;
     const body=decodeURIComponent(json.split(",")[1]);
     const report=JSON.parse(body);
@@ -1683,7 +1689,7 @@ componentTest("ambiguous volume units can be corrected for just that connection 
     const f=fixture();await settled();
     const {model,manager,click}=renderHarness(f);
     const {streams,writes,voice,connect}=audioFixture(f,[2,1]);
-    model.openManager();click("Audio");
+    model.openManager();selectSetting(manager,"Audio");
     const [a,b]=model.watched();
     const select=()=>manager().find(e=>e.props["aria-label"]==="Volume units for Stream 11").props;
     select().onChange({currentTarget:{value:"percent"}});
@@ -2242,8 +2248,9 @@ componentTest("camera tiles never acquire audio controls, including for a simult
     assert.equal(writes.length, 0); assert.equal(voice.level, 85);
     assert.equal(streams[0].level, 70);
     assert.equal(surface().filter(e => e.props["aria-label"] === "Stream volume").length, 2);
-    click("Audio");
     assert.equal(manager().filter(e => e.props.children === "Save level").length, 2);
+    selectSetting(manager, "Audio");
+    assert.equal(manager().filter(e => e.props["aria-label"]?.startsWith("Volume units for ")).length, 2);
     f.plugin.stop();
 });
 
@@ -2292,14 +2299,14 @@ componentTest("v1.2.12 reports the release version in the manager and diagnostic
     const {model, manager, click} = renderHarness(f);
     model.openManager();
     assert.ok(!manager().find(el => el.type === "footer").props.children);
-    click("Advanced");
+    selectSetting(manager,"Advanced");
     assert.ok(manager().some(el => el.props.children === "StreamWindows 1.2.12"));
     click("Preview report");
     const data = JSON.parse(manager().find(el => el.type === "textarea").props.value);
     assert.equal(data.version, "1.2.12");
     assert.equal(data.build, "SW_RENDERER_1212_RELEASE");
     assert.ok(!("testBuild" in data));
-    click("Windows"); click("Find displays"); await settled();
+    selectSetting(manager, "Windows"); click("Find displays"); await settled();
     assert.match(manager().find(el => el.type === "footer").props.children, /display|screen/i);
     f.plugin.stop();
 

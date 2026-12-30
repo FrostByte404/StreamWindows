@@ -195,7 +195,13 @@ test("manager fits the panel and floating controls leave unused video clickable"
     assert.match(await selection.ariaSnapshot(), /Select Stream 11/);
     assert.match(await selection.evaluate(el => el.getAttribute("aria-describedby")?.split(" ")
         .map(id => document.getElementById(id).textContent).join(" ") ?? ""), /Screen share.*×.*Video stats unavailable/);
-    assert.equal(await page.locator("nav button:visible").evaluateAll(nodes => new Set(nodes.map(n => n.offsetTop)).size), 1);
+    const tabs = await page.locator("nav button:visible").evaluateAll(nodes => nodes.map(n => n.getBoundingClientRect()));
+    const nav = await page.locator("nav").boundingBox();
+    assert.equal(tabs.length, 2);
+    assert.equal(tabs[0].y, tabs[1].y);
+    assert.equal(tabs[0].width, tabs[1].width);
+    assert.ok(tabs[0].height >= 40 && tabs[0].width >= 128);
+    assert.ok(Math.abs(tabs[0].left + tabs[1].right - nav.x * 2 - nav.width) <= 1);
     assert.ok(await page.locator(".vc-sw-video").evaluateAll(nodes => nodes.every(n => n.offsetHeight <= 80)));
     await page.locator("summary").first().press("Enter");
     assert.ok(await page.getByText("Set default").first().isVisible());
@@ -203,7 +209,8 @@ test("manager fits the panel and floating controls leave unused video clickable"
     for (const width of [760, 768, 1280]) {
         await page.setViewportSize({ width, height: 768 });
         await manager(544);
-        assert.equal(await page.locator("nav button:visible").count(), 3);
+        assert.deepEqual(await page.locator("nav button:visible").allTextContents(), ["Streams", "Layouts"]);
+        assert.equal(await page.locator(".vc-sw-settings svg:visible, .vc-sw-settings select:visible").count(), 2);
         assert.ok(await page.locator("nav").evaluate(n => n.scrollWidth === n.clientWidth));
         assert.ok(await page.locator("section").evaluate(n => n.scrollWidth <= n.clientWidth));
         assert.equal(await fullyVisible(".vc-sw-monitor"), 3);
@@ -213,11 +220,15 @@ test("manager fits the panel and floating controls leave unused video clickable"
         assert.equal(await menu.inputValue(), "Advanced");
     }
     await page.setViewportSize({ width: 1366, height: 768 });
-    c.click("Audio");
     await manager(830);
-    assert.equal(await page.locator("nav button:visible").count(), 9);
     assert.equal(await fullyVisible(".vc-sw-level input"), 2);
     assert.equal(await fullyVisible(".vc-sw-level span"), 2);
+    c.settingsPage("Audio");
+    await manager(830);
+    assert.equal(await page.locator("nav button:visible").count(), 2);
+    assert.equal(await page.getByLabel("Settings").inputValue(), "Audio");
+    assert.equal(await fullyVisible('[aria-label^="Volume units for "]'), 2);
+    assert.equal(await page.locator("section input[type=range]").count(), 0);
 
     c.click("Layouts");
     for (const width of [900, 544, 360]) {
@@ -238,7 +249,7 @@ test("manager fits the panel and floating controls leave unused video clickable"
         assert.equal(await fullyVisible(".vc-sw-assignment strong, [aria-label='Assign stream'], [aria-label='Slot display']"), 3);
     }
 
-    c.click("Appearance");
+    c.settingsPage("Appearance");
     await manager(544);
     assert.equal(await page.getByLabel("Settings").inputValue(), "Appearance");
     const toggle = page.getByLabel("Borderless fullscreen");
@@ -387,11 +398,12 @@ if (process.env.STREAMWINDOWS_SCREENSHOTS === "1") test("refresh the manager scr
     }
     for (const canvas of c.doc.querySelectorAll(".vc-sw-feed canvas")) canvas.getContext = () => null;
     await c.advance(6000);
-    await capture("streams");
-    c.click("Audio");
     for (const [i, node] of [...c.doc.querySelectorAll(".vc-sw-level input")].entries())
         c.input(node, String(i ? 85 : 45));
     await c.advance(400);
+    await capture("streams");
+    c.click("Save level", c.card(share("11")));
+    c.settingsPage("Audio");
     await capture("audio");
     c.click("Layouts");
     c.click("Design layout");

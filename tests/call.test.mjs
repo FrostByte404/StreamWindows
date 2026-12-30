@@ -167,7 +167,7 @@ test("simulated call · changing tabs clears the previous move confirmation", as
     move(c, screen, 2);
     await c.advance(2500);
     assert.match(layoutStatus(c), /Moved stream/);
-    c.click("Audio");
+    c.settingsPage("Audio");
     assert.doesNotMatch(layoutStatus(c), /Moved stream/);
     c.click("Streams");
     assert.doesNotMatch(layoutStatus(c), /Moved stream/);
@@ -563,7 +563,7 @@ for (const floating of [false, true]) test("simulated call · launchers and dela
     assert.equal(c.windows.size, 0);
     cycle(c, c.inline(screen));
     assert.ok(c.key("KeyM"));
-    c.click("General");
+    c.settingsPage("General");
     c.click(c.doc.querySelector('[aria-label="Show Stream Manager button"]'));
     c.close();
     await c.advance();
@@ -3561,10 +3561,10 @@ for (const audio of ["discord", "percent", "gain"]) test("simulated call · audi
     await popAll(c);
     counts(c, { independentStreams: 3, discordVolumeStreams: native ? 3 : 0 });
     assert.equal(bar(c.pop(camera)).querySelector("input"), null);
-    c.click("Audio");
-    assert.equal(c.card(screen).querySelector("select").selectedOptions[0].textContent, native ? "Auto · Discord" : "Auto · Connection");
-    assert.equal(c.doc.querySelectorAll(".vc-sw-level").length, 3);
+    c.settingsPage("Audio");
+    assert.equal(manager(c).querySelector('[aria-label="Volume units for Stream 11"]').selectedOptions[0].textContent, native ? "Auto · Discord" : "Auto · Connection");
     c.click("Streams");
+    assert.equal(c.doc.querySelectorAll(".vc-sw-level").length, 3);
     for (const where of ["card", "floating"]) {
         for (const [value, amplitude] of levels) {
             drag(c, slider(c, where), value);
@@ -3592,14 +3592,15 @@ for (const audio of ["discord", "percent", "gain"]) test("simulated call · audi
     assert.equal(peer.amplitude, 100, "Solo cannot change the saved Discord setting");
     c.click("Restore mix");
     assert.deepEqual([peer.raw, other.raw], [raw, raw]);
-    c.click("Audio");
     c.click("Mute all streams");
     assert.deepEqual([first.raw, peer.raw, other.raw], [0, 0, 0]);
     peer.raw = 37 / unit;
     c.click("Restore mix");
     assert.equal(peer.raw, 37 / unit, "An external change takes precedence");
     assert.equal(other.raw, raw);
+    c.settingsPage("Audio");
     c.click("Refresh audio");
+    c.click("Streams");
     both(c, 70);
     c.click("Solo", c.card(screen));
     assert.equal(peer.raw, 0);
@@ -3724,7 +3725,7 @@ test("simulated call · Solo, muted stream reconnect and immediate audio disable
     counts(c, { independentStreams: 1 });
     c.states.set("12", "ACTIVE");
     c.streaming.emit();
-    c.click("Audio");
+    c.settingsPage("Audio");
     c.click(c.doc.querySelector('[aria-label="Enable stream volume"]'));
     assert.equal(peer.raw, 0.73);
     await c.advance(11000);
@@ -3790,7 +3791,7 @@ test("simulated call · compact navigation and labelled switches preserve depend
     const settings = manager(c).querySelector('nav select[aria-label="Settings"]');
     const input = name => manager(c).querySelector('input[aria-label="' + name + '"]');
     assert.deepEqual([...settings.options].slice(1).map(o => o.value),
-        ["General", "Appearance", "Windows", "Automation", "Shortcuts", "Advanced"]);
+        ["General", "Appearance", "Windows", "Automation", "Audio", "Shortcuts", "Advanced"]);
     for (const option of [...settings.options].slice(1)) {
         c.input(settings, option.value);
         assert.equal(manager(c).querySelector("h2").textContent, option.value);
@@ -3809,20 +3810,69 @@ test("simulated call · compact navigation and labelled switches preserve depend
     assert.equal(input("Control opacity").disabled, false);
 });
 
-test("simulated call · mixer levels precede help and remain share-only", async t => {
+test("simulated call · Streams has quick mixing and per-share saved levels, Settings has the audio configuration", async t => {
     const c = await call(t, { shares: ["11", "12"], cameras: [camera], audio: "discord" });
     c.settings({ audio: true });
-    c.click("Audio");
+    const root = manager(c);
+    assert.deepEqual([...root.querySelectorAll("nav button")].map(b => b.getAttribute("aria-label")), ["Streams", "Layouts"]);
+    const settings = root.querySelector('nav select[aria-label="Settings"]');
+    assert.ok(settings.closest("label")?.querySelector("svg"));
+    assert.equal(root.querySelectorAll(".vc-sw-level input").length, 2);
+    assert.doesNotMatch(c.card(camera).textContent, /Save level|Solo/);
+    const card = c.card(screen);
+    c.click(card.querySelector("summary"));
+    c.click("Save level", card);
+    assert.match(card.textContent, /Update level/);
+    c.click("Mute all streams");
+    assert.equal(c.engine.live.get("11").raw, 0);
+    c.click("Restore mix");
+    assert.ok(c.engine.live.get("11").raw > 0);
+    c.input(settings, "Audio");
+    const pane = root.querySelector("section");
+    assert.equal(pane.querySelectorAll('input[type="range"]').length, 0);
+    assert.equal(pane.querySelectorAll('select[aria-label^="Volume units"]').length, 2);
+    assert.match(pane.textContent, /Saved levels/);
+    c.click("Forget level");
+    c.click("Streams");
+    assert.match(c.card(screen).textContent, /Save level/);
+    await popAll(c);
+    assert.match(c.card(screen).textContent, /Set default.*Save level/);
+    c.input(settings, "Audio");
+    c.click(root.querySelector('[aria-label="Enable stream volume"]'));
+    c.click("Streams");
+    assert.equal(root.querySelectorAll(".vc-sw-level").length, 0);
+    assert.doesNotMatch(root.querySelector("section").textContent, /Save level|Mute all streams/);
+});
+
+for (const action of ["Solo", "Mute all streams"]) test("simulated call · Audio explains locked units during " + action, async t => {
+    const c = await call(t, { shares: ["11", "12"], audio: "discord" });
+    c.settings({ audio: true });
+    c.click(action, action === "Solo" ? c.card(screen) : c.doc);
+    c.settingsPage("Audio");
+    const text = () => manager(c).querySelector("section").textContent;
+    const units = () => manager(c).querySelector('select[aria-label^="Volume units"]');
+    assert.match(text(), action === "Solo" ? /Solo · Stream 11/ : /Streams muted/);
+    assert.match(text(), /Restore mix on Streams/);
+    assert.ok(units().disabled);
+    c.click("Streams");
+    c.click("Restore mix");
+    c.settingsPage("Audio");
+    assert.doesNotMatch(text(), /Restore mix on Streams/);
+    assert.ok(!units().disabled);
+});
+
+test("simulated call · audio settings list only independent share connections before help", async t => {
+    const c = await call(t, { shares: ["11", "12"], cameras: [camera], audio: "discord" });
+    c.settings({ audio: true });
+    c.settingsPage("Audio");
     const pane = manager(c).querySelector("section");
-    const levels = pane.querySelectorAll('input[type="range"]');
+    const levels = pane.querySelectorAll('select[aria-label^="Volume units"]');
     assert.equal(levels.length, 2);
     assert.match(pane.textContent, /voice.*unchanged/i);
     const help = pane.querySelector("details");
     assert.ok(help && !help.open && (levels[1].compareDocumentPosition(help) & 4));
     assert.match(help.textContent, /Gain.*Percent/i);
-    c.click("Mute all streams");
-    assert.equal(pane.querySelector(".vc-sw-primary").textContent, "Restore mix");
-    c.click("Restore mix");
+    assert.doesNotMatch(pane.textContent, /Camera 11/);
 });
 
 test("simulated call · a scroll promise is never treated as layout editor cleanup", async t => {

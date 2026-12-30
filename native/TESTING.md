@@ -81,6 +81,8 @@ Record the source tag or candidate commit, client revision, Windows version, dis
 
     Enable **Borderless fullscreen** and **Compact bar**. In windowed mode, move the pointer anywhere over the video. The top-center handle should appear immediately, stay visible while dragging and hide 1.5 seconds after the last pointer movement. Verify clicks reach the video while the handle is hidden. Pause for two seconds mid-drag and resume without releasing the mouse. The handle should reappear on movement. Repeat with **Floating controls** off and on. Check that entering fullscreen hides the handle.
 
+    In the development build, check that only Streams and Layouts are top-level tabs. Open all seven pages through Settings. Check that Settings → Audio has no duplicate sliders and offers no camera controls. On Streams, use a test participant without an existing saved level to check More → Save level before and after popping out a share. Check Update level, then forget the test level from Settings → Audio. Verify Mute all streams and Restore mix on Streams.
+
     Record whether Audio shows Auto · Discord or Auto · Connection. Compare the mixer, floating sliders and Discord stream volume at 1%, 2%, 44%, 100% and 137%. Wait for several refreshes. Try a manual change in Discord, mute, solo, restore and reconnect. Verify voice volume stays the same. Record whether a unit override was needed.
 4. Turn Auto-tile off, enable Match video shape, and open one stream. Wait 15 seconds, resize it once by hand and check it settles for another 15 seconds. Repeat after minimizing and leaving fullscreen, with Reduce background checks on and off.
 

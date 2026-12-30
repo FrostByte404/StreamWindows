@@ -4,7 +4,7 @@
 
 Join a call with a live camera or start watching someone else’s screen share. Move the pointer over a video or its popout and click the split-window icon at the upper left. It fades after 2.5 seconds of inactivity or when you move away. Move over the video again or tab to the button to reveal it. You can also right-click a watched share and choose **Stream Manager**, or use **Open Stream Manager** in the plugin’s settings.
 
-Before joining a call, open **Streams** and choose **Design a layout** or **Find displays**. The empty view also shows your manager shortcut when shortcuts are enabled. On a narrow panel, use **Settings** beside Streams, Layouts and Audio to reach the other six pages. **Advanced** shows the plugin version.
+Before joining a call, open **Streams** and choose **Design a layout** or **Find displays**. The empty view also shows your manager shortcut when shortcuts are enabled. In the development build, **Streams** and **Layouts** are the two main tabs. Use the **Settings** cog at the top right to open any of the seven settings pages. **Advanced** shows the plugin version. In v1.2.12, **Audio** has its own tab.
 
 [Shortcuts](#default-shortcuts) · [Webcam snapping](#snap-a-webcam-to-a-share) · [Popout controls](#popout-controls) · [Layouts](#save-a-layout-or-a-streamer-default) · [Audio](#focus-mode-and-the-stream-mixer) · [Diagnostics](#updates-and-diagnostics)
 
@@ -76,14 +76,14 @@ To remember one person’s window across calls, choose **More → Set default** 
 
 **Focus mode** enlarges one window and arranges the others beside it. On a portrait display, the smaller windows go below. Open two or more windowed streams on the same monitor, then choose **More → Focus mode** on a video card in the development build. In v1.2.12, choose **Focus mode** directly on the card. Switch focus by choosing another stream. **Restore windows** returns the windows to their previous sizes and positions. Other monitors and audio levels stay unchanged.
 
-In **Audio**, turn on **Enable stream volume**. This experimental mixer works only when Discord exposes an independent connection for the watched stream. It excludes voice connections. If controls are unavailable, try **Refresh audio** or use Discord’s own stream volume.
+In **Settings → Audio**, turn on **Enable stream volume**. In v1.2.12, open the **Audio** tab directly. This experimental mixer works only when Discord exposes an independent connection for the watched stream. It excludes voice connections. If controls are unavailable, try **Refresh audio** or use Discord’s own stream volume.
 
-![Audio panel with separate volume, mute and solo controls for two sample screen shares](audio.png)
+![Audio settings with connection units for two shares and a saved volume level](audio.png)
 
-- Move a slider from 0% to 200%. **Reset** sets it to 100%. **Mute** silences one share and **Restore** recalls the last positive level for that share.
+- On **Streams**, move a share’s slider from 0% to 200%. **Reset** sets it to 100%. **Mute** silences one share and **Restore** recalls the last positive level for that share.
 - **Auto · Discord** uses Discord’s stream volume setting. Moving a slider follows the same volume curve as Discord and can persist in Discord’s settings. **Auto · Connection** uses the individual stream connection when that setting is unavailable. For an incorrect connection reading, **Gain (0–2)** treats 1 as normal and **Percent (0–200)** treats 100 as normal. The override resets on reconnect or when you disable the mixer.
 - **Solo** temporarily silences other available streams. **Mute all streams** silences all available shares. **Restore mix** brings back the previous levels. Adjusting a slider ends the temporary mix. Levels changed outside the plugin and replacement connections keep their own values.
-- **Save level** stores a local preference for that streamer. The next time their share connects, the mixer applies it once if the stream is audible. **Update level** replaces the preference. **Forget level** removes it. Up to 50 streamer levels are stored per signed-in account.
+- On a share, **More → Save level** stores a local preference for that streamer. The next time their share connects, the mixer applies it once if the stream is audible. **Update level** replaces the preference. Choose **Settings → Audio → Forget level** to remove it. In v1.2.12, use **Save level**, **Update level** and **Forget level** on the **Audio** tab. Each account can store up to 50 levels.
 
 ## Choose a built-in layout
 
@@ -121,6 +121,7 @@ With the desktop helper or a successful **Find displays** scan, StreamWindows ch
 | **Windows** | Snap edges within 12 pixels, match the video’s shape after resizing, or remember up to 50 call-specific positions per account. The initial aspect ratio is 16∶9 until video dimensions load. |
 | **Automation** | Use **Auto-open** for watched screen shares. **Auto-open cameras** is separate and off by default. It opens cameras as they become available. **Auto-tile** overrides saved positions and sizes. |
 | **Audio** | Experimental volume and mute controls are off by default. They require a separate stream connection. If unavailable, use Discord’s stream volume. Voice chat stays separate. |
+| **Shortcuts** | Change the six key bindings, turn main-window shortcuts on or off, or reset them to their defaults. |
 | **Advanced** | Reduce the frequency of background checks or enable **Local diagnostics** for up to 30 events in memory. Slower checks can delay snapping and recovery. |
 
 **Restore after interruption** under **Automation** can reopen a window if viewing resumes in the same call within two minutes. If a stream ended, click **Watch** again.

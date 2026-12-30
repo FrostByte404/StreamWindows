@@ -14,10 +14,9 @@ import type { Area, CameraCorner, Slot, Tile } from "./layout";
 
 type Props = { model: Model; };
 type StreamProps = Props & { tile: Tile; };
-const mainPages = ["Streams", "Layouts", "Audio"] as const;
-const settingsPages = ["General", "Appearance", "Windows", "Automation", "Shortcuts", "Advanced"] as const;
-const pages = [...mainPages, ...settingsPages] as const;
-type Page = typeof pages[number];
+const mainPages = ["Streams", "Layouts"] as const;
+const settingsPages = ["General", "Appearance", "Windows", "Automation", "Audio", "Shortcuts", "Advanced"] as const;
+type Page = typeof mainPages[number] | typeof settingsPages[number];
 
 function useModel(model: Model) {
     React.useSyncExternalStore(model.subscribe, model.revision);
@@ -333,6 +332,7 @@ function StreamCard({ tile, model: m, index, selected, select, w, screens, displ
     const focused = m.focused === tile.key;
     const position = !w ? (outside ? "Opening…" : "In call")
         : m.fullScreen(w) ? "Fullscreen" : m.minimized(w) ? "Minimized" : "Window " + area?.width + " × " + area?.height;
+    const canSave = !tile.camera && m.options.audio && m.level(tile) != null;
     const title = tile.camera ? name.replace(/ · Camera$/, "") : name;
     return (
         <div className="vc-sw-card vc-sw-video" role="group" aria-label={name}>
@@ -367,9 +367,13 @@ function StreamCard({ tile, model: m, index, selected, select, w, screens, displ
                 {w ? <>
                     <WindowButtons model={m} tile={tile} w={w} />
                     <button onClick={() => m.act(() => m.run("return", tile))}>Return</button>
-                    <details className="vc-sw-more">
-                        <summary aria-label={"More actions for " + name}>More</summary>
-                        <div className="vc-sw-actions">
+                </> : m.opening(tile) ? <button onClick={() => m.act(() => m.run("return", tile))}>Cancel</button>
+                    : <button className={single ? "vc-sw-primary" : undefined} disabled={outside}
+                        onClick={() => m.act(() => m.run("open", tile))}>Pop out</button>}
+                {(w || canSave) && <details className="vc-sw-more">
+                    <summary aria-label={"More actions for " + name}>More</summary>
+                    <div className="vc-sw-actions">
+                        {w && <>
                             <button aria-pressed={focused} disabled={!focused && !canFocus}
                                 title={!focused && !canFocus ? "Focus needs room for two windowed videos on this display." : undefined}
                                 onClick={() => m.act(() => m.focusMode(tile))}>{focused ? "Exit focus" : "Focus mode"}</button>
@@ -377,11 +381,12 @@ function StreamCard({ tile, model: m, index, selected, select, w, screens, displ
                             <button onClick={() => m.act(() => m.saveDefault(tile))}>
                                 {m.profile.friends.some(s => s.owner === m.slotOwner(tile)) ? "Update default" : "Set default"}
                             </button>
-                        </div>
-                    </details>
-                </> : m.opening(tile) ? <button onClick={() => m.act(() => m.run("return", tile))}>Cancel</button>
-                    : <button className={single ? "vc-sw-primary" : undefined} disabled={outside}
-                        onClick={() => m.act(() => m.run("open", tile))}>Pop out</button>}
+                        </>}
+                        {canSave && <button disabled={m.mixing} onClick={() => m.act(() => m.saveLevel(tile))}>
+                            {m.profile.volumes.some(v => v.owner === tile.ownerId) ? "Update level" : "Save level"}
+                        </button>}
+                    </div>
+                </details>}
             </div>
         </div>
     );
@@ -397,7 +402,8 @@ function Card(props: CardProps) {
         t.key, owner, name, w, props.index, props.selected, area?.width, area?.height, props.display, screens, single,
         w && m.fullScreen(w), w && m.expanded(w), w && m.minimized(w), w && m.movable(w), w && m.isPinned(t, w), props.canFocus,
         props.outside, !w && m.opening(t), m.focused === t.key, m.profile.friends.some(s => s.owner === owner),
-        m.options.audio, m.level(t), m.solo === t.key, m.mixing, m.channelCount
+        m.options.audio, m.level(t), m.solo === t.key, m.mixing, m.channelCount,
+        !t.camera && m.profile.volumes.some(v => v.owner === t.ownerId)
     ]);
 }
 
@@ -432,7 +438,8 @@ function Streams({ model: m, design }: Props & { design(): void; }) {
                 {m.focused && <Row title="Focus mode" hint="Temporarily arranged on one display.">
                     <button onClick={() => m.act(m.endFocus)}>Restore windows</button>
                 </Row>}
-                {m.mixing && <button onClick={() => m.act(m.restoreMix)}>Restore mix</button>}
+                {m.mixing ? <button onClick={() => m.act(m.restoreMix)}>Restore mix</button>
+                    : m.options.audio && m.channelCount > 0 && <button onClick={() => m.act(() => m.mixMode())}>Mute all streams</button>}
                 <div className="vc-sw-actions">
                     <button onClick={() => void m.detectDisplays()}>Find displays</button>
                     {(["home", "return", "open", "grid"] as const).map(id => {
@@ -817,48 +824,38 @@ function Shortcuts({ model: m }: Props) {
     );
 }
 
-function Mixer({ model: m }: Props) {
+function AudioSettings({ model: m }: Props) {
     const tiles = m.visibleTiles.filter(t => !t.camera);
     const solo = tiles.find(t => t.key === m.solo);
+    const title = solo ? "Solo · " + m.titleFor(solo.ownerId) : m.mixing ? "Streams muted" : "Stream connections";
     return <>
         <Toggle model={m} option="audio" label="Enable stream volume"
-            hint="Screen shares only. Discord voice and camera audio stay unchanged." />
+            hint="Adjust volume, mute or solo on Streams. Discord voice and camera audio stay unchanged." />
         {m.options.audio && <>
-            <div className="vc-sw-row vc-sw-mixer">
-                <div>
-                    <strong>{solo ? "Solo · " + m.titleFor(solo.ownerId) : m.mixing ? "Streams muted" : "Stream mixer"}</strong>
-                    <small>{m.channelCount} of {tiles.length} available</small>
-                </div>
+            <Row title={title} hint={m.mixing ? "Choose Restore mix on Streams to change volume units."
+                : m.channelCount + " of " + tiles.length + " available"}>
                 <button onClick={() => m.act(m.refreshAudio)}>Refresh audio</button>
-                {m.mixing
-                    ? <button className="vc-sw-primary" onClick={() => m.act(m.restoreMix)}>Restore mix</button>
-                    : <button disabled={!m.channelCount} onClick={() => m.act(() => m.mixMode())}>Mute all streams</button>}
-            </div>
-            {tiles.map(t => (
-                <div key={t.key} className="vc-sw-card">
-                    <Row title={m.titleFor(t.ownerId)}>
-                        {m.level(t) != null && <select aria-label={"Volume units for " + m.titleFor(t.ownerId)}
-                            disabled={m.mixing} value={m.volumeUnits(t)}
-                            onChange={e => {
-                                const units = e.currentTarget.value;
-                                m.act(() => m.setVolumeUnits(t, units));
-                            }}>
-                            <option value="auto">{m.discordVolume(t) ? "Auto · Discord" : "Auto · Connection"}</option>
-                            <option value="gain">Gain (0–2)</option>
-                            <option value="percent">Percent (0–200)</option>
-                        </select>}
-                        {m.level(t) != null && <button disabled={m.mixing}
-                            onClick={() => m.act(() => m.saveLevel(t))}>
-                            {m.profile.volumes.some(v => v.owner === t.ownerId) ? "Update level" : "Save level"}
-                        </button>}
-                    </Row>
-                    <Volume model={m} tile={t} />
-                </div>
-            ))}
+            </Row>
+            {tiles.map(t => {
+                const level = m.level(t);
+                return <Row key={t.key} title={m.titleFor(t.ownerId)}
+                    hint={level == null ? "Use Discord’s stream volume." : Math.round(level) + "%"}>
+                    {level != null && <select aria-label={"Volume units for " + m.titleFor(t.ownerId)}
+                        disabled={m.mixing} value={m.volumeUnits(t)}
+                        onChange={e => {
+                            const units = e.currentTarget.value;
+                            m.act(() => m.setVolumeUnits(t, units));
+                        }}>
+                        <option value="auto">{m.discordVolume(t) ? "Auto · Discord" : "Auto · Connection"}</option>
+                        <option value="gain">Gain (0–2)</option>
+                        <option value="percent">Percent (0–200)</option>
+                    </select>}
+                </Row>;
+            })}
             <details>
                 <summary>Mixing and volume units</summary>
                 <p>Solo silences other shares. Changing a slider or the available shares ends a temporary mix.
-                    Reset returns a share to 100%. Save a level to reuse it next time.</p>
+                    Reset returns a share to 100%. On Streams, choose More → Save level to reuse it next time.</p>
                 <p>Auto uses Discord’s stream volume when available. Discord may remember changes.
                     Gain (0–2) and Percent (0–200) override the connection scale until reconnect.</p>
             </details>
@@ -935,21 +932,14 @@ function PageContent({ page, model: m, draft, edit, design }: Props & Design & {
             {toggle("autoTile", "Auto-tile", "Rearrange windows on each display after opening or closing a popout. Overrides saved positions and sizing.")}
             {toggle("restore", "Restore after interruption", "Reopen popouts when viewing resumes in this call within two minutes. You may need to click Watch again.")}
         </>;
-        case "Audio": return <Mixer model={m} />;
+        case "Audio": return <AudioSettings model={m} />;
         case "Advanced": return <Support key={String(m.options.debug)} model={m} />;
     }
 }
 
-const icons: Record<Page, string> = {
+const icons = {
     Streams: "M3 4h18v14H3z M8 21h8 M12 18v3 M10 8l5 3-5 3z",
-    Layouts: "M3 4h18v16H3z M13 4v16 M13 12h8",
-    General: "M4 7h5m4 0h7M4 17h9m4 0h3 M9 4h4v6H9z M13 14h4v6h-4z",
-    Appearance: "M12 3a9 9 0 1 0 0 18 9 9 0 1 0 0-18 M12 3v18 M15 7v10 M18 10v4",
-    Windows: "M3 4h14v12H3z M3 8h14 M7 19v1h14V8h-1",
-    Automation: "M14 2 4 14h7l-1 8 10-12h-7z",
-    Audio: "M3 10v4 M7 6v12 M12 3v18 M17 7v10 M21 10v4",
-    Shortcuts: "M2 5h20v14H2z M6 9h1m3 0h1m3 0h1m3 0h.1 M7 15h10",
-    Advanced: "M5 7 10 12 5 17 M12 17h7"
+    Layouts: "M3 4h18v16H3z M13 4v16 M13 12h8"
 };
 
 type ManagerProps = Props & {
@@ -980,19 +970,25 @@ export function Manager({ model, modalProps, dialog }: ManagerProps) {
             <div id="vc-stream-windows-manager">
                 <nav aria-label="Stream Manager pages">
                     <BrandIcon />
-                    {pages.map(name => (
-                        <button key={name} title={name} aria-label={name} data-setting={settingsPages.some(p => p === name)} aria-pressed={name === page} onClick={() => select(name)}>
+                    {mainPages.map(name => (
+                        <button key={name} title={name} aria-label={name} aria-pressed={name === page} onClick={() => select(name)}>
                             <svg aria-hidden="true" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinejoin="round" strokeLinecap="round">
                                 <path d={icons[name]} />
                             </svg>
                             {name}
                         </button>
                     ))}
-                    <select aria-label="Settings" value={settingsPages.find(p => p === page) ?? ""}
-                        onChange={e => select(e.currentTarget.value as Page)}>
-                        <option value="" disabled>Settings</option>
-                        {settingsPages.map(name => <option key={name}>{name}</option>)}
-                    </select>
+                    <label className="vc-sw-settings">
+                        <svg aria-hidden="true" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinejoin="round">
+                            <path d="M9.2 4.3 10 2h4l.8 2.3 2.4 1.4 2.4-.4 2 3.4-1.5 2v2.6l1.5 2-2 3.4-2.4-.4-2.4 1.4L14 22h-4l-.8-2.3-2.4-1.4-2.4.4-2-3.4 1.5-2v-2.6l-1.5-2 2-3.4 2.4.4Z" />
+                            <circle cx="12" cy="12" r="3.4" />
+                        </svg>
+                        <select aria-label="Settings" title="Settings" value={settingsPages.find(p => p === page) ?? ""}
+                            onChange={e => select(e.currentTarget.value as Page)}>
+                            <option value="" disabled>Settings</option>
+                            {settingsPages.map(name => <option key={name}>{name}</option>)}
+                        </select>
+                    </label>
                 </nav>
                 <section key={page} aria-label={page}>
                     <h2>{page}</h2>

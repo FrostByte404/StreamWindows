@@ -176,6 +176,7 @@ export async function call(t, { shares = ["11"], cameras = [], audio = "gain", h
     return {
         desk, doc, state, states, popped, engine, rtc, streaming, popouts, channel, user, watch, view, change, stop,
         advance, click, input, pointer, card, key, windows, displays,
+        settingsPage: name => input(doc.querySelector('#vc-stream-windows-manager nav select[aria-label="Settings"]'), name),
         pop: id => windows.get(windowKey(id)),
         discordPin(id, alwaysOnTop) {
             const key = windowKey(id), win = windows.get(key);
