@@ -365,7 +365,7 @@
         background: var(--sw-accent);
         border-radius: 3px;
     }
-    &:has(.vc-sw-level [aria-pressed="true"]) { --sw-solo-width: 74px; }
+    & .vc-sw-sources:has(.vc-sw-level [aria-pressed="true"]) { --sw-solo-width: 74px; }
     & .vc-sw-video :is(.vc-sw-level, .vc-sw-voice) {
         flex: 1 1 250px;
         display: grid;
@@ -375,6 +375,7 @@
     }
     & .vc-sw-voice small { grid-column: 2; justify-self: center; white-space: nowrap; }
     & .vc-sw-video .vc-sw-level input { width: 100%; min-width: 0; margin-inline: 0; }
+    & .vc-sw-video .vc-sw-level span { text-align: right; font-variant-numeric: tabular-nums; }
     & .vc-sw-video .vc-sw-level button { white-space: nowrap; }
     & .vc-sw-video .vc-sw-row > small { flex: 1 1 230px; }
     & .vc-sw-more:not([open]) summary { list-style: none; font-size: 0; width: 24px; padding-inline: 2px; white-space: nowrap; text-align: center; }
@@ -426,7 +427,6 @@
     #vc-stream-windows-manager {
         & nav button svg { display: none; }
         & .vc-sw-settings select { padding-right: 2px; }
-        & .vc-sw-level input { flex-basis: 55%; }
     }
 }
 
@@ -566,12 +566,6 @@
     & .vc-sw-assignment strong { flex: 1 1 180px; min-width: 0; }
     & .vc-sw-assignment details[open] { flex-basis: 100%; }
     & .vc-sw-assignment .vc-sw-dimensions { margin-top: 4px; }
-}
-
-#vc-stream-windows-manager .vc-sw-level {
-    flex: 1 1 250px;
-    & input { flex: 1 1 120px; min-width: 70px; }
-    & span { min-width: 42px; text-align: right; font-variant-numeric: tabular-nums; }
 }
 
 @media (prefers-reduced-motion: no-preference) {

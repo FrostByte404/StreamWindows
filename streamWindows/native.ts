@@ -70,6 +70,7 @@ function observe(parent: WebContents) {
         parent.removeListener("did-create-window", remember);
         unwatch();
         for (const move of pendingMoves.values()) if (move.parent === parent) move.cancel();
+        for (const [win, pin] of pendingLevels) if (pin.parent === parent) cancelLevel(win);
         for (const win of BrowserWindow.getAllWindows()) {
             if (edges.get(win)?.parent === parent) releaseEdge(win);
             if (savedBounds.get(win)?.parent === parent) savedBounds.delete(win);
@@ -234,13 +235,17 @@ function available(win: BrowserWindow) {
 }
 
 function setTopmost(win: BrowserWindow, value: boolean, retry = true) {
-    if (!value && !win.isAlwaysOnTop()) return;
+    if (!value && !win.isAlwaysOnTop()) return false;
     // Electron reapplies its default behind-taskbar placement on activation.
     // That can silently drop a pin after a successful readback. Set the level
     // even when Discord already set the flag, and verify the result once.
     const apply = () => value ? win.setAlwaysOnTop(true, "pop-up-menu") : win.setAlwaysOnTop(false);
     apply();
-    if (retry && !win.isDestroyed() && win.isAlwaysOnTop() !== value) apply();
+    if (retry && !win.isDestroyed() && win.isAlwaysOnTop() !== value) {
+        apply();
+        return true;
+    }
+    return false;
 }
 
 let detachment = 0;
@@ -561,6 +566,21 @@ function liftCameras(parent: WebContents, stream: BrowserWindow) {
         if (item.stream === stream) item.lift?.();
 }
 
+// Reapplying Windows' topmost level can raise a share without a flag
+// change, so both the initial and delayed writes need the same ordering.
+function restack(parent: WebContents, win: BrowserWindow) {
+    liftCameras(parent, win);
+    cameraSnaps.get(parent)?.cameras.get(win)?.lift?.();
+    managers.get(parent)?.raise();
+}
+
+const pendingLevels = new Map<BrowserWindow, { parent: WebContents; timer: ReturnType<typeof setTimeout>; }>();
+function cancelLevel(win: BrowserWindow) {
+    const pending = pendingLevels.get(win);
+    if (pending) clearTimeout(pending.timer);
+    pendingLevels.delete(win);
+}
+
 export function pin(event: IpcMainInvokeEvent, key: string, id: number, value: boolean) {
     const win = target(event, key, id);
     if (typeof value !== "boolean") throw Error("Invalid pin state.");
@@ -569,14 +589,26 @@ export function pin(event: IpcMainInvokeEvent, key: string, id: number, value: b
     if (snap) snap.borrowed = false;
     // An attached camera may immediately borrow the pin after a manual unpin.
     const retry = available(win) && (value || (!snap?.stream && win.isVisible()));
-    setTopmost(win, value, retry);
+    cancelLevel(win);
+    const late = value && !win.isAlwaysOnTop();
+    const retried = setTopmost(win, value, retry);
+    // If Discord missed the confirmation, its delayed write can reset the
+    // level without changing the boolean. Settle once, never revive an unpin.
+    if (late && !retried && observed.has(parent) && !win.isDestroyed() && win.isAlwaysOnTop()) {
+        const timer = setTimeout(() => {
+            pendingLevels.delete(win);
+            try {
+                if (available(win) && win.isAlwaysOnTop() && match(parent, [key]).get(key) === win) {
+                    setTopmost(win, true, false);
+                    restack(parent, win);
+                }
+            } catch { /* The popout or its renderer has already closed. */ }
+        }, 350);
+        pendingLevels.set(win, { parent, timer });
+    }
     // On Windows, moveTop() can also show a hidden window.
     if (value && win.isVisible() && !win.isMinimized()) win.moveTop();
-    // Discord can change the flag before our confirmation. Keep borrowers
-    // in sync even when the confirmation itself fires no change event.
-    liftCameras(parent, win);
-    snap?.lift?.();
-    managers.get(parent)?.raise();
+    restack(parent, win);
     return !snap?.borrowed && win.isAlwaysOnTop();
 }
 
@@ -721,7 +753,7 @@ export function rememberBounds(event: IpcMainInvokeEvent, key: string, id: numbe
         parent: event.sender, key, token, rect: { ...rect }, border, tiled,
         display: display.id, scale: display.scaleFactor, workArea: { ...display.workArea }
     });
-    return { token, display: display.id, area: windowArea(rect, border) };
+    return { token, display: display.id, area: windowArea(rect, border), raw: border ? windowArea(rect, 0) : undefined };
 }
 
 export function restoreBounds(event: IpcMainInvokeEvent, key: string, id: number, display: number, token: number) {
@@ -733,11 +765,15 @@ export function restoreBounds(event: IpcMainInvokeEvent, key: string, id: number
     savedBounds.delete(win);
     const { rect, border, tiled } = saved;
     if (!placeOnDisplay(win, destination, rect)) return false;
+    recordFrame(event.sender, win, rect, border, tiled);
+    return true;
+}
+
+function recordFrame(parent: WebContents, win: BrowserWindow, rect: Electron.Rectangle, border: number, tiled: boolean) {
     if (border) splitOrigins.set(win, { x: rect.x, y: rect.y, border });
     else splitOrigins.delete(win);
-    if (tiled) tileEdge(event.sender, win, rect.width, rect.height);
+    if (tiled) tileEdge(parent, win, rect.width, rect.height);
     else releaseEdge(win);
-    return true;
 }
 
 // Chromium can forward invisible margins between resizeTo and moveTo.
@@ -760,13 +796,7 @@ export function split(event: IpcMainInvokeEvent, key: string, id: number, displa
         bounds = frame(border);
         return bounds;
     })) return false;
-    if (border) {
-        splitOrigins.set(win, { x: bounds.x, y: bounds.y, border });
-        tileEdge(event.sender, win, bounds.width, bounds.height);
-    } else {
-        releaseEdge(win);
-        splitOrigins.delete(win);
-    }
+    recordFrame(event.sender, win, bounds, border, !!border);
     return true;
 }
 

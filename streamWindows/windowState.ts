@@ -43,7 +43,8 @@ export function rendererBounds(w: Window): Area {
 }
 // Chromium can include invisible frame margins or freeze coordinates while
 // covered. Use Electron's rectangle until the renderer observes another move.
-export const nativeWindows = new WeakMap<Window, DesktopWindow & { observed: Area; screen?: Area; }>();
+export type WindowMeasurement = DesktopWindow & { observed: Area; screen?: Area; };
+export const nativeWindows = new WeakMap<Window, WindowMeasurement>();
 function measurement(w: Window, raw: Area) {
     const state = nativeWindows.get(w);
     if (state?.area && (sameArea(raw, state.observed) || liveDocument(w)?.hidden)) return state;
@@ -92,7 +93,7 @@ type Desktop = {
     // A rollback or manual gesture returns null. Only an ordinary miss can use moveTo.
     move(key: string, id: number, display: number): Promise<boolean | null>;
     split?(key: string, id: number, display: number, cell: Split, resizeFrame?: boolean): Promise<boolean>;
-    rememberBounds?(key: string, id: number): Promise<{ token: number; display: number; area: Area; } | undefined>;
+    rememberBounds?(key: string, id: number): Promise<{ token: number; display: number; area: Area; raw?: Area; } | undefined>;
     restoreBounds?(key: string, id: number, display: number, token: number): Promise<boolean>;
     pin?(key: string, id: number, value: boolean): Promise<boolean>;
     dockCamera?(key: string, id: number, streamKey: string, streamId: number, corner: CameraCorner): Promise<boolean>;

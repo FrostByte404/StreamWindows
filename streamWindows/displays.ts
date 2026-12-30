@@ -5,7 +5,7 @@ import { type Area, constrain, correctedSize, displayFor, focusAreas, type GridC
 import { generation, profile, settings } from "./profiles";
 import { clearStatus, enabled, feedback, invalidate, later, resetPulse, safely } from "./runtime";
 import { watched } from "./video";
-import { bar, bounds, desktop, getWindow, type LayoutRequest, liveDocument, nativeWindows, pinned, rendererBounds, requestPin, returning, storePin, titleVisible, tracked, windowArea, windowPlacement, workArea } from "./windowState";
+import { bar, bounds, desktop, getWindow, type LayoutRequest, liveDocument, nativeWindows, pinned, rendererBounds, requestPin, returning, storePin, titleVisible, tracked, windowArea, type WindowMeasurement, windowPlacement, workArea } from "./windowState";
 
 const displayIds = new WeakMap<Area, number>();
 const displayScales = new WeakMap<Area, number>();
@@ -117,14 +117,12 @@ export function independentPin(t: Tile) {
 export function isPinned(t: Tile, w = getWindow(t)) {
     return (w && (pendingPin(w) ?? nativeWindows.get(w)?.pinned)) ?? storePin(t) ?? pinned.get(t.key) ?? false;
 }
-// Electron emits no change when Discord pins a camera that is already
-// temporarily topmost. Record the intent without echoing it back to Discord.
+// Confirm Discord's own pins at the same Windows level. A pin on a
+// temporarily raised camera also transfers ownership without a flag change.
 export function onPinRequest(key: string, value: boolean) {
     const entry = tracked.get(key);
-    // A drop can precede the first snapshot that reports the attachment.
-    if (!enabled || typeof value !== "boolean" || !entry?.tile.camera ||
-        (!profile.options.snap && !overlayPins.has(entry.w) && !nativeWindows.get(entry.w)?.overlay) ||
-        getWindow(entry.tile) !== entry.w || !nativeWindows.has(entry.w) || pendingPin(entry.w) === value) return;
+    if (!enabled || typeof value !== "boolean" || !entry || getWindow(entry.tile) !== entry.w ||
+        !nativeWindows.has(entry.w) || pendingPin(entry.w) === value) return;
     setPin(entry.tile, value, true);
 }
 export function setPin(t: Tile, value: boolean, fromDiscord = false) {
@@ -266,21 +264,35 @@ export function place(w: Window, a: Area, destination?: Area) {
     positions.set(w, { last: bounds(w), settleUntil: Date.now() + 600 });
     return true;
 }
+function needsNativeFrame({ area, observed, supportsStreamWindowSplit }: WindowMeasurement) {
+    return area && (supportsStreamWindowSplit || observed.width > area.width || observed.height > area.height);
+}
+
 // Only an in-memory Undo slot can carry the helper's single-use token.
 // A portable preset or a slot rescaled for a different monitor never gets one.
 const undoTokens = new WeakMap<Area, number>();
-export async function rememberForUndo(w: Window, slot: Slot) {
+export function rememberForUndo(w: Window, slot: Slot) {
     const api = desktop(), state = nativeWindows.get(w);
-    if (!state || !api?.rememberBounds || !api.restoreBounds) return true;
-    try {
-        const saved = await api.rememberBounds(state.key, state.id);
+    if (!state || !needsNativeFrame(state) || !api?.rememberBounds || !api.restoreBounds) return;
+    const initial = rendererBounds(w);
+    let measured: Area | undefined;
+    const ready = api.rememberBounds(state.key, state.id).then(saved => {
         const screen = desktopAreas?.find(a => displayIds.get(a) === saved?.display);
         if (!saved || !screen || !valid(saved.area)) return false;
+        measured = saved.raw ?? saved.area;
         slot.screen = screen;
         slot.area = saved.area;
         undoTokens.set(saved.area, saved.token);
         return true;
-    } catch { return false; }
+    }, () => false);
+    return {
+        ready,
+        unchanged() {
+            // A resize completed before Apply can reach Chromium during the read.
+            const now = rendererBounds(w);
+            return sameArea(now, initial) || !!measured && sameArea(now, measured);
+        }
+    };
 }
 
 // A saved slot and a grid cell both describe outer bounds. Keep a fresh
@@ -507,8 +519,7 @@ export function placeTile(w: Window, cell: Area, screen: Area, request?: LayoutR
     if (undo != null && restore && state && id != null)
         return commitNative(state.id, () => restore(state.key, state.id, id, undo));
     const split = api?.split;
-    if (split && id != null && state?.area &&
-        (state.supportsStreamWindowSplit || state.observed.width > state.area.width || state.observed.height > state.area.height)) {
+    if (split && id != null && state?.area && needsNativeFrame(state)) {
         const shape = gridCell && gridCell.count <= maxGridCount ? gridCell : templateSplit(screen, cell, !!api.dockCamera);
         if (shape) {
             // A transparent or thin-frame popout has no extra painted edge.

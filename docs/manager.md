@@ -24,7 +24,7 @@ Click outside chat and other text fields first. To change a shortcut, open **Sho
 
 ## Organize your windows
 
-If pinned videos cover Discord, open Stream Manager from a popout or press **Ctrl + Alt + M** with Discord focused. The manager temporarily brings Discord above overlapping pinned popouts. Closing it or switching windows releases that priority. The video pins stay in place.
+If pinned videos cover Discord, open Stream Manager from a popout or press **Ctrl + Alt + M** with Discord focused. The manager temporarily brings Discord above overlapping pinned popouts. While raised, Discord can also cover the taskbar. Closing the manager or switching windows releases that priority. The video pins stay in place.
 
 **Streams** lists the screen shares you’re watching and other participants’ live cameras. It excludes your own previews, locally disabled cameras and people with audio only. Each person’s camera and screen share have separate cards, pins, saved positions and layout assignments.
 

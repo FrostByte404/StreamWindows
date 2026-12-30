@@ -71,9 +71,8 @@ function VolumeSlider({ model, tile, level, onDragging }: StreamProps & {
         onChange={e => model.slideLevel(tile, e.currentTarget.valueAsNumber)} />;
 }
 
-function Volume({ model, tile }: StreamProps) {
-    if (!model.options.audio || tile.camera) return null;
-    const value = model.level(tile);
+function Volume({ model, tile, value }: StreamProps & { value?: number; }) {
+    if (!model.options.audio) return null;
     if (value == null) return <small>Independent audio unavailable. Use Discord’s stream volume.</small>;
     const solo = model.solo === tile.key;
     return (
@@ -328,11 +327,13 @@ function MonitorMap({ model: m, tiles, screens, windows, locations, selected, bl
 
 type CardProps = StreamProps & { index: number; selected: boolean; select(key: string): void; w?: Window; screens: Area[]; display?: Area; single: boolean; canFocus: boolean; outside: boolean; };
 
-function StreamCard({ tile, model: m, index, selected, select, w, screens, display, single, canFocus, outside, area, name }: CardProps & { area?: Area; name: string; }) {
+type CardState = { area?: Area; name: string; level?: number; hasDefault: boolean; savedLevel: boolean; };
+
+function StreamCard({ tile, model: m, index, selected, select, w, screens, display, single, canFocus, outside,
+    area, name, level, hasDefault, savedLevel }: CardProps & CardState) {
     const focused = m.focused === tile.key;
     const position = !w ? (outside ? "Opening…" : "In call")
         : m.fullScreen(w) ? "Fullscreen" : m.minimized(w) ? "Minimized" : "Window " + area?.width + " × " + area?.height;
-    const canSave = !tile.camera && m.options.audio && m.level(tile) != null;
     const title = tile.camera ? name.replace(/ · Camera$/, "") : name;
     return (
         <div className="vc-sw-card vc-sw-video" role="group" aria-label={name}>
@@ -348,7 +349,7 @@ function StreamCard({ tile, model: m, index, selected, select, w, screens, displ
                         </span>
                     </span>
                 </button>
-                {tile.camera ? <div className="vc-sw-voice"><small>Uses voice chat</small></div> : <Volume model={m} tile={tile} />}
+                {tile.camera ? <div className="vc-sw-voice"><small>Uses voice chat</small></div> : <Volume model={m} tile={tile} value={level} />}
                 <select className="vc-sw-display" aria-label={(w ? "Move " : "Pop out ") + name + " to display"} value=""
                     disabled={!!w && !m.movable(w)} aria-disabled={!w && outside || undefined}
                     onChange={e => {
@@ -370,7 +371,7 @@ function StreamCard({ tile, model: m, index, selected, select, w, screens, displ
                 </> : m.opening(tile) ? <button onClick={() => m.act(() => m.run("return", tile))}>Cancel</button>
                     : <button className={single ? "vc-sw-primary" : undefined} disabled={outside}
                         onClick={() => m.act(() => m.run("open", tile))}>Pop out</button>}
-                {(w || canSave) && <details className="vc-sw-more">
+                {(w || level != null) && <details className="vc-sw-more">
                     <summary aria-label={"More actions for " + name}>More</summary>
                     <div className="vc-sw-actions">
                         {w && <>
@@ -379,11 +380,11 @@ function StreamCard({ tile, model: m, index, selected, select, w, screens, displ
                                 onClick={() => m.act(() => m.focusMode(tile))}>{focused ? "Exit focus" : "Focus mode"}</button>
                             <button onClick={() => w.focus()}>Bring forward</button>
                             <button onClick={() => m.act(() => m.saveDefault(tile))}>
-                                {m.profile.friends.some(s => s.owner === m.slotOwner(tile)) ? "Update default" : "Set default"}
+                                {hasDefault ? "Update default" : "Set default"}
                             </button>
                         </>}
-                        {canSave && <button disabled={m.mixing} onClick={() => m.act(() => m.saveLevel(tile))}>
-                            {m.profile.volumes.some(v => v.owner === tile.ownerId) ? "Update level" : "Save level"}
+                        {level != null && <button disabled={m.mixing} onClick={() => m.act(() => m.saveLevel(tile))}>
+                            {savedLevel ? "Update level" : "Save level"}
                         </button>}
                     </div>
                 </details>}
@@ -398,12 +399,15 @@ function Card(props: CardProps) {
     const { tile: t, w, model: m, screens, single } = props;
     const owner = m.slotOwner(t), name = m.titleFor(owner);
     const area = w && m.bounds(w);
-    return React.useMemo(() => <StreamCard {...props} area={area} name={name} />, [
+    const level = !t.camera && m.options.audio ? m.level(t) : undefined;
+    const hasDefault = !!w && m.profile.friends.some(s => s.owner === owner);
+    const savedLevel = level != null && m.profile.volumes.some(v => v.owner === t.ownerId);
+    return React.useMemo(() => <StreamCard {...props} area={area} name={name} level={level}
+        hasDefault={hasDefault} savedLevel={savedLevel} />, [
         t.key, owner, name, w, props.index, props.selected, area?.width, area?.height, props.display, screens, single,
         w && m.fullScreen(w), w && m.expanded(w), w && m.minimized(w), w && m.movable(w), w && m.isPinned(t, w), props.canFocus,
-        props.outside, !w && m.opening(t), m.focused === t.key, m.profile.friends.some(s => s.owner === owner),
-        m.options.audio, m.level(t), m.solo === t.key, m.mixing, m.channelCount,
-        !t.camera && m.profile.volumes.some(v => v.owner === t.ownerId)
+        props.outside, !w && m.opening(t), m.focused === t.key, hasDefault,
+        m.options.audio, level, savedLevel, m.solo === t.key, m.mixing, m.channelCount
     ]);
 }
 
@@ -479,7 +483,8 @@ function Editor({ model: m, draft, edit, screens }: Props & { screens: Area[]; d
     React.useEffect(reveal, [selected, slots.length]);
     const watched = tiles.map(m.slotOwner);
     const owners = [...new Set([...watched, ...slots.map(s => s.owner).filter(Boolean)])];
-    const missing = slots.some(s => !m.displayFor(s.screen, screens));
+    const locations = slots.map(slot => m.displayFor(slot.screen, screens));
+    const missing = locations.includes(undefined);
     function update(i: number, change: Partial<Slot>) {
         setSlots(slots.map((s, j) => i === j ? { ...s, ...change } : s));
     }
@@ -489,11 +494,12 @@ function Editor({ model: m, draft, edit, screens }: Props & { screens: Area[]; d
             : owner && s.owner === owner ? { ...s, owner: slots[i].owner } : s), i);
     }
     function arrange(screen: Area, design: string) {
-        const here = (s: Slot) => m.displayFor(s.screen, screens) === screen;
-        const keep = slots.filter(s => !here(s)), prior = slots.filter(here);
+        const keep: Slot[] = [], prior: Slot[] = [];
+        slots.forEach((slot, i) => (locations[i] === screen ? prior : keep).push(slot));
         const areas = m.template(screen, design);
         if (areas.some(a => a.width < 180 || a.height < 100)) return m.notify("This display is too small for that template.");
-        const free = watched.filter(id => !keep.some(s => s.owner === id) && !prior.slice(0, areas.length).some(s => s.owner === id));
+        const assigned = new Set([...keep, ...prior.slice(0, areas.length)].map(s => s.owner));
+        const free = watched.filter(id => !assigned.has(id));
         if (areas.length + keep.length > 50) return m.notify("Remove a slot first. Layouts hold up to 50 windows.");
         const next = areas.map((area, i) => ({
             area, screen, pin: prior[i]?.pin ?? false, owner: prior[i]?.owner || free.shift() || ""
@@ -507,7 +513,7 @@ function Editor({ model: m, draft, edit, screens }: Props & { screens: Area[]; d
         close();
     }
     // Use the preview's coordinate system. Rebase only the slot actually edited.
-    const screen = active && (m.displayFor(active.screen, screens) ?? active.screen);
+    const screen = locations[selected] ?? active?.screen;
     const area = active && m.scaleArea(active.area, active.screen, screen);
     function adjust(key: keyof Area, value: number) {
         if (!Number.isFinite(value)) return;
@@ -543,13 +549,13 @@ function Editor({ model: m, draft, edit, screens }: Props & { screens: Area[]; d
                     <small>{screen.width} × {screen.height} · {screen.left}, {screen.top}</small>
                     <select aria-label={"Template for display " + (index + 1)} value=""
                         onChange={e => arrange(screen, e.currentTarget.value)}>
-                        <option value="" disabled>{slots.some(s => m.displayFor(s.screen, screens) === screen) ? "Change template…" : "Choose template…"}</option>
+                        <option value="" disabled>{locations.includes(screen) ? "Change template…" : "Choose template…"}</option>
                         {["Single", "Side by side", "Vertical stack", "Four-grid", "One large + two small", "Ultrawide", "Clear display"]
                             .map(label => <option key={label}>{label}</option>)}
                     </select>
                     <div className="vc-sw-preview" style={{ aspectRatio: screen.width / screen.height }}>
                         {slots.map((s, i) => {
-                            if (m.displayFor(s.screen, screens) !== screen) return null;
+                            if (locations[i] !== screen) return null;
                             const a = m.scaleArea(s.area, s.screen, screen);
                             const source = sources.get(s);
                             const label = s.owner ? m.titleFor(s.owner) : "Any stream";
@@ -579,11 +585,11 @@ function Editor({ model: m, draft, edit, screens }: Props & { screens: Area[]; d
             <div className="vc-sw-actions">
                 {active && <strong aria-live="polite">Slot {selected + 1} · {screens.includes(screen) ? "Display " + (screens.indexOf(screen) + 1) : "Missing display"} · {active.owner ? m.titleFor(active.owner) : "Any stream"}</strong>}
                 {active && <select aria-label="Selected slot" value={selected} onChange={e => select(Number(e.currentTarget.value))}>
-                    {slots.map((s, i) => <option key={i} value={i}>Slot {i + 1}{!m.displayFor(s.screen, screens) && " · Missing display"}</option>)}
+                    {locations.map((location, i) => <option key={i} value={i}>Slot {i + 1}{!location && " · Missing display"}</option>)}
                 </select>}
                 <button disabled={!screens.length || slots.length >= 50} onClick={() => {
-                    const screen = (active && m.displayFor(active.screen, screens)) || screens[0];
-                    const occupied = slots.filter(s => m.displayFor(s.screen, screens) === screen)
+                    const screen = locations[selected] ?? screens[0];
+                    const occupied = slots.filter((_, i) => locations[i] === screen)
                         .map(s => m.scaleArea(s.area, s.screen, screen));
                     const area = m.customSlot(screen, occupied);
                     if (!area) return m.notify(noSlotRoom);
@@ -598,7 +604,7 @@ function Editor({ model: m, draft, edit, screens }: Props & { screens: Area[]; d
                     <option value="">Any stream</option>
                     {owners.map(id => <option key={id} value={id}>{m.titleFor(id)}</option>)}
                 </select>
-                <select aria-label="Slot display" value={screens.indexOf(m.displayFor(active.screen, screens)!)}
+                <select aria-label="Slot display" value={screens.indexOf(locations[selected]!)}
                     onChange={e => {
                         const screen = screens[Number(e.currentTarget.value)];
                         update(selected, { screen, area: m.scaleArea(active.area, active.screen, screen) });

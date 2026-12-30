@@ -1520,8 +1520,153 @@ for (const delay of [0, 1500]) test("simulated call · Undo restores the resized
     assert.ok(follows(cam, stream) && cam.pinned);
 });
 
+test("simulated call · Undo after camera overlay restores free camera", async t => {
+    const { c, stream, cam } = await cameraPair(t);
+    const before = cam.getBounds();
+    c.click("Layouts");
+    c.click("Apply camera overlay");
+    await c.advance(4600);
+    assert.ok(follows(cam, stream));
+    c.click("Undo layout");
+    await c.advance(4400);
+    stream.setBounds({ ...stream.getBounds(), x: 271 });
+    assert.deepEqual(cam.getBounds(), before);
+    assert.ok(!follows(cam, stream) && !cam.pinned);
+});
+
+for (const delay of [0, 100]) test("simulated call · Undo after custom layout waits for sampling " + delay, async t => {
+    const { c, stream, cam } = await cameraPair(t);
+    c.click("Layouts");
+    c.input(layoutField(c, "Layout name"), "Custom");
+    c.click("Save current");
+    for (const w of [stream, cam]) w.getContentBounds = w.getBounds;
+    stream.setBounds({ x: 320, y: 135, width: 720, height: 410 });
+    cam.setBounds({ x: 1200, y: 250, width: 400, height: 220 });
+    await c.advance(1800);
+    const before = [stream.getBounds(), cam.getBounds()];
+    const read = c.desk.helper.rememberBounds;
+    if (delay) c.desk.helper.rememberBounds = async (...args) => {
+        await new Promise(resolve => stream.w.setTimeout(resolve, delay));
+        return read(...args);
+    };
+    c.click("Apply");
+    await c.advance(4500);
+    assert.notDeepEqual([stream.getBounds(), cam.getBounds()], before);
+    c.click("Undo layout");
+    await c.advance(4400);
+    assert.deepEqual([stream.getBounds(), cam.getBounds()], before);
+});
+
+for (const resize of ["before", "after"]) test("simulated call · native resize " + resize + " Apply while the renderer catches up", async t => {
+    const { c, stream, cam } = await cameraPair(t);
+    for (const win of [stream, cam]) win.getContentBounds = win.getBounds;
+    c.settings({ autoTile: true });
+    await c.advance(2600);
+    const resized = { ...stream.getBounds(), width: 705, height: 422 };
+    const original = stream.getBounds, read = c.desk.helper.rememberBounds;
+    c.desk.helper.rememberBounds = async (...args) => {
+        if (resize === "before") stream.getBounds = () => resized;
+        const saved = await read(...args);
+        stream.getBounds = original;
+        await new Promise(resolve => stream.w.setTimeout(resolve, 260));
+        return saved;
+    };
+    c.click("Layouts");
+    c.click("Apply side by side");
+    await c.advance(50);
+    stream.setBounds(resized);
+    await c.advance(4000);
+    if (resize === "before") {
+        assert.match(layoutStatus(c), /Applied Side by side/);
+        assert.equal(c.report().autoTile, false);
+        c.click("Undo layout");
+        await c.advance(4000);
+    } else {
+        assert.match(layoutStatus(c), /windows changed/);
+        assert.ok(!layoutField(c, "Undo layout"));
+    }
+    assert.equal(c.report().autoTile, true);
+    assert.deepEqual(stream.getBounds(), resized);
+});
+
+for (const action of ["drag", "return", "timeout"]) test("simulated call · delayed Undo measurement during " + action, async t => {
+    const { c, stream, cam } = await cameraPair(t);
+    for (const win of [stream, cam]) win.getContentBounds = win.getBounds;
+    await c.advance(1600);
+    const read = c.desk.helper.rememberBounds;
+    c.desk.helper.rememberBounds = async (...args) => {
+        const saved = await read(...args);
+        await new Promise(resolve => stream.w.setTimeout(resolve, 1500));
+        return saved;
+    };
+    const before = stream.getBounds();
+    c.click("Layouts");
+    c.click("Apply side by side");
+    await c.advance(100);
+    assert.deepEqual(stream.getBounds(), before);
+    if (action === "drag") stream.dragTo(180, 200);
+    if (action === "return") {
+        c.click("Streams");
+        c.click("Return all");
+    }
+    await c.advance(4500);
+    if (action === "return") assert.equal(c.windows.size, 0);
+    if (action === "drag") assert.deepEqual(stream.getBounds(), { ...before, x: 180, y: 200 });
+    if (action === "timeout") assert.match(layoutStatus(c), /Applied Side by side/);
+    assert.ok(!layoutField(c, "Undo layout"));
+});
+
+test("simulated call · Undo cannot split an overlay restore across a minimized share", async t => {
+    const { c, stream, cam } = await cameraPair(t);
+    c.click("Layouts");
+    c.click("Apply camera overlay");
+    await c.advance(4400);
+    c.click("Apply side by side");
+    await c.advance(4400);
+    const split = [stream.getBounds(), cam.getBounds()];
+    stream.minimized = true;
+    stream.emit("minimize");
+    c.click("Undo layout");
+    await c.advance(4400);
+    assert.deepEqual([stream.getBounds(), cam.getBounds()], split);
+    assert.ok(!cam.pinned);
+    assert.match(layoutStatus(c), /windows changed/i);
+});
+
+for (const source of ["Discord control", "late Discord confirmation"]) test("simulated call · protect the share pin on focus after " + source, async t => {
+    const { c, stream } = await cameraPair(t);
+    const listeners = stream.listenerCount("focus");
+    let behindTaskbar = false;
+    const set = stream.setAlwaysOnTop;
+    stream.setAlwaysOnTop = (value, level) => {
+        behindTaskbar = value && level !== "pop-up-menu";
+        set(value);
+    };
+    if (source === "Discord control") c.discordPin(screen, true);
+    else {
+        c.state.ignorePin = true;
+        c.click("Pin", c.card(screen));
+        await c.advance(250);
+        // A second Windows request for the same flag can reset the level
+        // without an always-on-top-changed event.
+        behindTaskbar = true;
+    }
+    await c.advance(1500);
+    if (behindTaskbar) stream.pinned = false;
+    stream.emit("focus");
+    await c.advance(1200);
+    assert.ok(stream.pinned);
+    c.discordPin(screen, false);
+    stream.emit("focus");
+    await c.advance(500);
+    assert.ok(!stream.pinned);
+    assert.equal(stream.listenerCount("focus"), listeners);
+});
+
 test("simulated call · Undo does not move a window after native validation rejects its saved bounds", async t => {
     const { c, stream } = await cameraPair(t);
+    stream.getContentBounds = stream.getBounds;
+    await c.advance(1300);
     c.click("Layouts");
     c.click("Apply side by side");
     await c.advance(4300);
@@ -5268,6 +5413,34 @@ for (const event of ["restore", "leave-full-screen", "always-on-top-changed"])
         target.emit(event);
         assert.equal(order.at(-1), "camera");
     });
+
+for (const unpin of [false, true]) test("simulated call · delayed pin preserves camera and manager order, unpin=" + unpin, async t => {
+    const { c, stream, cam } = await cameraPair(t);
+    c.state.ignorePin = true;
+    cam.dragTo(240, 160);
+    const main = c.desk.host, order = [];
+    const set = stream.setAlwaysOnTop;
+    stream.setAlwaysOnTop = value => {
+        if (value) order.push("share");
+        if (value !== stream.pinned) set(value);
+    };
+    cam.moveTop = () => order.push("camera");
+    main.moveTop = () => order.push("manager");
+    c.click("Pin", c.card(screen));
+    await c.advance(300);
+    assert.ok(stream.pinned && cam.pinned && main.pinned);
+    order.length = 0;
+    if (unpin) c.click("Unpin", c.card(screen));
+    await c.advance(600);
+    if (unpin) {
+        assert.ok(!stream.pinned && !cam.pinned);
+        assert.ok(!order.includes("share"));
+    } else {
+        assert.ok(order.includes("share"));
+        assert.ok(order.lastIndexOf("camera") > order.lastIndexOf("share"));
+        assert.equal(order.at(-1), "manager");
+    }
+});
 
 for (const discord of [true, false]) test("simulated call · focus after restore keeps both Windows pins, Discord wrote first=" + discord, async t => {
     const { c, stream, cam } = await cameraPair(t);

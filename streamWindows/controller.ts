@@ -10,11 +10,11 @@ import { fullscreen } from "./fullscreen";
 import { type Area, type CameraCorner, cameraCorners, customSlot, displayFor, exportLayout, importLayout, matchSlots, sameArea, scaleArea, type Slot, slotOwner, template, type Tile, valid } from "./layout";
 import { checkLayers, clearLayers, inlineHosts, inlineObserver, scanInline, stopInline, syncInline, syncLayers } from "./overlays";
 import { account, applyBehavior, behavior, closeProfile, type Command, currentAccount, defaults, flushOpacity, generation, keyLabel, labels, loadProfile, options, persist, type Preset, profile, readOnly, ready, setOpacity, settings } from "./profiles";
-import { clearStatus, clearTimers, disableRuntime, enabled, failures, feedback, invalidate, later, managerKey, notify, resetPulse, revision, safely, scheduleSync, setManagerKey, startRuntime, status, subscribe } from "./runtime";
+import { cancelLater, clearStatus, clearTimers, disableRuntime, enabled, failures, feedback, invalidate, later, managerKey, notify, resetPulse, revision, safely, scheduleSync, setManagerKey, startRuntime, status, subscribe } from "./runtime";
 import { binding, handleShortcut } from "./shortcuts";
 import { Manager } from "./ui";
 import { cameraGapUntil, incompleteCameras, resetVideo, titleFor, voiceChannel, watched } from "./video";
-import { bar, borderlessCSS, bounds, clearReturning, desktop, detached, dispatch, getWindow, grip, liveDocument, measureScreens, nativeWindows, pending, pinned, planned, poppedOut, returning, sameValues, storedWindow, tracked, windowArea } from "./windowState";
+import { bar, borderlessCSS, bounds, clearReturning, desktop, detached, dispatch, getWindow, grip, type LayoutRequest, liveDocument, measureScreens, nativeWindows, pending, pinned, planned, poppedOut, returning, sameValues, storedWindow, tracked, windowArea } from "./windowState";
 import { afterFirstMeasurement, applyToWindow, cancelledOpens, cancelOpening, cancelTiling, closedShares, createOpener, historySaves, initialGrid, openOnDisplay, previousWatchClosing, queueTile, refreshWindows, releaseWindows, resetWindows, returnTargets, tileWindows, trackWindows, undoPending, unmountedWindows, untrack, waitForMount, windowActions } from "./windows";
 
 function run(command: Command, selected?: Tile) {
@@ -313,7 +313,7 @@ async function followCorner({ stream, camera, corner, hostId }: Overlay, slots: 
 
 // A single in-memory undo belongs to the exact popouts touched by Apply.
 // A later window with the same participant key must never be moved or closed.
-let undo: { valid(tiles: Tile[]): boolean; restore(): void; } | undefined;
+let undo: ReturnType<typeof beforeLayout>;
 let undoRevision = 0;
 function discardUndo() {
     // A delayed verification cannot revive Undo after a newer manual action.
@@ -324,8 +324,15 @@ function discardUndo() {
 function undoLayout() {
     const last = undo;
     discardUndo();
-    if (!last?.valid(watched())) return feedback("The windows changed. Choose a layout again.");
-    last.restore();
+    const revision = undoRevision, serial = layoutSerial, session = generation;
+    const restore = (ready: boolean) => {
+        if (!enabled || session !== generation || revision !== undoRevision || serial !== layoutSerial) return;
+        if (!ready || !last?.valid(watched())) return feedback("The windows changed. Choose a layout again.");
+        last.restore();
+    };
+    // A newly minimized popout can still read as movable in the last snapshot.
+    if (last?.hidden() && desktop()) void scanDesktop(true).then(ok => safely(() => restore(ok)));
+    else restore(true);
 }
 
 function beforeLayout(matches: Map<Tile, Slot>) {
@@ -334,7 +341,7 @@ function beforeLayout(matches: Map<Tile, Slot>) {
     if ([...matches.keys()].some(t => pending.has(t.key))) return;
     const session = generation, channel = voiceChannel(), autoTile = settings.store.autoTile;
     const previous = new Map<Tile, Slot>(), opened: Tile[] = [];
-    let captured = 0;
+    const reads: { ready: Promise<boolean>; unchanged(): boolean; }[] = [];
     const targets = new Map<string, Document>();
     const overlays: Overlay[] = [];
     const automaticPins = new Set<string>();
@@ -350,7 +357,8 @@ function beforeLayout(matches: Map<Tile, Slot>) {
         // Queue all reads before Apply moves either window. A following camera
         // can move as soon as its share is resized.
         previous.set(tile, slot);
-        void rememberForUndo(w, slot).then(ok => { if (ok) captured++; });
+        const read = rememberForUndo(w, slot);
+        if (read) reads.push(read);
         targets.set(tile.key, doc);
         if (slot.pin && !independentPin(tile)) automaticPins.add(tile.key);
         const state = nativeWindows.get(w);
@@ -368,13 +376,21 @@ function beforeLayout(matches: Map<Tile, Slot>) {
         }
     }
     return {
+        ready: reads.length ? Promise.all(reads.map(read => read.ready)) : undefined,
+        hidden: () => [...targets.values()].some(doc => doc.hidden),
+        unchanged() {
+            for (const tile of matches.keys()) {
+                const w = getWindow(tile);
+                if ((w && liveDocument(w)) !== targets.get(tile.key)) return false;
+            }
+            return reads.every(read => read.unchanged());
+        },
         placed(tile: Tile, w: Window) {
             const doc = liveDocument(w);
             if (doc && !targets.has(tile.key)) targets.set(tile.key, doc);
         },
         valid(tiles: Tile[]) {
-            if (session !== generation || channel !== voiceChannel() || targets.size !== matches.size ||
-                captured !== previous.size) return false;
+            if (session !== generation || channel !== voiceChannel() || targets.size !== matches.size) return false;
             const live = new Map(tiles.map(t => [t.key, t]));
             for (const tile of matches.keys()) {
                 const t = live.get(tile.key), w = t && getWindow(t);
@@ -403,12 +419,11 @@ function applyLayout(name: string, matches: Map<Tile, Slot>, overlays: Overlay[]
     if (!matches.size) return feedback("Join a call with a live camera or watch a screen share first.");
     undo = undefined;
     const restoring = !!restoredPins;
-    const backup = !restoring && !focusView ? beforeLayout(matches) : undefined;
+    let backup = !restoring && !focusView ? beforeLayout(matches) : undefined;
     endFocus();
-    if (!restoring && settings.store.autoTile) changeSetting("autoTile", false);
     cancelTiling();
-    const serial = ++layoutSerial, session = generation, channel = voiceChannel(), revision = undoRevision;
-    let docked = false;
+    const serial = ++layoutSerial, session = generation, channel = voiceChannel();
+    let revision = undoRevision, docked = false;
     const current = () => !docked && enabled && serial === layoutSerial && session === generation &&
         account === currentAccount() && channel === voiceChannel();
     const success = restoring ? "Restored the previous layout." : "Applied " + name + ". Auto-tile is off.";
@@ -449,6 +464,31 @@ function applyLayout(name: string, matches: Map<Tile, Slot>, overlays: Overlay[]
         }
     };
     for (const [key, plan] of planned) if (plan.request) planned.delete(key);
+    function place() {
+        if (!restoring && settings.store.autoTile) {
+            changeSetting("autoTile", false);
+            revision = undoRevision;
+        }
+        placeLayout(matches, request);
+    }
+    if (!backup?.ready) return place();
+    // Hold both windows until their native reads finish. A stalled helper
+    // disables Undo for this Apply, without blocking the placement.
+    const start = (captured: boolean) => {
+        if (!backup || !current() || revision !== undoRevision) return;
+        const unchanged = backup.unchanged();
+        if (!captured) backup = undefined;
+        if (!unchanged) return feedback("The windows changed. Choose a layout again.");
+        place();
+    };
+    const timeout = later(() => start(false), 1000);
+    void backup.ready.then(results => {
+        cancelLater(timeout);
+        safely(() => start(results.every(Boolean)));
+    });
+}
+
+function placeLayout(matches: Map<Tile, Slot>, request: LayoutRequest) {
     const open = createOpener();
     for (const [t, slot] of matches) {
         const w = getWindow(t);
