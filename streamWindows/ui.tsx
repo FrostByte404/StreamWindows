@@ -279,25 +279,50 @@ function WebcamArt() {
 
 // A source can appear in several templates. Resolve it once per tick
 // and share one timer across the visible previews in a manager.
-type PreviewFrames = Map<Window | string, HTMLVideoElement | undefined>;
+const previewFPS = 30;
+type PreviewFrame = { video: HTMLVideoElement; count: number | undefined; };
+type PreviewFrames = Map<Window | string, PreviewFrame | undefined>;
 type Paint = (frames: PreviewFrames) => void;
 const previews = new WeakMap<Window, { paints: Set<Paint>; timer: number; }>();
+
+function previewFrame(video?: HTMLVideoElement): PreviewFrame | undefined {
+    if (!video || video.paused || video.ended || video.readyState < 2 || !video.videoWidth || !video.videoHeight) return;
+    // A popout can drop a frame that the manager can still sample. Only the stats subtract drops.
+    let count: number | undefined;
+    try {
+        const total = video.getVideoPlaybackQuality?.()?.totalVideoFrames;
+        if (Number.isFinite(total) && total > 0) count = total;
+    } catch { /* Fall back to sampling on every tick. */ }
+    return { video, count };
+}
+
 function watchPreview(owner: Window, paint: Paint) {
     let loop = previews.get(owner);
     if (!loop) {
         const paints = new Set<Paint>();
-        const timer = owner.setInterval(() => {
+        const interval = 1000 / previewFPS;
+        let due = owner.performance.now();
+        // Use a clock deadline so rounding to whole milliseconds doesn't accumulate.
+        function schedule() {
+            const now = owner.performance.now();
+            due += interval;
+            if (due <= now) due = now + interval; // Skip missed frames after a stall.
+            return owner.setTimeout(tick, Math.ceil(due - now));
+        }
+        function tick() {
+            state.timer = schedule();
             const frames: PreviewFrames = new Map();
             for (const draw of paints) draw(frames);
-        }, 100);
-        loop = { paints, timer };
+        }
+        const state = { paints, timer: schedule() };
+        loop = state;
         previews.set(owner, loop);
     }
     loop.paints.add(paint);
     paint(new Map());
     return () => {
         if (!loop.paints.delete(paint) || loop.paints.size) return;
-        owner.clearInterval(loop.timer);
+        owner.clearTimeout(loop.timer);
         previews.delete(owner);
     };
 }
@@ -313,7 +338,9 @@ function Thumbnail({ model, w, camera, cool, inline }: Props & { w?: Window; cam
         if (!target || !owner || !key || (w && !doc) || target.closest(".vc-sw-underlay")) return;
         let stop: (() => void) | undefined;
         let visible = !owner.IntersectionObserver;
+        let previous: PreviewFrame | undefined;
         const clear = () => {
+            previous = undefined;
             if (target.hidden) return;
             target.hidden = true;
             target.width = 320; // Reset the backing buffer too.
@@ -321,9 +348,11 @@ function Thumbnail({ model, w, camera, cool, inline }: Props & { w?: Window; cam
         const paint = (frames: PreviewFrames) => {
             if (!model.active || page?.hasAttribute("inert") || !target.isConnected || (w && model.liveDocument(w) !== doc)) return clear();
             try {
-                if (!frames.has(key)) frames.set(key, doc ? popoutVideo(doc) : inline && inlineVideo(owner.document, inline));
-                const video = frames.get(key);
-                if (!video || video.paused || video.ended || video.readyState < 2 || !video.videoWidth || !video.videoHeight) return clear();
+                if (!frames.has(key)) frames.set(key, previewFrame(doc ? popoutVideo(doc) : inline && inlineVideo(owner.document, inline)));
+                const frame = frames.get(key);
+                if (!frame) return clear();
+                const { video, count } = frame;
+                if (count !== undefined && previous?.video === video && previous.count === count) return;
                 const context = target.getContext("2d");
                 if (!context) return clear();
                 const scale = Math.min(target.width / video.videoWidth, target.height / video.videoHeight);
@@ -331,6 +360,7 @@ function Thumbnail({ model, w, camera, cool, inline }: Props & { w?: Window; cam
                 context.fillStyle = "#0c1020";
                 context.fillRect(0, 0, target.width, target.height);
                 context.drawImage(video, (target.width - width) / 2, (target.height - height) / 2, width, height);
+                previous = frame;
                 target.hidden = false;
             } catch { clear(); }
         };
@@ -358,7 +388,7 @@ function Thumbnail({ model, w, camera, cool, inline }: Props & { w?: Window; cam
     }, [doc, w, model, inline?.participantId]);
     return <>
         {camera ? <WebcamArt /> : <Landscape cool={cool} />}
-        <canvas ref={canvas} aria-hidden="true" width={320} height={180} hidden />
+        <canvas ref={canvas} data-sw-preview-fps={previewFPS} aria-hidden="true" width={320} height={180} hidden />
     </>;
 }
 
@@ -1818,14 +1848,37 @@ function PopoutControls({ tile, model: m, host, w }: StreamProps & { host: HTMLE
             return;
         }
         const doc = w.document;
-        const hide = () => setHover(false);
-        const move = (e: PointerEvent) => setHover(e.clientY >= w.innerHeight - (w.innerWidth < 266 ? 110 : 76)
-            && Math.abs(e.clientX - w.innerWidth / 2) <= 190);
+        let shown = false;
+        let timer: number | undefined;
+        function show(next: boolean) {
+            if (timer !== undefined) {
+                w.clearTimeout(timer);
+                timer = undefined;
+            }
+            if (shown === next) return;
+            shown = next;
+            setHover(next);
+        }
+        const hide = () => show(false);
+        const move = (e: PointerEvent) => {
+            // Approach anywhere along the bottom. The compact bar wraps to two rows.
+            const height = w.innerHeight;
+            const bottom = height - e.clientY;
+            const depth = Math.min(height - 12, 144, Math.max(w.innerWidth < 266 ? 110 : 96, height * .15));
+            if (bottom <= depth) show(true);
+            else if (bottom > depth + 40) hide();
+            else if (shown && timer === undefined) timer = w.setTimeout(hide, 300);
+        };
+        doc.addEventListener("pointerenter", move);
         doc.addEventListener("pointermove", move, { capture: true, passive: true });
+        doc.addEventListener("pointercancel", hide, true);
         doc.addEventListener("pointerleave", hide);
         w.addEventListener("blur", hide);
         return () => {
+            if (timer !== undefined) w.clearTimeout(timer);
+            doc.removeEventListener("pointerenter", move);
             doc.removeEventListener("pointermove", move, true);
+            doc.removeEventListener("pointercancel", hide, true);
             doc.removeEventListener("pointerleave", hide);
             w.removeEventListener("blur", hide);
         };
@@ -1845,7 +1898,6 @@ function PopoutControls({ tile, model: m, host, w }: StreamProps & { host: HTMLE
         {m.options.floating && <>
             <style>{controlsCSS}</style>
             <div className="vc-sw-controls" role="group" aria-label="Stream controls" data-visible={hover || dragging}
-                onPointerCancel={() => setHover(false)}
                 onClick={e => e.stopPropagation()} onDoubleClick={e => e.stopPropagation()}>
                 <div style={{ backgroundColor: "rgba(19,22,32," + m.profile.opacity / 100 + ")" }}>
                     <WindowButtons model={m} tile={tile} w={w} floating />

@@ -213,6 +213,7 @@ The bare command skips tests when optional inputs are absent. For manual runs, p
 | `STREAMWINDOWS_TEST131D` | `f36fc2e` | Fourth v1.3.1 Windows candidate, with saved previews in a separate Layouts panel |
 | `STREAMWINDOWS_TEST131E` | `53f8648` | Fifth v1.3.1 Windows candidate, with the first inline Layouts tab |
 | `STREAMWINDOWS_TEST131F` | `c3b96e3` | Sixth v1.3.1 Windows candidate, with animated main tabs and immediate manager dismissal |
+| `STREAMWINDOWS_TEST131H` | `9ad27a9` | Eighth v1.3.1 Windows candidate, with refined call controls and Settings |
 | `STREAMWINDOWS_TEST131G` | `f41aa22` | Seventh v1.3.1 Windows candidate, with animated Settings and compact navigation |
 | `STREAMWINDOWS_PREVIEW` | `eb6b2df` | Original v1.1.1 test build |
 

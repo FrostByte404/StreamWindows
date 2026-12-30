@@ -213,6 +213,12 @@ test("simulated call · changing tabs clears the previous move confirmation", as
 
 test("simulated call · map previews use only the single playing popout and clear stale frames", async t => {
     const c = await call(t);
+    // Electron truncates fractional timer delays. A fixed 33 ms tick runs too fast.
+    const owner = c.doc.defaultView;
+    for (const method of ["setTimeout", "setInterval"]) {
+        const timer = owner[method].bind(owner);
+        t.mock.method(owner, method, (fn, ms, ...args) => timer(fn, Math.trunc(ms), ...args));
+    }
     c.click("Pop out");
     await c.advance(1000);
     const doc = c.pop(screen).w.document;
@@ -222,9 +228,9 @@ test("simulated call · map previews use only the single playing popout and clea
     canvas.getContext = () => ({ fillRect() {}, drawImage: source => draws.push(source) });
     Object.defineProperty(video, "readyState", { value: 4 });
     Object.defineProperty(video, "paused", { value: false });
-    await c.advance(700);
+    await c.advance(4000);
     const frames = draws.length;
-    assert.ok(frames >= 5 && frames <= 12 && draws.every(source => source === video), "Smooth bounded preview updates");
+    assert.ok(frames >= 119 && frames <= 120 && draws.every(source => source === video), "Smooth bounded preview updates");
     assert.equal(canvas.hidden, false);
     video.after(doc.createElement("video"));
     await c.advance(700);
@@ -252,6 +258,39 @@ test("simulated call · map previews use only the single playing popout and clea
     assert.ok(!canvas.isConnected && canvas.hidden);
 });
 
+test("simulated call · the map samples fast video at 30 FPS without repainting slow or paused frames", async t => {
+    const { c, stream, cam } = await cameraPair(t);
+    const videos = [stream, cam].map(win => win.doc.querySelector("video"));
+    const draws = [0, 0];
+    c.doc.defaultView.HTMLCanvasElement.prototype.getContext = () => ({
+        fillRect() {}, drawImage(video) { draws[videos.indexOf(video)]++; }
+    });
+    for (const [i, video] of videos.entries()) {
+        Object.defineProperties(video, { readyState: { value: 4 }, paused: { value: false, configurable: true } });
+        video.getVideoPlaybackQuality = () => ({
+            totalVideoFrames: 1 + Math.floor(stream.w.performance.now() * (i ? 15 : 60) / 1000),
+            droppedVideoFrames: 0
+        });
+    }
+    await c.advance(1000);
+    assert.ok(draws[0] >= 29 && draws[0] <= 30, "Share preview paints at most 30 new frames per second");
+    assert.ok(draws[1] >= 15 && draws[1] <= 16, "The 15 FPS camera does not repaint the same frame");
+    const steady = draws[0];
+    const video = videos[0];
+    video.getVideoPlaybackQuality = () => ({ totalVideoFrames: 777, droppedVideoFrames: 1 });
+    await c.advance(300);
+    assert.equal(draws[0], steady + 1);
+    Object.defineProperty(video, "paused", { value: true });
+    await c.advance(100);
+    Object.defineProperty(video, "paused", { value: false });
+    await c.advance(100);
+    assert.equal(draws[0], steady + 2, "Resuming redraws even if the counter stayed the same");
+    // The popout can drop a presentation while the manager can still sample the video.
+    video.getVideoPlaybackQuality = () => ({ totalVideoFrames: 778, droppedVideoFrames: 2 });
+    await c.advance(100);
+    assert.equal(draws[0], steady + 3, "A new source frame is not a duplicate when the presented count is unchanged");
+});
+
 test("simulated call · shared layout previews stop while hidden and on close", async t => {
     const { c, stream } = await cameraPair(t);
     const video = stream.doc.querySelector("video");
@@ -264,7 +303,7 @@ test("simulated call · shared layout previews stop while hidden and on close", 
     const measure = t.mock.method(stream.doc, "querySelector");
     const reads = () => measure.mock.calls.filter(call => call.arguments[0] === "[data-popout-root]").length;
     await c.advance(600);
-    assert.ok(reads() >= 5 && reads() <= 7);
+    assert.ok(reads() >= 17 && reads() <= 19);
     assert.equal(draws, reads() * 2 + 2, "Two immediate paints, then one shared lookup per tick");
     const hide = hidden => {
         Object.defineProperty(c.doc, "hidden", { value: hidden, configurable: true });
@@ -4358,6 +4397,65 @@ function drag(c, node, ...values) {
     for (const value of values) c.input(node, value);
     c.pointer(node, "lostpointercapture");
 }
+
+test("simulated call · both floating bars reveal along the bottom and tolerate a small overshoot", async t => {
+    const { c, stream, cam } = await cameraPair(t);
+    c.settings({ floating: true });
+    for (const [win, width, height] of [[stream, 2560, 1392], [cam, 640, 348]]) {
+        win.setBounds({ x: 0, y: 0, width, height });
+        const move = (x, bottom) => c.pointer(win.doc.body, "pointermove", { clientX: x, clientY: height - bottom });
+        const shown = () => bar(win).dataset.visible === "true";
+        move(0, height / 2);
+        assert.ok(!shown());
+        move(width - 40, 35);
+        assert.ok(shown(), "No need to aim at the center");
+        move(25, 85);
+        assert.ok(shown());
+        const beyond = width > 1000 ? 160 : 105;
+        move(25, beyond);
+        await c.advance(150);
+        assert.ok(shown(), "A brief overshoot should keep the bar reachable");
+        move(25, 30);
+        await c.advance(350);
+        assert.ok(shown(), "Returning to the bar cancels its pending hide");
+        move(25, beyond);
+        await c.advance(400);
+        assert.ok(!shown());
+        move(width / 2, 50);
+        move(width / 2, beyond);
+        c.pointer(win.doc.body, "pointerleave");
+        assert.ok(!shown(), "Leaving the popout hides immediately");
+        c.pointer(win.doc.body, "pointerenter", { clientX: 1, clientY: height - 12 });
+        assert.ok(shown());
+        c.pointer(win.doc.body, "pointercancel");
+        assert.ok(!shown());
+        move(10, 12);
+        c.pointer(win.doc.body, "blur");
+        assert.ok(!shown());
+        assert.equal(win.w.getComputedStyle(bar(win).querySelector("button")).pointerEvents, "none");
+    }
+});
+
+test("simulated call · compact floating controls leave the top clear and cancel pending hides on disable", async t => {
+    const { c, stream } = await cameraPair(t);
+    c.settings({ floating: true, audio: true });
+    stream.setBounds({ x: 0, y: 0, width: 240, height: 108 });
+    const move = y => c.pointer(stream.doc.body, "pointermove", { clientX: 8, clientY: y });
+    move(1);
+    assert.equal(bar(stream).dataset.visible, "false");
+    move(20);
+    assert.equal(bar(stream).dataset.visible, "true", "Top row of the wrapped controls stays reachable");
+    stream.setBounds({ x: 0, y: 0, width: 240, height: 180 });
+    move(60);
+    c.settings({ floating: false });
+    assert.ok(!stream.doc.querySelector(".vc-sw-controls"));
+    await c.advance(1);
+    c.settings({ floating: true });
+    assert.equal(bar(stream).dataset.visible, "false");
+    move(170);
+    await c.advance(350);
+    assert.equal(bar(stream).dataset.visible, "true");
+});
 
 test("simulated call · floating controls after focus, drag, fullscreen and a monitor change", async t => {
     const c = await call(t);

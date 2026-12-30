@@ -45,6 +45,7 @@ const layoutsCandidate = "1.3.1-rc4";
 const tabsCandidate = "1.3.1-rc5";
 const motionCandidate = "1.3.1-rc6";
 const settingsCandidate = "1.3.1-rc7";
+const controlsCandidate = "1.3.1-rc8";
 const upgrades = {
     "0.5.0": legacy, "0.7.0": legacy, "0.8.0": previous, "0.9.0": recent,
     "1.0.0": stable, "1.1.0": currentRelease, "1.1.1-test": preview, "1.1.1": process.env.STREAMWINDOWS_RELEASE111,
@@ -55,12 +56,13 @@ const upgrades = {
     [layoutsCandidate]: process.env.STREAMWINDOWS_TEST131D,
     [tabsCandidate]: process.env.STREAMWINDOWS_TEST131E,
     [motionCandidate]: process.env.STREAMWINDOWS_TEST131F,
+    [controlsCandidate]: process.env.STREAMWINDOWS_TEST131H,
     [settingsCandidate]: process.env.STREAMWINDOWS_TEST131G,
     ...releaseFixtures
 };
 const fixtureFor = version => upgrades[version];
 const baseBundle = "data-sw-idle vc-stream-windows-grip vc-stream-windows-manager StreamWindows 1.3.1 SW_RENDERER_131_RELEASE";
-const bundle = baseBundle + " alignStreamWindowEdges vc-sw-standby data-layout-sheet vc-sw-layouts data-sw-page vc-sw-settings-dialog vc-sw-tile-hint";
+const bundle = baseBundle + " alignStreamWindowEdges vc-sw-standby data-layout-sheet vc-sw-layouts data-sw-page vc-sw-settings-dialog vc-sw-tile-hint data-sw-preview-fps";
 const patcher = "SW_NATIVE_131_RELEASE alignStreamWindowEdges";
 function releasedBundle(version) {
     const marker = version.replaceAll(".", "") + "_RELEASE";
@@ -1457,7 +1459,8 @@ for (const [candidate, action, markers] of [
     [layoutsCandidate, "snapshot131rc4", " alignStreamWindowEdges vc-sw-standby data-layout-sheet"],
     [tabsCandidate, "snapshot131rc5", " alignStreamWindowEdges vc-sw-standby data-layout-sheet vc-sw-layouts"],
     [motionCandidate, "snapshot131rc6", " alignStreamWindowEdges vc-sw-standby data-layout-sheet vc-sw-layouts data-sw-page"],
-    [settingsCandidate, "snapshot131rc7", " alignStreamWindowEdges vc-sw-standby data-layout-sheet vc-sw-layouts data-sw-page vc-sw-settings-dialog"]
+    [settingsCandidate, "snapshot131rc7", " alignStreamWindowEdges vc-sw-standby data-layout-sheet vc-sw-layouts data-sw-page vc-sw-settings-dialog"],
+    [controlsCandidate, "snapshot131rc8", " alignStreamWindowEdges vc-sw-standby data-layout-sheet vc-sw-layouts data-sw-page vc-sw-settings-dialog vc-sw-tile-hint"]
 ]) for (const name of ["Vencord", "Equicord"]) test(name + " upgrades and restores " + candidate, { skip: !fixtureFor(candidate) }, t => {
     const f = updateFixture(t, name);
     const dir = join(f.root, "dist");
@@ -1473,7 +1476,7 @@ for (const [candidate, action, markers] of [
     assert.equal(installedVersion(files), "Older or incomplete");
     verifyRenderer(name, dir, action);
     assert.throws(() => verifyRenderer(name, dir), /Unexpected StreamWindows/);
-    for (const other of ["snapshot131rc1", "snapshot131rc2", "snapshot131rc3", "snapshot131rc4", "snapshot131rc5", "snapshot131rc6", "snapshot131rc7"])
+    for (const other of ["snapshot131rc1", "snapshot131rc2", "snapshot131rc3", "snapshot131rc4", "snapshot131rc5", "snapshot131rc6", "snapshot131rc7", "snapshot131rc8"])
         if (other !== action) assert.throws(() => verifyRenderer(name, dir, other), /Unexpected StreamWindows/);
     f.update();
     verifyRenderer(name, dir);

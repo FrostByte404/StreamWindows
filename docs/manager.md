@@ -34,7 +34,7 @@ If pinned videos cover Discord, open Stream Manager from a popout or press **Ctr
 
 Click the name on a card to select it. The highlighted monitor shows where its window is now. Click another monitor to move it there. The map orders monitors from left to right and keeps the display numbers from the menu. For a video still in the call, use the map or **Open on…** to open its window on a specific display.
 
-The monitor map shows up to four previews per display and counts any others. Visible previews on **Streams** and **Layouts** sample local playback up to ten times a second. When a frame is unavailable, a landscape represents a share and a webcam represents a camera. The manager stops sampling hidden previews. It never saves frames to disk or sends them to reports or other services.
+The monitor map shows up to four previews per display and counts any others. Visible previews on **Streams** and **Layouts** target 30 FPS. Slower feeds keep their own pace. The FPS shown on a card measures the video playing in Discord. When a frame is unavailable, a landscape represents a share and a webcam represents a camera. The manager stops sampling hidden previews. It never saves frames to disk or sends them to reports or other services.
 
 Hover over **Screen share** or **Camera** for the window size. The line below shows the video resolution and frames per second (FPS) played on your computer. It updates about once a second and excludes dropped frames. A dash means the frame rate is still being measured or Discord has no counter. **Video stats unavailable** means the manager could not identify a single ready video. Try grid view or pop out the video.
 
@@ -66,7 +66,7 @@ Snapping requires the desktop helper. If nothing snaps, exit fullscreen, restore
 | --- | --- |
 | Upper left | The split-window button opens Stream Manager in Discord. It fades after 2.5 seconds. Move over the video or tab to the button to show it. **General → Show Stream Manager button** hides or shows it on every video. |
 | Top center | Turn on **Appearance → Borderless fullscreen** and **Compact bar**. In windowed mode, drag the handle to move the window. It hides after 1.5 seconds without movement. Move the pointer anywhere in the window to reveal it. |
-| Bottom center | Enable **Appearance → Floating controls**. Hover near the bottom center or tab to the controls. Use **Control opacity** to adjust them. The volume slider appears for eligible shares when the mixer is enabled. |
+| Bottom center | Enable **Appearance → Floating controls**. Move the pointer anywhere along the bottom edge or tab to the controls. A brief overshoot keeps the bar visible for 300 ms. Use **Control opacity** to adjust them. The volume slider appears for eligible shares when the mixer is enabled. |
 
 Turning off **Floating controls** leaves the launcher and compact handle available. Hidden controls let clicks through to the video. Click a setting’s name or press Space on its switch. Turning off a parent setting preserves the child setting for next time.
 
@@ -139,7 +139,7 @@ With the desktop helper or a successful **Find displays** scan, StreamWindows ch
 | Page | Options |
 | --- | --- |
 | **General** | Show the button on watched videos and popouts, pin new popouts or apply streamer defaults. Defaults take priority over call history. |
-| **Appearance** | Enable **Borderless fullscreen**, then double-click the video or use the fullscreen shortcut. **Compact bar** adds a smaller drag handle. Hover near the bottom center for **Floating controls** and adjust their opacity. |
+| **Appearance** | Enable **Borderless fullscreen**, then double-click the video or use the fullscreen shortcut. **Compact bar** adds a smaller drag handle. Hover along the bottom edge for **Floating controls** and adjust their opacity. |
 | **Windows** | Snap edges within 12 pixels, match the video’s shape after resizing, or remember up to 50 call-specific positions per account. The initial aspect ratio is 16∶9 until video dimensions load. |
 | **Automation** | Use **Auto-open** for watched screen shares. **Auto-open cameras** is separate and off by default. It opens cameras as they become available. **Auto-tile** overrides saved positions and sizes. |
 | **Audio** | Experimental volume and mute controls are off by default. They require a separate stream connection. If unavailable, use Discord’s stream volume. Voice chat stays separate. |
