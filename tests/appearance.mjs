@@ -105,6 +105,14 @@ test("layout editor survives native scrolling, slot changes and unmount", async 
     await selected.selectOption("1");
     await click("Cancel");
     assert.ok(await page.getByText("Design layout", { exact: true }).isVisible());
+    for (const corner of ["Top left", "Top right", "Bottom right", "Bottom left"]) {
+        await page.getByLabel("Camera corner").selectOption(corner);
+        const preview = page.locator("[data-corner]");
+        const art = await preview.boundingBox();
+        const webcam = await preview.locator(".vc-sw-webcam").boundingBox();
+        assert.equal(webcam.x > art.x + art.width / 2, corner.endsWith("right"));
+        assert.equal(webcam.y > art.y + art.height / 2, corner.startsWith("Bottom"));
+    }
     await click("Streams");
     for (const selector of [".vc-sw-monitor", ".vc-sw-display"]) {
         await page.evaluate(() => window.testMap());
@@ -212,6 +220,12 @@ test("manager fits the panel and floating controls leave unused video clickable"
     assert.equal(await fullyVisible(".vc-sw-level span"), 2);
 
     c.click("Layouts");
+    for (const width of [900, 544, 360]) {
+        await manager(width);
+        const clipped = await page.locator("section, .vc-sw-pairs, .vc-sw-pairs button, .vc-sw-pairs label")
+            .evaluateAll(nodes => nodes.filter(n => n.scrollWidth > n.clientWidth + 1).map(n => n.className));
+        assert.deepEqual(clipped, [], "Built-in layouts fit " + width);
+    }
     c.click("Design layout");
     for (const [i, select] of [...c.doc.querySelectorAll(".vc-sw-displays select")].entries())
         c.input(select, i === 0 ? "Four-grid" : "Single");

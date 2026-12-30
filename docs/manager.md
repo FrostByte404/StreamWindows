@@ -85,6 +85,15 @@ In **Audio**, turn on **Enable stream volume**. This experimental mixer works on
 - **Solo** temporarily silences other available streams. **Mute all streams** silences all available shares. **Restore mix** brings back the previous levels. Adjusting a slider ends the temporary mix. Levels changed outside the plugin and replacement connections keep their own values.
 - **Save level** stores a local preference for that streamer. The next time their share connects, the mixer applies it once if the stream is audible. **Update level** replaces the preference. **Forget level** removes it. Up to 50 streamer levels are stored per signed-in account.
 
+## Choose a built-in layout
+
+In the development build, open **Layouts** and choose a display. The two built-in layouts work without a saved layout. Applying either turns off **Auto-tile**.
+
+- **Side by side** gives two videos equal halves of the display. Choose which video goes on the left and which goes on the right.
+- **Camera over stream** fills the display’s work area with the share and pins a smaller webcam over it. Choose the share, camera and one of the four inside corners. The default is **Bottom right**. With the desktop helper, the camera follows the share when you move or resize it, even with **Snap to edges** off. Drag the camera away to detach it.
+
+Switching the same camera to **Side by side** removes the automatic pin. A pin you set yourself stays on. For a different arrangement, choose **Design layout**.
+
 ## Design a layout
 
 1. Open **Layouts → Design layout**. Choose **Find displays** to let Discord report all monitors. If your client cannot list them, drag a popout to each display first.

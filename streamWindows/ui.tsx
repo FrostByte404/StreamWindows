@@ -10,7 +10,7 @@ import type { ReactNode } from "react";
 import type { Model } from "./controller";
 import type { Action, Preset } from "./profiles";
 import type { Popout } from "./overlays";
-import type { Area, Slot, Tile } from "./layout";
+import type { Area, CameraCorner, Slot, Tile } from "./layout";
 
 type Props = { model: Model; };
 type StreamProps = Props & { tile: Tile; };
@@ -311,7 +311,8 @@ function MonitorMap({ model: m, tiles, screens, windows, locations, selected, bl
                     {!sources.length && <span className="vc-sw-vacant"><span aria-hidden="true">+</span>{blocked ? "Empty" : w ? "Move here" : "Open here"}</span>}
                     {sources.slice(0, 4).map(i => {
                         const source = tiles[i], win = windows[i]!;
-                        return <span className="vc-sw-feed" key={source.key}>
+                        const overlay = source.camera && sources.length === 2 ? m.overlayCorner(win) : undefined;
+                        return <span className="vc-sw-feed" key={source.key} data-overlay={overlay}>
                             <Thumbnail model={m} w={win} camera={source.camera} cool={i % 2 === 1} />
                             <span><SourceIcon camera={source.camera} /><span>{m.titleFor(m.slotOwner(source))}</span>
                                 {m.isPinned(source, win) && <svg width="13" height="13" viewBox="0 0 24 24" fill="currentColor" stroke="currentColor" aria-label="Pinned"><path d={symbols.pin} /></svg>}
@@ -658,6 +659,70 @@ function LayoutRow({ model: m, preset, edit, share }: Props & { preset: Preset; 
     );
 }
 
+function BuiltInLayouts({ model: m, screens }: Props & { screens: Area[]; }) {
+    const [display, setDisplay] = useState(0);
+    const [corner, setCorner] = useState<CameraCorner>("Bottom right");
+    const [choices, setChoices] = useState<Record<string, string>>({});
+    const videos = m.visibleTiles;
+    const cameras = videos.filter(t => t.camera);
+    const shares = videos.filter(t => !t.camera);
+    const camera = cameras.find(t => t.key === choices.Camera) ?? cameras[0];
+    const share = shares.find(t => t.key === choices.Stream) ?? shares.find(t => t.ownerId === camera?.ownerId) ?? shares[0];
+    const left = videos.find(t => t.key === choices.Left) ?? videos[0];
+    const others = videos.filter(t => t !== left);
+    const right = others.find(t => t.key === choices.Right) ?? others[0];
+    const screen = screens[display];
+    function source(label: string, tiles: Tile[], tile?: Tile) {
+        if (!tile) return null;
+        return <label>{label}
+            <select aria-label={label + " video"} value={tile.key} disabled={tiles.length === 1}
+                onChange={e => setChoices({ ...choices, [label]: e.currentTarget.value })}>
+                {tiles.map(t => <option key={t.key} value={t.key}>{m.titleFor(m.slotOwner(t))}</option>)}
+            </select>
+        </label>;
+    }
+    function apply(a: Tile, b: Tile, position?: CameraCorner) {
+        m.act(() => m.applyPair(screen, a.key, b.key, position));
+    }
+    return <div role="group" aria-label="Built-in layouts" className="vc-sw-builtins">
+        <div className="vc-sw-actions">
+            <strong>Built-in layouts</strong>
+            <select aria-label="Layout display" value={screen ? display : ""} onChange={e => setDisplay(Number(e.currentTarget.value))}>
+                {!screen && <option value="" disabled>Choose display…</option>}
+                {screens.map((s, i) => <option key={i} value={i}>Display {i + 1} · {s.width} × {s.height}</option>)}
+            </select>
+        </div>
+        <div className="vc-sw-pairs">
+            <div className="vc-sw-card">
+                <div className="vc-sw-pair-art" aria-hidden="true">
+                    <span>{left?.camera ? <WebcamArt /> : <Landscape cool={false} />}</span>
+                    <span>{right?.camera ? <WebcamArt /> : <Landscape cool />}</span>
+                </div>
+                <strong>Side by side</strong>
+                {left && right ? <div>{source("Left", videos, left)}{source("Right", others, right)}</div>
+                    : <small>Watch two videos to place them in equal halves.</small>}
+                <button disabled={!screen || !right} aria-label="Apply side by side"
+                    onClick={() => apply(left, right)}>Apply side by side</button>
+            </div>
+            <div className="vc-sw-card">
+                <div className="vc-sw-pair-art" aria-hidden="true" data-corner={corner}>
+                    <span><Landscape cool={false} /></span><span><WebcamArt /></span>
+                </div>
+                <strong>Camera over stream</strong>
+                {share && camera ? <div>{source("Stream", shares, share)}{source("Camera", cameras, camera)}</div>
+                    : <small>Watch a share with a live camera to pin it over the stream.</small>}
+                <label>Corner
+                    <select aria-label="Camera corner" value={corner} onChange={e => setCorner(e.currentTarget.value as CameraCorner)}>
+                        {m.cameraCorners.map(c => <option key={c}>{c}</option>)}
+                    </select>
+                </label>
+                <button disabled={!screen || !share || !camera} aria-label="Apply camera overlay"
+                    onClick={() => apply(share, camera, corner)}>Apply camera overlay</button>
+            </div>
+        </div>
+    </div>;
+}
+
 function Layouts({ model: m, draft, edit }: Props & Design) {
     const [name, setName] = useState("");
     const screens = m.monitors(m.visibleTiles.map(m.getWindow));
@@ -698,11 +763,13 @@ function Layouts({ model: m, draft, edit }: Props & Design) {
     return (
         <>
             <div className="vc-sw-actions">
-                <button className="vc-sw-primary" onClick={() => edit({ slots: [], name: "" })}>Design layout</button>
+                <button className="vc-sw-primary" aria-label="Design layout" onClick={() => edit({ slots: [], name: "" })}>Design layout</button>
                 <button onClick={() => setTransfer("")}>Import</button>
                 <button onClick={() => void m.detectDisplays()}>Find displays</button>
             </div>
-            <p>Save open windows and pins, or design a layout from a template. Apply turns off auto-tile and fills spare slots with watched streams.</p>
+            <BuiltInLayouts model={m} screens={screens} />
+            <h3>Custom layouts</h3>
+            <p>Design a layout with custom slots or save your open windows and pins. Applying a layout turns off Auto-tile.</p>
             <div className="vc-sw-actions">
                 <input type="text" maxLength={36} value={name} placeholder="Layout name" aria-label="Layout name"
                     onChange={e => setName(e.currentTarget.value)}

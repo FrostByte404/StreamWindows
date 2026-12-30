@@ -2,7 +2,7 @@
 
 import { ChannelRTCStore, FluxDispatcher, PopoutActions, PopoutWindowStore } from "@webpack/common";
 
-import { type Area, sameArea, type Slot, type Split, type Tile } from "./layout";
+import { type Area, type CameraCorner, sameArea, type Slot, type Split, type Tile } from "./layout";
 import { fault } from "./runtime";
 
 export const bar = '[data-popout-root] :is([class^="popout_"],[class*=" popout_"]) > :is([class^="titleBar_"],[class*=" titleBar_"])';
@@ -85,7 +85,7 @@ export function workArea(s: Screen): Area {
 // Keep IDs in memory only. Portable layouts contain rectangles, never IDs.
 export type DesktopWindow = {
     key: string; id: number; full: boolean; pinned?: boolean;
-    supportsStreamWindowSplit?: boolean; splitBorder?: number; minimized?: boolean; area?: Area; display?: number; attached?: boolean; detachedFrom?: Area; detachment?: number;
+    supportsStreamWindowSplit?: boolean; splitBorder?: number; minimized?: boolean; area?: Area; display?: number; attached?: boolean; overlay?: CameraCorner; detachedFrom?: Area; detachment?: number;
 };
 type Desktop = {
     snapshot(keys: string[], cameras?: string[]): Promise<{ displays: (Area & { id: number; scaleFactor?: number; })[]; windows: DesktopWindow[]; }>;
@@ -93,6 +93,7 @@ type Desktop = {
     move(key: string, id: number, display: number): Promise<boolean | null>;
     split?(key: string, id: number, display: number, cell: Split, resizeFrame?: boolean): Promise<boolean>;
     pin?(key: string, id: number, value: boolean): Promise<boolean>;
+    dockCamera?(key: string, id: number, streamKey: string, streamId: number, corner: CameraCorner): Promise<boolean>;
     fullscreen(key: string, id: number, full: boolean): Promise<boolean | { full: boolean; changed: boolean; }>;
     manager?(open: boolean, keys: string[]): Promise<void>;
     detach?(): Promise<void>;
@@ -185,7 +186,7 @@ export function requestPin(t: Tile, value: boolean) {
 }
 
 // Completion belongs to this particular Apply, never to a persisted slot.
-export type LayoutRequest = { current(): boolean; recheck(): void; complete(placed: boolean): void; };
+export type LayoutRequest = { overlayCamera?: string; current(): boolean; recheck(): void; complete(placed: boolean): void; };
 export const planned = new Map<string, { slot: Slot; request?: LayoutRequest; waiting?: Window; mounted?: Document; }>();
 export const initialized = new WeakSet<Window>();
 

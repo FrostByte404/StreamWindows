@@ -5,9 +5,9 @@ import { closeModal, Menu, openModal, React, ReactDOM } from "@webpack/common";
 
 import { beginDrag, changeLevel, clearAudio, endDrag, mixer, mixMode, mute, needsAudioPolling, resetAudioLookup, saveLevel, slideLevel, syncAudio, temporary, volumeControls } from "./audio";
 import { checking, checkUpdates, diagnosticReport, health, log, missing, releasePage, stopDiagnostics, trace, updateStatus } from "./diagnostics";
-import { activeDisplayList, adjust, checkFocus, currentDisplay, delayedWindows, desktopAreas, detectDisplays, endFocus, expanded, focusMode, focusView, fullScreen, isPinned, minimized, monitors, movable, moveToDisplay, moves, place, placements, positions, resetDisplays, scanDesktop, setPin, snapshot, updateDisplays } from "./displays";
+import { activeDisplayList, adjust, checkFocus, currentDisplay, delayedWindows, desktopAreas, detectDisplays, endFocus, expanded, focusMode, focusView, fullScreen, independentPin, isPinned, minimized, monitors, movable, moveToDisplay, moves, place, placements, positions, resetDisplays, scanDesktop, setPin, snapshot, updateDisplays } from "./displays";
 import { fullscreen } from "./fullscreen";
-import { type Area, customSlot, displayFor, exportLayout, importLayout, matchSlots, sameArea, scaleArea, type Slot, slotOwner, template, type Tile, valid } from "./layout";
+import { type Area, type CameraCorner, cameraCorners, customSlot, displayFor, exportLayout, importLayout, matchSlots, sameArea, scaleArea, type Slot, slotOwner, template, type Tile, valid } from "./layout";
 import { checkLayers, clearLayers, inlineHosts, inlineObserver, scanInline, stopInline, syncInline, syncLayers } from "./overlays";
 import { account, applyBehavior, behavior, closeProfile, type Command, currentAccount, defaults, flushOpacity, generation, keyLabel, labels, loadProfile, options, persist, type Preset, profile, readOnly, ready, setOpacity, settings } from "./profiles";
 import { clearStatus, clearTimers, disableRuntime, enabled, failures, feedback, invalidate, later, managerKey, notify, resetPulse, revision, safely, scheduleSync, setManagerKey, startRuntime, status, subscribe } from "./runtime";
@@ -252,20 +252,70 @@ function sendToDisplay(tile: Tile, destination: Area, existing?: Window) {
 }
 
 function applyPreset(p: Preset) {
-    const matches = matchSlots(watched(), p.slots);
+    applyLayout(p.name, matchSlots(watched(), p.slots));
+}
+
+// Built-ins target exactly the two chosen videos. A departed source must
+// never turn the next available share into the camera or move a third window.
+function applyPair(destination: Area, first: string, second: string, corner?: CameraCorner) {
+    const screen = currentDisplay(destination);
+    if (!screen) return feedback("Displays changed. Choose the destination again.");
+    const live = watched();
+    const left = live.find(t => t.key === first), right = live.find(t => t.key === second);
+    if (!left || !right || left === right || (corner && (left.camera || !right.camera)))
+        return feedback("Choose two available videos and try again.");
+    if ([left, right].some(t => {
+        const w = getWindow(t);
+        return w && !movable(w);
+    })) return feedback("Restore both windows and exit fullscreen first.");
+    if (corner && desktop()?.split && !desktop()?.dockCamera)
+        return feedback("Fully quit and reopen Discord to load the camera layout helper.");
+    const cells = template(screen, corner ?? "Side by side");
+    if (cells.length !== 2 || !cells.every(valid)) return feedback("This display is too small for that layout.");
+    const pair = new Map<Tile, Slot>();
+    for (const [i, t] of [left, right].entries())
+        pair.set(t, { owner: slotOwner(t), screen, area: cells[i], pin: (i === 1 && !!corner) || independentPin(t) });
+    applyLayout(corner ? "Camera over stream" : "Side by side", pair,
+        corner && { stream: left, camera: right, corner });
+}
+
+type Overlay = { stream: Tile; camera: Tile; corner: CameraCorner; };
+async function followCorner({ stream, camera, corner }: Overlay, slots: Map<Tile, Slot>) {
+    const api = desktop();
+    if (!api?.dockCamera) return "Camera placed. Fully quit and reopen Discord to enable following.";
+    const target = (tile: Tile) => {
+        const w = getWindow(tile);
+        if (!w || !movable(w) || !sameArea(bounds(w), slots.get(tile)!.area)) return;
+        const state = nativeWindows.get(w);
+        if (state?.key === tile.key) return state.id;
+    };
+    const cameraId = target(camera), streamId = target(stream);
+    if (cameraId == null || streamId == null) return "Windows changed. Apply the layout again.";
+    try {
+        if (await api.dockCamera(camera.key, cameraId, stream.key, streamId, corner)) {
+            void scanDesktop(true);
+            return;
+        }
+    } catch { /* A popout can close between verification and attachment. */ }
+    return "Could not attach the camera. Check the pin and apply again.";
+}
+
+function applyLayout(name: string, matches: Map<Tile, Slot>, overlay?: Overlay) {
     if (!matches.size) return feedback("Join a call with a live camera or watch a screen share first.");
     endFocus();
     if (settings.store.autoTile) changeSetting("autoTile", false);
     cancelTiling();
     const serial = ++layoutSerial, session = generation, channel = voiceChannel();
-    const current = () => enabled && serial === layoutSerial && session === generation &&
+    let docked = false;
+    const current = () => !docked && enabled && serial === layoutSerial && session === generation &&
         account === currentAccount() && channel === voiceChannel();
-    const success = "Applied " + p.name + ". Auto-tile is off.";
+    const success = "Applied " + name + ". Auto-tile is off.";
     let remaining = matches.size, failed = 0;
     let lastResult: string | undefined;
     clearStatus();
     const request = {
         current,
+        overlayCamera: overlay?.camera.key,
         recheck() {
             remaining++;
             if (status === lastResult) clearStatus();
@@ -274,9 +324,19 @@ function applyPreset(p: Preset) {
             if (!current()) return;
             if (!placed) failed++;
             // Only revise this Apply's own result, including an earlier failure count.
-            if (--remaining || status) return;
-            lastResult = failed ? "Could not place " + failed + " of " + matches.size + " windows. Check displays and try again." : success;
-            feedback(lastResult);
+            if (--remaining) return;
+            function report(result: string) {
+                if (!current() || status || remaining) return;
+                lastResult = result;
+                feedback(result);
+            }
+            if (failed) report("Could not place " + failed + " of " + matches.size + " windows. Check displays and try again.");
+            else if (overlay) void followCorner(overlay, matches).then(error => {
+                report(error ?? success);
+                // Once attached, a user resize is a new camera target, not a failed split.
+                if (!error && !remaining) docked = true;
+            });
+            else report(success);
         }
     };
     for (const [key, plan] of planned) if (plan.request) planned.delete(key);
@@ -622,6 +682,7 @@ const model = {
     get log() { return log; },
     labels, defaults, keyLabel, binding, changeSetting, notify: feedback, clearStatus, openManager,
     watched, getWindow, liveDocument, titleFor, slotOwner, bounds, windowArea, minimized, movable, isPinned, setPin, fullscreen, fullScreen,
+    overlayCorner: (w: Window) => nativeWindows.get(w)?.overlay,
     expanded: (w: Window) => expanded.has(w),
     gripPlacement(w: Window) {
         return nativeWindows.get(w)?.attached ? false : placements.get(w) ?? moves.get(w);
@@ -641,7 +702,7 @@ const model = {
     get mixing() { return !!temporary; },
     get channelCount() { return mixer.size; },
     ...volumeControls,
-    saveDefault, savePreset, applyPreset, run, captureLayout, template, customSlot, sameArea, scaleArea, displayFor, importLayout,
+    saveDefault, savePreset, applyPreset, applyPair, cameraCorners, run, captureLayout, template, customSlot, sameArea, scaleArea, displayFor, importLayout,
     exportLayout: (slots: Slot[]) => exportLayout(slots, monitors()),
     act(action: () => void) {
         if (!enabled || currentAccount() !== account) return;

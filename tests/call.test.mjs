@@ -1428,6 +1428,305 @@ function applyTwo(c) {
 }
 const layoutStatus = c => manager(c).querySelector("footer").textContent;
 
+const layoutField = (c, label) => manager(c).querySelector('[aria-label="' + label + '"]');
+
+test("simulated call · built-in layouts stay separate from custom layouts with no videos", async t => {
+    const c = await call(t, { shares: [] });
+    c.click("Layouts");
+    const list = layoutField(c, "Built-in layouts");
+    assert.ok(list);
+    assert.match(list.textContent, /Side by side/);
+    assert.match(list.textContent, /Camera over stream/);
+    assert.doesNotMatch(list.textContent, /Three columns|Three pillars/i);
+    assert.ok([...list.querySelectorAll("button")].every(b => b.disabled));
+    assert.deepEqual([...layoutField(c, "Camera corner").options].map(o => o.textContent),
+        ["Top left", "Top right", "Bottom left", "Bottom right"]);
+    c.click("Design layout");
+    c.click("Add custom slot");
+    c.input(layoutField(c, "Design name"), "My own");
+    c.click("Save layout");
+    assert.match(manager(c).textContent, /My own/);
+    assert.ok(layoutField(c, "Built-in layouts"));
+    assert.equal(c.windows.size, 0);
+});
+
+test("simulated call · built-in side by side fills an odd display with exactly the chosen videos", async t => {
+    const c = await call(t, { shares: ["11", "12"], cameras: [camera] });
+    c.click("Layouts");
+    c.input(layoutField(c, "Right video"), windowKey(camera));
+    c.input(layoutField(c, "Layout display"), "1");
+    c.click("Apply side by side");
+    await c.advance(5100);
+    assert.equal(c.windows.size, 2);
+    const { x, y, width, height } = c.displays[1].workArea;
+    const half = Math.round(width / 2);
+    assert.deepEqual(c.pop(screen).getBounds(), { x, y, width: half, height });
+    assert.deepEqual(c.pop(camera).getBounds(), { x: x + half, y, width: width - half, height });
+    assert.match(layoutStatus(c), /Applied Side by side/);
+    assert.ok(!c.pop(camera).pinned);
+});
+
+for (const corner of ["Top left", "Top right", "Bottom left", "Bottom right"]) {
+    test("simulated call · built-in camera overlay pins and follows " + corner, async t => {
+        const c = await call(t, { shares: ["12", "11"], cameras: [camera] });
+        c.settings({ snap: corner.startsWith("Top"), autoTile: true });
+        c.state.openDelay = 680;
+        c.click("Layouts");
+        c.input(layoutField(c, "Camera corner"), corner);
+        c.click("Apply camera overlay");
+        await c.advance(5600);
+        assert.equal(c.windows.size, 2);
+        const host = c.pop(screen), cam = c.pop(camera);
+        assert.deepEqual(host.getBounds(), c.displays[0].workArea);
+        assert.ok(cam.pinned);
+        assert.ok(!host.pinned);
+        assert.match(layoutStatus(c), /Applied Camera over stream/);
+        function check() {
+            const a = host.getBounds(), b = cam.getBounds();
+            assert.ok(b.width < a.width / 2 && b.height < a.height / 2);
+            assert.equal(b.x, a.x + (corner.endsWith("right") ? a.width - b.width : 0));
+            assert.equal(b.y, a.y + (corner.startsWith("Bottom") ? a.height - b.height : 0));
+        }
+        check();
+        c.click("Streams");
+        assert.equal(manager(c).querySelector(".vc-sw-feed[data-overlay]")?.dataset.overlay, corner);
+        host.setBounds({ x: 60, y: 70, width: 1000, height: 700 });
+        await c.advance(1500);
+        check();
+        cam.dragTo(290, 270);
+        const manual = cam.getBounds();
+        host.setBounds({ x: 90, y: 95, width: 1200, height: 730 });
+        await c.advance(1600);
+        assert.deepEqual(cam.getBounds(), manual);
+        assert.equal(manager(c).querySelector(".vc-sw-feed[data-overlay]"), null);
+        assert.ok(cam.pinned);
+    });
+}
+
+test("simulated call · built-in camera overlay reports a drag just after shrinking with snapping off", async t => {
+    const { c, stream, cam } = await cameraPair(t);
+    c.settings({ snap: false, aspect: true });
+    c.click("Layouts");
+    c.click("Apply camera overlay");
+    await c.advance(5200);
+    assert.ok(follows(cam, stream));
+    stream.setBounds({ x: 240, y: 160, width: 550, height: 413 });
+    const { x, y, width, height } = cam.getBounds();
+    assert.equal(x + width, 790);
+    const snapshot = c.desk.helper.snapshot;
+    let first;
+    c.desk.helper.snapshot = async (...args) => {
+        const result = await snapshot(...args);
+        first ??= result.windows.find(w => w.id === cam.id);
+        return result;
+    };
+    cam.dragTo(1140, 400);
+    await c.advance(8400);
+    assert.deepEqual(cam.getBounds(), { x: 1140, y: 400, width, height });
+    assert.deepEqual(first.detachedFrom, { left: x, top: y, width, height });
+    assert.equal(cam.listenerCount("will-move"), 0);
+});
+
+test("simulated call · built-in camera overlay tolerates a dropped pin action and a left-hand camera", async t => {
+    const { c, stream, cam } = await cameraPair(t);
+    c.state.ignorePin = true;
+    c.click("Layouts");
+    c.click("Apply camera overlay");
+    await c.advance(4600);
+    assert.ok(follows(cam, stream) && cam.pinned);
+    c.input(layoutField(c, "Left video"), windowKey(camera));
+    c.click("Apply side by side");
+    await c.advance(5100);
+    assert.match(layoutStatus(c), /Applied Side by side/);
+    assert.equal(cam.getBounds().x + cam.getBounds().width, stream.getBounds().x);
+    assert.ok(!follows(cam, stream) && !cam.pinned);
+});
+
+test("simulated call · built-in side by side drops an overlay pin after returning the camera", async t => {
+    const c = await call(t, { cameras: [camera] });
+    c.click("Layouts");
+    c.click("Apply camera overlay");
+    await c.advance(4500);
+    assert.ok(c.pop(camera).pinned);
+    c.click("Streams");
+    c.click("Return", c.card(camera));
+    await c.advance(1300);
+    assert.equal(c.windows.size, 1);
+    c.click("Layouts");
+    c.click("Apply side by side");
+    await c.advance(4700);
+    assert.ok(!c.pop(camera).pinned);
+});
+
+test("simulated call · built-in camera overlay needs a real share and a real camera", async t => {
+    const c = await call(t, { shares: ["11","12"] });
+    c.click("Layouts");
+    assert.ok(layoutField(c, "Apply camera overlay").disabled);
+    assert.ok(!layoutField(c, "Apply side by side").disabled);
+    assert.equal(c.windows.size, 0);
+});
+
+for (const pin of ["automatic", "existing", "manual", "borrowed"]) {
+    test("simulated call · side by side restores the camera pin after an overlay, " + pin, async t => {
+        const { c, stream, cam } = await cameraPair(t);
+        if (pin === "existing") c.click("Pin", c.card(camera));
+        if (pin === "borrowed") {
+            c.click("Pin", c.card(screen));
+            cam.dragTo(240, 160);
+        }
+        await c.advance(900);
+        c.click("Layouts");
+        c.click("Apply camera overlay");
+        await c.advance(4100);
+        assert.ok(cam.pinned && follows(cam, stream));
+        if (pin === "manual") {
+            c.click("Streams");
+            c.click("Unpin", c.card(camera));
+            await c.advance(600);
+            c.click("Pin", c.card(camera));
+            await c.advance(600);
+            c.click("Layouts");
+        }
+        c.click("Apply side by side");
+        await c.advance(5100);
+        assert.ok(!follows(cam, stream));
+        assert.equal(cam.pinned, pin === "existing" || pin === "manual");
+        assert.equal(stream.pinned, pin === "borrowed");
+    });
+}
+
+test("simulated call · built-in camera overlay can change share, corner and scaled display", async t => {
+    const c = await call(t, { shares: ["11", "12"], cameras: [camera] });
+    c.click("Layouts");
+    c.click("Apply camera overlay");
+    await c.advance(4000);
+    const cam = c.pop(camera), old = c.pop(screen);
+    assert.ok(follows(cam, old));
+    c.input(layoutField(c, "Camera corner"), "Top left");
+    c.input(layoutField(c, "Layout display"), "1");
+    c.input(layoutField(c, "Stream video"), windowKey(share("12")));
+    c.click("Apply camera overlay");
+    await c.advance(7000);
+    const next = c.pop(share("12"));
+    assert.match(layoutStatus(c), /Applied Camera over stream/);
+    assert.equal(cam.getBounds().x, c.displays[1].workArea.x);
+    assert.equal(cam.getBounds().y, c.displays[1].workArea.y);
+    assert.ok(!follows(cam, old) && follows(cam, next));
+    c.click("Streams");
+    c.click("Return", c.card(share("12")));
+    await c.advance(1600);
+    assert.equal(c.pop(camera), cam);
+    assert.equal(cam.listenerCount("will-move"), 0);
+});
+
+test("simulated call · built-in camera overlay cancels cleanly during Return all", async t => {
+    const c = await call(t, { cameras: [camera] });
+    c.state.openDelay = 1000;
+    c.click("Layouts");
+    c.click("Apply camera overlay");
+    await c.advance(150);
+    c.click("Streams");
+    c.click("Return all");
+    await c.advance(7000);
+    assert.equal(c.windows.size, 0);
+    assert.doesNotMatch(layoutStatus(c), /Applied Camera over stream/);
+});
+
+test("simulated call · built-in camera overlay explains an outdated helper before opening anything", async t => {
+    const c = await call(t, { cameras: [camera] });
+    delete c.desk.helper.dockCamera;
+    c.click("Layouts");
+    c.click("Apply camera overlay");
+    await c.advance(2400);
+    assert.equal(c.windows.size, 0);
+    assert.match(layoutStatus(c), /quit and reopen Discord/);
+});
+
+test("simulated call · saved corner cells work with a helper from before camera layouts", async t => {
+    const { c, cam } = await cameraPair(t);
+    c.click("Layouts");
+    c.click("Apply camera overlay");
+    await c.advance(4600);
+    const corner = cam.getBounds();
+    c.input(layoutField(c, "Layout name"), "Saved corner");
+    c.click("Save current");
+    cam.getContentBounds = cam.getBounds;
+    cam.dragTo(100, 360);
+    await c.advance(1300);
+    const api = c.desk.helper, split = api.split;
+    delete api.dockCamera;
+    api.split = async (...args) => args[3]?.template === "Bottom right" ? false : split(...args);
+    c.click("Apply");
+    await c.advance(4300);
+    assert.match(layoutStatus(c), /Applied Saved corner/);
+    assert.deepEqual(cam.getBounds(), corner);
+});
+
+for (const snap of [false, true]) test("simulated call · resizing the share after docking keeps success, snap=" + snap, async t => {
+    const { c, stream, cam } = await cameraPair(t);
+    c.settings({ snap, aspect: false });
+    c.click("Layouts");
+    c.click("Apply camera overlay");
+    await c.advance(2300);
+    assert.match(layoutStatus(c), /Applied Camera over stream/);
+    const a = stream.getBounds();
+    stream.setBounds({ ...a, width: a.width - 160, height: a.height - 90 });
+    await c.advance(3900);
+    assert.ok(follows(cam, stream));
+    assert.match(layoutStatus(c), /Applied Camera over stream/);
+});
+
+for (const pinned of [false, true]) test("simulated call · Discord can repin an overlay with snap off, pinned=" + pinned, async t => {
+    const { c, cam } = await cameraPair(t);
+    c.settings({ snap: false });
+    if (pinned) c.click("Pin", c.card(camera));
+    c.click("Pin", c.card(screen));
+    await c.advance(600);
+    c.click("Layouts");
+    c.click("Apply camera overlay");
+    await c.advance(4000);
+    c.click("Streams");
+    c.discordPin(camera, false);
+    await c.advance(900);
+    assert.ok(cam.pinned, "A camera over a pinned share temporarily borrows its pin");
+    c.discordPin(camera, true);
+    await c.advance(900);
+    c.click("Unpin", c.card(screen));
+    await c.advance(900);
+    assert.ok(cam.pinned, "An explicit camera pin must survive unpinning the share");
+});
+
+test("simulated call · built-in camera overlay rejects invalid native targets", async t => {
+    const { c, stream, cam } = await cameraPair(t);
+    c.click("Pin", c.card(camera));
+    await c.advance(500);
+    const attach = c.desk.helper.dockCamera;
+    const a = windowKey(camera), b = windowKey(screen);
+    assert.equal(await attach(a, cam.id, a, cam.id, "Top left"), false);
+    assert.equal(await attach(a, cam.id, b, stream.id, "Elsewhere"), false);
+    await assert.rejects(attach(a, cam.id + 1, b, stream.id, "Top left"), /window changed/);
+    await assert.rejects(attach(a, cam.id, b, stream.id + 1, "Top left"), /window changed/);
+    assert.ok(!follows(cam, stream));
+});
+
+test("simulated call · built-in camera overlay hands back control to a later side by side", async t => {
+    const c = await call(t, { cameras: [camera] });
+    c.click("Layouts");
+    c.click("Apply camera overlay");
+    await c.advance(4300);
+    c.click("Apply side by side");
+    await c.advance(4700);
+    const host = c.pop(screen), cam = c.pop(camera);
+    const before = cam.getBounds();
+    assert.ok(!cam.pinned);
+    assert.equal(host.getBounds().x + host.getBounds().width, before.x);
+    host.setBounds({ x: 10, y: 20, width: 800, height: 500 });
+    await c.advance(500);
+    assert.deepEqual(cam.getBounds(), before);
+    assert.match(layoutStatus(c), /Applied Side by side/);
+});
+
+
 // Replay the two native sizes recorded on the 175% and 200% desktops.
 // Only the first move off the source display can change the destination size.
 async function scaledSplit(t, scale, delay, clamped = false, arrival) {

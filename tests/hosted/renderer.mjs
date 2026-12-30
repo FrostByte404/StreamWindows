@@ -61,6 +61,19 @@ export async function start(visible) {
         !w.doc.querySelector(".vc-sw-controls")), "Launcher lost without floating bar");
     return [stream, camera];
 }
+export async function applyPair(overlay) {
+    await click("Layouts");
+    const name = overlay ? "Camera over stream" : "Side by side";
+    await click(overlay ? "Apply camera overlay" : "Apply side by side");
+    await until(() => model.status.startsWith("Applied " + name) || model.status.startsWith("Could not"),
+        "Built-in layout did not finish");
+    if (!model.status.startsWith("Applied " + name)) throw Error("Built-in layout failed: " + name);
+    await click("Streams");
+    await until(() => card("Camera 11"), "Camera card missing after layout");
+    await until(() => !!document.querySelector('.vc-sw-feed[data-overlay="Bottom right"]') === overlay,
+        "The monitor map did not reflect the camera layout");
+}
+
 export async function loseRow() {
     state.missingParticipant = share("11");
     rtc.emit();

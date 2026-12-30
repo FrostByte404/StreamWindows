@@ -216,6 +216,23 @@ async function exercise() {
         await wait(5200);
         result.tile = verifyTile(area, [stream, camera].map(painted));
         checkVisibility();
+        if (visible) {
+            await run("applyPair(true)");
+            assert.ok(camera.isAlwaysOnTop(), "Camera overlay lost its pin");
+            const checkCorner = () => {
+                const a = stream.getBounds(), b = camera.getBounds();
+                return b.width < a.width / 2 && b.height < a.height / 2 &&
+                    Math.abs(a.x + a.width - b.x - b.width) <= 2 && Math.abs(a.y + a.height - b.y - b.height) <= 2;
+            };
+            await until(checkCorner, "Camera not in the bottom right corner");
+            const a = stream.getBounds();
+            stream.setBounds({ ...a, width: a.width - 64, height: a.height - 48 });
+            await until(checkCorner, "Camera did not follow the resized share");
+            above(camera, stream);
+            await run("applyPair(false)");
+            await until(() => !camera.isAlwaysOnTop(), "Side by side kept the automatic camera pin");
+            verifyTile(area, [stream, camera].map(painted), "side by side");
+        }
         passed("tile");
         if (visible) {
             const fullListeners = stream.listenerCount("enter-full-screen");

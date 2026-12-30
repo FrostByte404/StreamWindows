@@ -279,7 +279,20 @@
         background: #151839;
         color: white;
     }
-    & .vc-sw-feed:only-child, & .vc-sw-vacant { grid-column: 1/-1; }
+    & .vc-sw-feed:only-child, & .vc-sw-vacant,
+    & .vc-sw-screen:has([data-overlay]) > .vc-sw-feed { grid-column: 1/-1; }
+    & .vc-sw-feed[data-overlay] {
+        position: absolute;
+        width: 29%;
+        aspect-ratio: 16 / 9;
+        border: 1px solid var(--sw-accent);
+        z-index: 1;
+    }
+    & .vc-sw-feed[data-overlay] > span { display: none; }
+    & .vc-sw-feed[data-overlay^="Top"] { top: 5px; }
+    & .vc-sw-feed[data-overlay^="Bottom"] { bottom: 5px; }
+    & .vc-sw-feed[data-overlay$="left"] { left: 5px; }
+    & .vc-sw-feed[data-overlay$="right"] { right: 5px; }
     & .vc-sw-scene, & .vc-sw-feed canvas { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; }
     & .vc-sw-scene {
         background: linear-gradient(#4735af, #d771b6 32%, #ffb18f 56%, #ffce90 63%, #c579ca 75%, #6247bb);
@@ -406,6 +419,53 @@
 }
 
 #vc-stream-windows-manager {
+    & .vc-sw-builtins { margin: 14px 0 20px; }
+    & .vc-sw-builtins > .vc-sw-actions { justify-content: space-between; }
+    & .vc-sw-pairs {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(min(274px, 100%), 1fr));
+        gap: 12px;
+        margin-top: 10px;
+    }
+    & .vc-sw-pairs .vc-sw-card {
+        display: flex;
+        flex-direction: column;
+        gap: 8px;
+        min-width: 0;
+        margin: 0;
+    }
+    & .vc-sw-pairs label {
+        display: grid;
+        grid-template-columns: 62px minmax(0, 1fr);
+        align-items: center;
+        font-size: 13px;
+        gap: 6px;
+    }
+    & .vc-sw-pairs label + label { margin-top: 8px; }
+    & .vc-sw-pairs select { min-width: 0; text-overflow: ellipsis; }
+    & .vc-sw-pairs button { margin-top: auto; }
+    & .vc-sw-pair-art {
+        position: relative;
+        display: flex;
+        gap: 3px;
+        border-radius: 7px;
+        overflow: hidden;
+        height: 96px;
+        background: var(--sw-bg);
+    }
+    & .vc-sw-pair-art span { position: relative; flex: 1; }
+    & .vc-sw-pair-art[data-corner] span + span {
+        position: absolute;
+        width: 76px;
+        height: 43px;
+        border: 2px solid var(--sw-accent);
+        border-radius: 6px;
+        overflow: hidden;
+    }
+    & [data-corner^="Top"] span + span { top: 4px; }
+    & [data-corner^="Bottom"] span + span { bottom: 4px; }
+    & [data-corner$="left"] span + span { left: 4px; }
+    & [data-corner$="right"] span + span { right: 4px; }
     & .vc-sw-displays {
         display: grid;
         grid-template-columns: repeat(auto-fit, minmax(min(100%, 170px), 1fr));

@@ -66,7 +66,7 @@ async function readDesktop(api: NonNullable<ReturnType<typeof desktop>>, serial:
             if (tracked.get(key) !== entry || transitioning.has(w)) continue;
             const before = nativeWindows.get(w), after = states.get(key);
             if (before?.full !== after?.full || before?.pinned !== after?.pinned || before?.minimized !== after?.minimized ||
-                before?.display !== after?.display) changed = true;
+                before?.display !== after?.display || before?.overlay !== after?.overlay) changed = true;
             if (after) {
                 const screen = desktopAreas?.find(a => displayIds.get(a) === after.display);
                 const observed = rendererBounds(w);
@@ -107,6 +107,13 @@ function pendingPin(w: Window) {
     const request = pinRequests.get(w);
     if (request?.session === generation && request.doc === liveDocument(w)) return request.value;
 }
+// A camera pinned by the overlay should not cover other apps after a
+// switch to Side by side. A manual pin or a saved layout takes ownership.
+let overlayPins = new WeakSet<Window>();
+export function independentPin(t: Tile) {
+    const w = getWindow(t);
+    return !(w && overlayPins.has(w)) && isPinned(t, w);
+}
 export function isPinned(t: Tile, w = getWindow(t)) {
     return (w && (pendingPin(w) ?? nativeWindows.get(w)?.pinned)) ?? storePin(t) ?? pinned.get(t.key) ?? false;
 }
@@ -115,7 +122,8 @@ export function isPinned(t: Tile, w = getWindow(t)) {
 export function onPinRequest(key: string, value: boolean) {
     const entry = tracked.get(key);
     // A drop can precede the first snapshot that reports the attachment.
-    if (!enabled || !profile.options.snap || typeof value !== "boolean" || !entry?.tile.camera ||
+    if (!enabled || typeof value !== "boolean" || !entry?.tile.camera ||
+        (!profile.options.snap && !overlayPins.has(entry.w) && !nativeWindows.get(entry.w)?.overlay) ||
         getWindow(entry.tile) !== entry.w || !nativeWindows.has(entry.w) || pendingPin(entry.w) === value) return;
     setPin(entry.tile, value, true);
 }
@@ -130,6 +138,7 @@ export function setPin(t: Tile, value: boolean, fromDiscord = false) {
         return false;
     };
     const before = isPinned(t, w);
+    overlayPins.delete(w);
     pinRequests.set(w, request);
     pinned.set(t.key, value);
     const sent = fromDiscord || requestPin(t, value);
@@ -466,7 +475,7 @@ export function placeTile(w: Window, cell: Area, screen: Area, request?: LayoutR
     const api = desktop(), state = nativeWindows.get(w);
     if (api?.split && id != null && state?.area &&
         (state.supportsStreamWindowSplit || state.observed.width > state.area.width || state.observed.height > state.area.height)) {
-        const split = gridCell && gridCell.count <= maxGridCount ? gridCell : templateSplit(screen, cell);
+        const split = gridCell && gridCell.count <= maxGridCount ? gridCell : templateSplit(screen, cell, !!api.dockCamera);
         if (split) {
             if (!beginPlacement(w, target)) {
                 finish(false);
@@ -582,7 +591,9 @@ export function putSlot(t: Tile, slot: Slot, position = true, request?: LayoutRe
         if (valid(slot.screen)) positionOnDisplay(w, slot, monitors(), request);
         else placeTile(w, slot.area, windowArea(w), request);
     } else request?.complete(false);
+    const automatic = request?.overlayCamera === t.key && !independentPin(t);
     setPin(t, slot.pin);
+    if (automatic) overlayPins.add(w);
 }
 // Keep temporary fallback positions separate from the preferred display.
 type Placement = Pick<Slot, "screen" | "area">;
@@ -811,6 +822,7 @@ export function invalidateScan() { scan++; }
 export function resetDisplays() {
     void desktop()?.detach?.().catch(() => {});
     displays = desktopAreas = undefined;
+    overlayPins = new WeakSet();
     scan++;
     scanning = undefined;
     nextScan = 0;

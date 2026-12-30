@@ -90,8 +90,8 @@ export async function waitForSample(sample, accepts, label, delay) {
 
 // For two 16:9 videos the larger fit switches orientation at 16:9.
 // Check all four edges of each half independently of the plugin's grid code.
-export function verifyTile(area, windows) {
-    const columns = area.width * 9 >= area.height * 16;
+export function verifyTile(area, windows, layout = "auto") {
+    const columns = layout === "side by side" || area.width * 9 >= area.height * 16;
     const origin = columns ? "x" : "y", dimension = columns ? "width" : "height";
     const half = Math.round(area[dimension] / 2);
     const cells = [

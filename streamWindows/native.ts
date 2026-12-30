@@ -3,7 +3,7 @@
 // code or a free-standing BrowserWindow ID from the renderer.
 import { BrowserWindow, type IpcMainInvokeEvent, screen, type WebContents } from "electron";
 
-import { type Area, grid, maxGridCount, type Split, template, valid } from "./layout";
+import { type Area, type CameraCorner, cameraCorners, grid, maxGridCount, type Split, template, valid } from "./layout";
 import type { DesktopWindow } from "./windowState";
 
 const prefix = "DISCORD_CALL_TILE_POPOUT_";
@@ -192,6 +192,8 @@ export function manager(event: IpcMainInvokeEvent, open: boolean, keys: string[]
 type CameraSnap = {
     streams: Map<BrowserWindow, string>;
     stream?: BrowserWindow;
+    layout?: CameraCorner;
+    dock(stream: BrowserWindow, streamKey: string, corner: CameraCorner): boolean;
     gesture?: "move" | "resize";
     lift?: () => void;
     borrowed?: boolean;
@@ -283,7 +285,10 @@ function watchCamera(parent: WebContents, key: string, camera: BrowserWindow, st
         const source = camera.getBounds();
         const closest = nearestCorner(source, state.streams, current);
         if (!closest) return;
-        const { stream, streamKey, right, bottom } = closest;
+        attach(closest.stream, closest.streamKey, closest.right, closest.bottom);
+    }
+    function attach(stream: BrowserWindow, streamKey: string, right: boolean, bottom: boolean) {
+        const source = camera.getBounds();
         let placing = false;
         let expected = source;
         const moved = () => {
@@ -380,6 +385,7 @@ function watchCamera(parent: WebContents, key: string, camera: BrowserWindow, st
         function unlink(transfer = false) {
             release = undefined;
             state.stream = undefined;
+            state.layout = undefined;
             // A share can shrink between two snapshots. The last bounds we
             // applied distinguish a drag away from a manual camera resize.
             state.detachment = ++detachment;
@@ -403,10 +409,19 @@ function watchCamera(parent: WebContents, key: string, camera: BrowserWindow, st
             "always-on-top-changed": cameraPinChanged, restore: restored, "leave-full-screen": restored,
             move: moved, resize: moved
         });
-        restored();
+        // A layout has already verified both cells, including frame corrections.
+        if (state.layout) lift();
+        else restored();
     }
     const state: CameraSnap = {
         streams,
+        dock(stream, streamKey, corner) {
+            if (state.gesture) return false;
+            release?.();
+            state.layout = corner;
+            attach(stream, streamKey, corner.endsWith("right"), corner.startsWith("Bottom"));
+            return state.stream === stream;
+        },
         settlePin,
         dispose() {
             release?.();
@@ -420,29 +435,34 @@ function watchCamera(parent: WebContents, key: string, camera: BrowserWindow, st
     return state;
 }
 
+function cameraGroup(parent: WebContents) {
+    const existing = cameraSnaps.get(parent);
+    if (existing) return existing.cameras;
+    const cameras = new Map<BrowserWindow, CameraSnap>();
+    const stop = () => {
+        unwatch();
+        cameras.forEach(item => item.dispose());
+        cameraSnaps.delete(parent);
+    };
+    const unwatch = onRendererEnd(parent, stop);
+    cameraSnaps.set(parent, { cameras, stop });
+    return cameras;
+}
+
 function syncCameraSnaps(parent: WebContents, windows: Map<string, BrowserWindow | null>, cameras: string[]) {
-    if (!Array.isArray(cameras) || !cameras.length || cameras.some(k => typeof k !== "string" || !k.startsWith(prefix)))
+    if (!Array.isArray(cameras) || cameras.some(k => typeof k !== "string" || !k.startsWith(prefix)))
         return stopCameraSnaps(parent);
     const keys = new Set(cameras);
+    const active = cameraSnaps.get(parent)?.cameras;
+    if (!keys.size && !active) return;
     const streams = new Map<BrowserWindow, string>(), webcams = new Map<BrowserWindow, string>();
     for (const [key, win] of windows) {
         if (!win) continue;
-        if (keys.has(key)) webcams.set(win, key);
+        if (keys.has(key) || active?.get(win)?.layout) webcams.set(win, key);
         else streams.set(win, key);
     }
     if (!streams.size || !webcams.size) return stopCameraSnaps(parent);
-    let snaps = cameraSnaps.get(parent)?.cameras;
-    if (!snaps) {
-        const active = new Map<BrowserWindow, CameraSnap>();
-        const stop = () => {
-            unwatch();
-            active.forEach(item => item.dispose());
-            cameraSnaps.delete(parent);
-        };
-        const unwatch = onRendererEnd(parent, stop);
-        cameraSnaps.set(parent, { cameras: active, stop });
-        snaps = active;
-    }
+    const snaps = cameraGroup(parent);
     for (const [cam, item] of snaps) if (!webcams.has(cam)) {
         item.dispose();
         snaps.delete(cam);
@@ -450,13 +470,30 @@ function syncCameraSnaps(parent: WebContents, windows: Map<string, BrowserWindow
     for (const [cam, key] of webcams) {
         const existing = snaps.get(cam);
         if (existing && (!existing.stream || streams.has(existing.stream))) {
-            existing.streams = streams;
+            existing.streams = keys.has(key) ? streams : new Map();
             existing.settlePin();
             continue;
         }
         existing?.dispose();
-        snaps.set(cam, watchCamera(parent, key, cam, streams));
+        if (keys.has(key)) snaps.set(cam, watchCamera(parent, key, cam, streams));
+        else snaps.delete(cam);
     }
+}
+
+// Unlike a drag, an explicit layout can follow a share with Snap to edges off.
+// Validate both windows again after the asynchronous placement checks.
+export function dockCamera(event: IpcMainInvokeEvent, key: string, id: number, streamKey: string, streamId: number, corner: CameraCorner) {
+    if (key === streamKey || !cameraCorners.includes(corner)) return false;
+    const camera = target(event, key, id), stream = target(event, streamKey, streamId);
+    if (!available(camera) || !available(stream) || camera.isMaximized() || camera.getParentWindow() || !camera.isAlwaysOnTop()) return false;
+    const snaps = cameraGroup(event.sender);
+    if (snaps.has(stream) || [...snaps.values()].some(s => s.stream === camera)) return false;
+    let state = snaps.get(camera);
+    if (!state) {
+        state = watchCamera(event.sender, key, camera, new Map());
+        snaps.set(camera, state);
+    }
+    return state.dock(stream, streamKey, corner);
 }
 
 export function snapshot(event: IpcMainInvokeEvent, keys: string[], cameras: string[] = []) {
@@ -464,6 +501,10 @@ export function snapshot(event: IpcMainInvokeEvent, keys: string[], cameras: str
     const parent = parentOf(event);
     observe(parent);
     const matches = keys.length ? match(parent, keys) : new Map<string, BrowserWindow | null>();
+    // With edge snapping off, a drag can retire the last layout watcher.
+    // Keep its final resize baseline for this snapshot, without keeping listeners.
+    const active = cameraSnaps.get(parent)?.cameras;
+    const retiring = !cameras?.length && active?.size ? new Map(active) : undefined;
     syncCameraSnaps(parent, matches, cameras);
     for (const [key, win] of matches) {
         if (!win) continue;
@@ -478,13 +519,13 @@ export function snapshot(event: IpcMainInvokeEvent, keys: string[], cameras: str
         if (edge && !full && !minimized && (!framed || Math.abs(edge.width - rect.width) > 1 || Math.abs(edge.height - rect.height) > 1))
             releaseEdge(win);
         const border = framed ? origin.border : 0;
-        const snap = cameraSnaps.get(parent)?.cameras.get(win);
+        const snap = cameraSnaps.get(parent)?.cameras.get(win) ?? retiring?.get(win);
         windows.push({
             key, id: win.id, ...(supportsStreamWindowSplit && { supportsStreamWindowSplit }),
             ...(border && { splitBorder: border }), full, pinned: !snap?.borrowed && win.isAlwaysOnTop(), minimized,
             // Suppress automatic aspect correction until a native resize ends.
             // During a move the grip still needs to see a manual drag.
-            ...(snap?.stream && snap.gesture !== "move" ? { attached: true } : snap?.detachedFrom && { detachedFrom: snap.detachedFrom, detachment: snap.detachment }),
+            ...(snap?.stream && snap.gesture !== "move" ? { attached: true, overlay: snap.layout } : snap?.detachedFrom && { detachedFrom: snap.detachedFrom, detachment: snap.detachment }),
             display: screen.getDisplayMatching(rect).id,
             area: { left: rect.x - border, top: rect.y, width: rect.width + 2 * border, height: rect.height + border }
         });
