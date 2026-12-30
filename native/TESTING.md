@@ -58,6 +58,8 @@ Switch tabs quickly in both directions. Check that the purple highlight settles 
 
 Open **Settings** from both tabs. Check that the background dims and the panel settles without a scrollbar flash. Switch between **General** and **Shortcuts** with the mouse and arrow keys. In a narrow window, check that the category buttons stay in their columns. Press **Escape** during opening and reopen immediately. Check that focus returns to the gear and your draft survives. With Windows animations off, categories and switches should change immediately.
 
+With two videos, narrow the manager and check that each display selector stays beside its window controls. Open **More** on the last card using **↓**. Verify that the menu stays on screen, the rows stay put and **Escape** returns focus to the same button. Move a window to another display and check the hint when **Tile windows** becomes unavailable. With the mixer off, open **Audio settings** directly from **Streams**. Check that this leaves the mixer off. In **Shortcuts**, click **Reset shortcuts** once and press **Escape**. Verify that the bindings stay unchanged.
+
 In the percentage editor, check that the blurred header ignores clicks and that Tab and Shift+Tab stay in the active controls. Check **Undo placement**, then use **×** or **Escape** to return to Layouts and try Settings again.
 
 From **Streams**, dismiss the manager by clicking the dimmed background, using **×** and pressing **Escape**. It should disappear immediately and stay open if you reopen it during Discord’s exit animation. Check that the first dismissal closes Settings and that an unfinished design still prompts before discard.

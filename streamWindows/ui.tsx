@@ -32,6 +32,30 @@ function Row({ title, hint, children }: { title: string; hint?: string; children
     );
 }
 
+function ConfirmAction({ label, confirm, onConfirm }: { label: string; confirm: string; onConfirm(): void; }) {
+    const [pending, setPending] = useState(false);
+    const trigger = React.useRef<HTMLButtonElement>(null);
+    React.useLayoutEffect(() => {
+        if (pending) trigger.current?.parentElement?.scrollIntoView?.({ block: "nearest" });
+    }, [pending]);
+    function cancel() {
+        setPending(false);
+        trigger.current?.focus();
+    }
+    return <div className="vc-sw-actions" onBlur={e => {
+        if (!e.currentTarget.contains(e.relatedTarget)) setPending(false);
+    }} onKeyDown={e => {
+        if (pending && e.key === "Escape") {
+            e.stopPropagation();
+            e.preventDefault();
+            cancel();
+        }
+    }}>
+        <button ref={trigger} onClick={() => setPending(!pending)}>{pending ? "Cancel" : label}</button>
+        {pending && <button className="vc-sw-danger" onClick={() => { cancel(); onConfirm(); }}>{confirm}</button>}
+    </div>;
+}
+
 function Toggle({ model, option, label, hint, requires }: Props & {
     option: Parameters<Model["changeSetting"]>[0]; label: string; hint: string; requires?: "borderless";
 }) {
@@ -61,8 +85,9 @@ function VolumeSlider({ model, tile, level, onDragging }: StreamProps & {
         if (release.current) stop(false);
     }, [tile.key, onDragging]);
 
-    return <input type="range" min={0} max={200} value={Math.round(level)}
-        style={onDragging ? undefined : { backgroundSize: Math.round(level) / 2 + "% 5px, 100% 5px" }}
+    return <input type="range" min={0} max={200} value={Math.round(level)} aria-valuetext={Math.round(level) + "%"}
+        title="Stream volume · 0–200%"
+        style={onDragging ? undefined : { backgroundSize: "2px 11px, " + Math.round(level) / 2 + "% 5px, 100% 5px" }}
         aria-label={onDragging ? "Stream volume" : "Volume for " + model.titleFor(tile.ownerId)}
         onPointerDown={e => {
             e.currentTarget.setPointerCapture(e.pointerId);
@@ -86,6 +111,8 @@ function Volume({ model, tile, value }: StreamProps & { value?: number; }) {
                 title="Reset volume to 100%" disabled={value === 100 && !model.mixing}
                 onClick={() => model.act(() => model.changeLevel(tile, 100))}><span>{Math.round(value)}%</span></button>
             <button aria-pressed={solo} disabled={model.channelCount < 2 || (!value && !model.mixing)}
+                title={model.channelCount < 2 ? "Solo needs two shares with independent audio."
+                    : solo ? "Restore the previous mix" : value || model.mixing ? "Silence the other shares" : "Restore this share first"}
                 onClick={() => model.act(() => model.mixMode(tile))}>{solo ? "End solo" : "Solo"}</button>
         </div>
     );
@@ -109,7 +136,8 @@ const symbols = {
     fullscreen: "M4 9V4h5m6 0h5v5m0 6v5h-5m-6 0H4v-5",
     restore: "M9 4v5H4m16 0h-5V4m0 16v-5h5M4 15h5v5",
     mute: "M3 9h4l5-5v16l-5-5H3zM16 10l5 5m0-5-5 5",
-    volume: "M3 9h4l5-5v16l-5-5H3zM16 9q3 3 0 6m3-9q6 6 0 12"
+    volume: "M3 9h4l5-5v16l-5-5H3zM16 9q3 3 0 6m3-9q6 6 0 12",
+    more: "M5 12h.2M12 12h.2M19 12h.2"
 };
 
 function Icon({ icon }: { icon: keyof typeof symbols; }) {
@@ -157,7 +185,7 @@ function inlineVideo(doc: Document, tile: Tile) {
 
 function VideoStats({ model, tile, w }: StreamProps & { w?: Window; }) {
     const line = React.useRef<HTMLElement>(null);
-    const unavailable = "Video stats unavailable";
+    const unavailable = "stats unavailable";
     const [text, setText] = useState(unavailable);
     React.useEffect(() => {
         const owner = line.current?.ownerDocument.defaultView;
@@ -172,7 +200,7 @@ function VideoStats({ model, tile, w }: StreamProps & { w?: Window; }) {
             const video = w ? doc && popoutVideo(doc) : inlineVideo(owner.document, tile);
             if (!video || video.readyState < 2 || !video.videoWidth || !video.videoHeight || video.ended)
                 return setText(unavailable);
-            const size = "Video " + video.videoWidth + " × " + video.videoHeight;
+            const size = video.videoWidth + " × " + video.videoHeight;
             if (video.paused) return setText(size + " · Paused");
             let rate = "—";
             try {
@@ -191,7 +219,10 @@ function VideoStats({ model, tile, w }: StreamProps & { w?: Window; }) {
         const timer = owner.setInterval(sample, 1000);
         return () => owner.clearInterval(timer);
     }, [model, tile.key, tile.participantId, w]);
-    return <small ref={line} className="vc-sw-stats" title={"Video resolution and playback rate: " + text}>{text}</small>;
+    return <small ref={line} className="vc-sw-stats" data-unavailable={text === unavailable || undefined}
+        title={text === unavailable ? "Try grid view or pop out the video to check playback." : "Video resolution and playback rate: " + text}>
+        <span>Video </span>{text}
+    </small>;
 }
 
 function Landscape({ cool }: { cool: boolean; }) {
@@ -383,7 +414,8 @@ function MonitorMap({ model: m, tiles, screens, windows, locations, selected, bl
                     {sources.slice(0, 4).map(i => {
                         const source = tiles[i], win = windows[i]!;
                         const overlay = source.camera && sources.length === 2 ? m.overlayCorner(win) : undefined;
-                        return <span className="vc-sw-feed" key={source.key} data-overlay={overlay}>
+                        return <span className="vc-sw-feed" key={source.key} data-overlay={overlay}
+                            data-selected={sources.length > 1 && i === selected || undefined}>
                             <Thumbnail model={m} w={win} camera={source.camera} cool={i % 2 === 1} />
                             <span><SourceIcon camera={source.camera} /><span>{m.titleFor(m.slotOwner(source))}</span>
                                 {m.isPinned(source, win) && <svg width="13" height="13" viewBox="0 0 24 24" fill="currentColor" stroke="currentColor" aria-label="Pinned"><path d={symbols.pin} /></svg>}
@@ -412,6 +444,66 @@ type CardProps = StreamProps & { index: number; selected: boolean; select(key: s
 
 type CardState = { area?: Area; name: string; level?: number; hasDefault: boolean; savedLevel: boolean; };
 
+// A native popover escapes the scrolling video list and handles outside clicks.
+function MoreActions({ name, index, children }: { name: string; index: number; children: ReactNode; }) {
+    const id = "vc-sw-actions-" + index;
+    const list = React.useRef<HTMLDivElement>(null);
+    const trigger = React.useRef<HTMLButtonElement>(null);
+    const target = React.version?.startsWith("18.") ? { popovertarget: id } : { popoverTarget: id };
+    // A top-layer popover can keep accepting Enter after its row scrolls out of view.
+    React.useEffect(() => {
+        const menu = list.current, button = trigger.current;
+        const Observer = button?.ownerDocument.defaultView?.IntersectionObserver;
+        if (!menu || !button || !Observer) return;
+        let observer: IntersectionObserver | undefined;
+        const track = () => {
+            observer?.disconnect();
+            if (!menu.matches(":popover-open")) return;
+            observer = new Observer(([entry]) => {
+                if (entry.intersectionRatio >= .5 || !menu.matches(":popover-open")) return;
+                menu.hidePopover();
+                if (button === button.ownerDocument.activeElement)
+                    button.closest<HTMLElement>('[role="dialog"]')?.focus({ preventScroll: true });
+            }, { threshold: .5 });
+            observer.observe(button);
+        };
+        menu.addEventListener("toggle", track);
+        return () => {
+            menu.removeEventListener("toggle", track);
+            observer?.disconnect();
+        };
+    }, []);
+    return <div className="vc-sw-more" onBlur={e => {
+        if (e.relatedTarget && !e.currentTarget.contains(e.relatedTarget)) list.current?.hidePopover?.();
+    }} onKeyDown={e => {
+        const menu = list.current;
+        if (!menu?.showPopover) return;
+        if (e.key === "Escape" && menu.matches(":popover-open")) {
+            e.preventDefault();
+            e.stopPropagation();
+            menu.hidePopover();
+            trigger.current?.focus();
+        }
+        if (e.key !== "ArrowDown" && e.key !== "ArrowUp") return;
+        e.preventDefault();
+        e.stopPropagation();
+        if (!menu.matches(":popover-open")) trigger.current?.click();
+        const buttons = [...menu.querySelectorAll<HTMLButtonElement>("button:enabled")];
+        const current = buttons.findIndex(b => b === e.target);
+        const step = e.key === "ArrowDown" ? 1 : -1;
+        const next = current < 0 ? (step === 1 ? 0 : -1) : (current + step) % buttons.length;
+        buttons.at(next)?.focus();
+    }}>
+        <button ref={trigger} type="button" className="vc-sw-icon" {...target} aria-label={"More actions for " + name} title="More actions">
+            <Icon icon="more" />
+        </button>
+        <div id={id} ref={list} popover="auto" role="group" tabIndex={-1} aria-label={name + " actions"}
+            onClickCapture={e => { if ((e.target as Element).closest("button:enabled")) e.currentTarget.hidePopover?.(); }}>
+            {children}
+        </div>
+    </div>;
+}
+
 function StreamCard({ tile, model: m, index, selected, select, w, screens, display, single, canFocus, outside,
     area, name, level, hasDefault, savedLevel }: CardProps & CardState) {
     const focused = m.focused === tile.key;
@@ -422,7 +514,7 @@ function StreamCard({ tile, model: m, index, selected, select, w, screens, displ
     return (
         <div className="vc-sw-card vc-sw-video" role="group" aria-label={name}>
             <div className="vc-sw-row">
-                <button className="vc-sw-source" aria-label={"Select " + name} aria-pressed={selected}
+                <button className="vc-sw-source" aria-label={"Select " + name} aria-pressed={selected} aria-busy={!w && outside || undefined}
                     aria-describedby={"vc-sw-info-" + index}
                     title={"Select " + name + " on the monitor map"} onClick={() => select(tile.key)}>
                     <SourceIcon camera={tile.camera} />
@@ -441,6 +533,10 @@ function StreamCard({ tile, model: m, index, selected, select, w, screens, displ
                     </svg>
                     <select className="vc-sw-display" aria-label={(w ? "Move " : "Pop out ") + name + " to display"} value=""
                         disabled={!!w && !m.movable(w)} aria-disabled={!w && outside || undefined}
+                        onMouseDown={e => { if (!w && outside) e.preventDefault(); }}
+                        onKeyDown={e => {
+                            if (!w && outside && e.key !== "Escape" && e.key !== "Tab") e.preventDefault();
+                        }}
                         onChange={e => {
                             if (!w && outside) return;
                             const value = e.currentTarget.value;
@@ -448,7 +544,8 @@ function StreamCard({ tile, model: m, index, selected, select, w, screens, displ
                             const s = value && screens[Number(value)];
                             if (s) m.act(() => m.sendToDisplay(tile, s, w));
                         }}>
-                        <option value="" disabled>{display ? "Display " + (screens.indexOf(display) + 1) : w ? "Move to…" : "Open on…"}</option>
+                        <option value="" disabled>{display ? "Display " + (screens.indexOf(display) + 1)
+                            : w ? "Move to…" : outside ? "Opening…" : "Open on…"}</option>
                         {screens.map((s, i) => (
                             <option key={i} value={i} disabled={!w && outside}>Display {i + 1} · {s.width} × {s.height} · {s.left}, {s.top}</option>
                         ))}
@@ -461,23 +558,21 @@ function StreamCard({ tile, model: m, index, selected, select, w, screens, displ
                 </> : m.opening(tile) ? <button onClick={() => m.act(() => m.run("return", tile))}>Cancel</button>
                     : <button className={single ? "vc-sw-primary" : undefined} disabled={outside}
                         onClick={() => m.act(() => m.run("open", tile))}>Pop out</button>}
-                {(w || level != null) && <details className="vc-sw-more">
-                    <summary aria-label={"More actions for " + name}>More</summary>
-                    <div className="vc-sw-actions">
-                        {w && <>
-                            <button aria-pressed={focused} disabled={!focused && !canFocus}
-                                title={!focused && !canFocus ? "Focus needs room for two windowed videos on this display." : undefined}
-                                onClick={() => m.act(() => m.focusMode(tile))}>{focused ? "Exit focus" : "Focus mode"}</button>
-                            <button onClick={() => w.focus()}>Bring forward</button>
-                            <button onClick={() => m.act(() => m.saveDefault(tile))}>
-                                {hasDefault ? "Update default" : "Set default"}
-                            </button>
-                        </>}
-                        {level != null && <button disabled={m.mixing} onClick={() => m.act(() => m.saveLevel(tile))}>
-                            {savedLevel ? "Update level" : "Save level"}
-                        </button>}
-                    </div>
-                </details>}
+                {(w || level != null) && <MoreActions name={name} index={index}>
+                    {w && <>
+                        <button aria-pressed={focused} disabled={!focused && !canFocus}
+                            aria-describedby={!focused && !canFocus ? "vc-sw-focus-" + index : undefined}
+                            onClick={() => m.act(() => m.focusMode(tile))}>{focused ? "Exit focus" : "Focus mode"}</button>
+                        {!focused && !canFocus && <small id={"vc-sw-focus-" + index}>Make room for two windows on this display.</small>}
+                        <button onClick={() => w.focus()}>Bring forward</button>
+                        <button onClick={() => m.act(() => m.saveDefault(tile))}>
+                            {hasDefault ? "Update default" : "Set default"}
+                        </button>
+                    </>}
+                    {level != null && <button disabled={m.mixing} onClick={() => m.act(() => m.saveLevel(tile))}>
+                        {savedLevel ? "Update level" : "Save level"}
+                    </button>}
+                </MoreActions>}
             </div>
         </div>
     );
@@ -501,10 +596,10 @@ function Card(props: CardProps) {
     ]);
 }
 
-function Streams({ model: m, design }: Props & { design(): void; }) {
+function Streams({ model: m, design, audio }: Props & { design(): void; audio?(trigger: HTMLButtonElement): void; }) {
     const [selection, select] = useState("");
     const tiles = m.visibleTiles;
-    const { windows, count, outside, canOpen, canReturn, canTile, focusable } = m.windowActions(tiles);
+    const { windows, count, outside, canOpen, canReturn, canTile, movableCount, focusable } = m.windowActions(tiles);
     const screens = m.monitors(windows);
     const locations = windows.map(w => w && m.displayFor(m.windowArea(w), screens));
     const selected = Math.max(0, tiles.findIndex(t => t.key === selection));
@@ -535,16 +630,25 @@ function Streams({ model: m, design }: Props & { design(): void; }) {
             </div>
             <div className="vc-sw-tools">
                 <p className="vc-sw-count">{count && count === tiles.length && locations.every(Boolean)
+                    && screens.length > 1
                     ? count + (count === 1 ? " window on " : " windows on ") + new Set(locations).size + " of "
                     : tiles.length + (tiles.length === 1 ? " video" : " videos") + " · " + count + " popped out · "}
-                    {screens.length} {screens.length === 1 ? "display" : "displays"}</p>
+                    {screens.length} {screens.length === 1 ? "display" : "displays"}
+                    {count >= 2 && !canTile ? <small id="vc-sw-tile-hint">{movableCount < 2
+                        ? "Restore windows to tile them." : "Tile needs two on the same display."}</small>
+                        : tiles.length > 1 && screens.length > 1 && <small>Select a video, then a display.</small>}
+                </p>
                 {m.focused && <Row title="Focus mode" hint="Temporarily arranged on one display.">
                     <button onClick={() => m.act(m.endFocus)}>Restore windows</button>
                 </Row>}
                 {m.mixing ? <button onClick={() => m.act(m.restoreMix)}><Icon icon="volume" />Restore mix</button>
-                    : m.options.audio && m.channelCount > 0 && <button onClick={() => m.act(() => m.mixMode())}><Icon icon="mute" />Mute all streams</button>}
+                    : m.options.audio && m.channelCount > 0
+                        ? <button onClick={() => m.act(() => m.mixMode())}><Icon icon="mute" />Mute all streams</button>
+                        : audio && tiles.some(t => !t.camera) && <button key="audio-settings" aria-haspopup="dialog" onClick={e => audio(e.currentTarget)}>
+                            <Icon icon="Audio" />Audio settings
+                        </button>}
                 <div className="vc-sw-actions">
-                    <IconButton icon="displays" label="Find displays" onClick={() => void m.detectDisplays()} />
+                    <button onClick={() => void m.detectDisplays()}><Icon icon="displays" />Find displays</button>
                     {(["home", "return", "open", "grid"] as const).map(id => {
                         const available = id === "return" ? canReturn : id === "open" ? tiles.length > 1 && canOpen
                             : count >= (id === "grid" ? 2 : 1);
@@ -552,7 +656,7 @@ function Streams({ model: m, design }: Props & { design(): void; }) {
                         const primary = id === "open" || (id === "grid" && !canOpen && canTile);
                         const disabled = id === "grid" && !canTile;
                         return <button key={id} className={primary ? "vc-sw-primary" : undefined}
-                            disabled={disabled} title={disabled ? "Put two windowed videos on the same display to tile them." : undefined}
+                            disabled={disabled} aria-describedby={disabled ? "vc-sw-tile-hint" : undefined}
                             onClick={() => m.act(() => m.run(id))}><Icon icon={id} />{m.labels[id]}</button>;
                     })}
                 </div>
@@ -890,7 +994,7 @@ function LayoutRow({ model: m, preset, edit, share, screens }: Props & { screens
                             (partial.skipped ? `Skipped ${partial.skipped} open ${partial.skipped === 1 ? "window" : "windows"}. ` : "") +
                             "Cancel to keep the original."}
                     </span>}
-                    <button onClick={commit}>{partial ? (fewer ? "Save fewer windows" : "Save partial layout")
+                    <button className="vc-sw-danger" onClick={commit}>{partial ? (fewer ? "Save fewer windows" : "Save partial layout")
                         : confirm === "update" ? "Replace layout" : "Delete layout"}</button>
                     {/* Reuse the initiating button so keyboard focus stays on Cancel and returns with it. */}
                     <button key={confirm === "delete" ? "delete" : "update"} onClick={() => setConfirm(null)}>Cancel</button>
@@ -900,7 +1004,7 @@ function LayoutRow({ model: m, preset, edit, share, screens }: Props & { screens
                     <button onClick={() => edit({ slots: preset.slots, name: preset.name.slice(0, 31) + " copy" })}>Duplicate</button>
                     <button onClick={() => share(m.exportLayout(preset.slots))}>Export</button>
                     <button key="update" onClick={() => setConfirm("update")}>Update</button>
-                    <button key="delete" onClick={() => setConfirm("delete")}>Delete</button>
+                    <button className="vc-sw-danger" key="delete" onClick={() => setConfirm("delete")}>Delete</button>
                 </>}
             </div>
         </div>
@@ -1001,7 +1105,8 @@ function BuiltInLayouts({ model: m, screens, design }: Props & { screens: Area[]
                         aria-label={"Pin camera at " + c} aria-pressed={corner === c} title={c}
                         onClick={() => setCorner(c)} />)}
                 </div>
-                <strong>Camera over stream{camera && cameras.length === 1 && <small>{m.titleFor(m.slotOwner(camera))}</small>}</strong>
+                <strong>Camera over stream{camera && cameras.length === 1 &&
+                    <small title={m.titleFor(m.slotOwner(camera))}>{m.titleFor(m.slotOwner(camera))}</small>}</strong>
                 {share && camera ? <div>{source("Stream", shares, share)}{cameras.length > 1 && source("Camera", cameras, camera)}</div>
                     : <small>Watch a share with a live camera to pin it over the stream.</small>}
                 <label>Corner
@@ -1072,7 +1177,7 @@ function Layouts({ model: m, draft, edit, expanded, setExpanded }: Props & Desig
                 setExpanded(list.open);
                 if (list.open) list.scrollIntoView?.({ block: "nearest" });
             }}>
-                <summary>Custom layouts</summary>
+                <summary>Custom layouts{m.profile.presets.length > 0 && <small>{m.profile.presets.length} saved</small>}</summary>
                 <p>Design a layout with custom slots or save your open windows and pins. Applying a layout turns off Auto-tile.</p>
                 <div className="vc-sw-actions">
                     <input type="text" maxLength={36} value={name} placeholder="Layout name" aria-label="Layout name"
@@ -1087,7 +1192,7 @@ function Layouts({ model: m, draft, edit, expanded, setExpanded }: Props & Desig
                 {!m.profile.friends.length && <p>Choose More → Set default on an open stream to remember its display, position and pin across calls.</p>}
                 {m.profile.friends.map(s => (
                     <Row key={s.owner} title={m.titleFor(s.owner)} hint={preferred(s)}>
-                        <button onClick={() => m.forget(s.owner)}>Forget</button>
+                        <ConfirmAction label="Forget" confirm="Remove default" onConfirm={() => m.forget(s.owner)} />
                     </Row>
                 ))}
             </details>
@@ -1119,7 +1224,7 @@ function Shortcuts({ model: m }: Props) {
                     </button>
                 </Row>
             ))}
-            <button onClick={m.resetKeys}>Reset shortcuts</button>
+            <ConfirmAction label="Reset shortcuts" confirm="Reset all shortcuts" onConfirm={m.resetKeys} />
         </>
     );
 }
@@ -1163,7 +1268,7 @@ function AudioSettings({ model: m }: Props) {
                 <h3>Saved levels</h3>
                 {m.profile.volumes.map(v => (
                     <Row key={v.owner} title={m.titleFor(v.owner)} hint={Math.round(v.level) + "%"}>
-                        <button onClick={() => m.act(() => m.forgetLevel(v.owner))}>Forget level</button>
+                        <ConfirmAction label="Forget level" confirm="Remove level" onConfirm={() => m.act(() => m.forgetLevel(v.owner))} />
                     </Row>
                 ))}
             </>}
@@ -1216,7 +1321,7 @@ function SettingsContent({ page, model: m }: Props & { page: SettingsPage; }) {
             {toggle("floating", "Floating controls", "Show controls near the bottom of each popout.")}
             <label className="vc-sw-row vc-sw-opacity" title={m.options.floating ? undefined : "Enable Floating controls to adjust opacity."}>
                 <div><strong>Control opacity</strong></div>
-                <input aria-label="Control opacity" type="range" min={40} max={100} value={m.profile.opacity} disabled={!m.options.floating}
+                <input aria-label="Control opacity" aria-valuetext={m.profile.opacity + "%"} type="range" min={40} max={100} value={m.profile.opacity} disabled={!m.options.floating}
                     onChange={e => m.opacity(e.currentTarget.valueAsNumber)} onPointerUp={m.flushOpacity} onBlur={m.flushOpacity} />
                 <span>{m.profile.opacity}%</span>
             </label>
@@ -1253,7 +1358,7 @@ const icons = {
 };
 
 function HealthNotice({ model }: Props) {
-    return <div role="alert">
+    return <div role="alert" className="vc-sw-notice">
         <strong>Stream controls paused</strong>
         <p>Discord functions unavailable · {model.health.join(", ")}</p>
         <p>Retry after Discord loads. If this continues, check for a compatible client or restore your previous build in the installer.</p>
@@ -1339,7 +1444,7 @@ function SettingsDialog({ model, initial, close }: Props & { initial: SettingsPa
                     <h3>{page}</h3>
                     <ErrorBoundary>
                         {!!model.health.length && <HealthNotice model={model} />}
-                        {model.ready ? <SettingsContent model={model} page={page} /> : !model.health.length && <p>Loading settings…</p>}
+                        {model.ready ? <SettingsContent model={model} page={page} /> : !model.health.length && <p role="status">Loading settings…</p>}
                     </ErrorBoundary>
                 </div>
             </div>
@@ -1374,6 +1479,7 @@ function ManagerPanel({ model, modalProps, dialog }: ManagerProps) {
     const [customOpen, setCustomOpen] = useState(false);
     const [settings, setSettings] = useState<SettingsPage | null>(null);
     const gear = React.useRef<HTMLButtonElement>(null);
+    const settingsTrigger = React.useRef<HTMLButtonElement | null>(null);
     const [draft, setDraft] = useState<Draft | null>(null);
     const [discard, askDiscard] = useState<"manager" | "editor" | null>(null);
     const { panel, measure } = usePanelHeight(settings ?? page);
@@ -1407,7 +1513,8 @@ function ManagerPanel({ model, modalProps, dialog }: ManagerProps) {
             model.clearStatus();
         setDraft(next);
     }
-    function showSettings(next: SettingsPage | null) {
+    function showSettings(next: SettingsPage | null, trigger?: HTMLButtonElement) {
+        if (next) settingsTrigger.current = trigger ?? gear.current;
         measure();
         model.clearStatus();
         setSettings(next);
@@ -1415,11 +1522,11 @@ function ManagerPanel({ model, modalProps, dialog }: ManagerProps) {
     React.useEffect(() => {
         if (!settings && !draft?.dirty) return;
         // Discord's own close request must dismiss the top layer first.
-        const trigger = settings && gear.current;
+        const trigger = settings && settingsTrigger.current;
         dialog.confirm = settings ? () => showSettings(null) : () => askDiscard("manager");
         return () => {
             delete dialog.confirm;
-            if (trigger?.isConnected) trigger.focus({ preventScroll: true });
+            if (trigger) (trigger.isConnected ? trigger : gear.current)?.focus({ preventScroll: true });
         };
     }, [dialog, settings, draft?.dirty]);
     const layouts = page === "Layouts" && !draft;
@@ -1461,7 +1568,7 @@ function ManagerPanel({ model, modalProps, dialog }: ManagerProps) {
                 <h1 id="vc-sw-title"><BrandIcon />Stream Manager</h1>
                 <nav aria-label="Stream Manager pages" data-sw-page={page}>
                     {mainPages.map(name => (
-                        <button key={name} title={name} aria-label={name} aria-pressed={name === page} onClick={() => select(name)}>
+                        <button key={name} aria-label={name} aria-pressed={name === page} onClick={() => select(name)}>
                             <svg aria-hidden="true" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinejoin="round" strokeLinecap="round">
                                 <path d={icons[name]} />
                             </svg>
@@ -1501,16 +1608,17 @@ function ManagerPanel({ model, modalProps, dialog }: ManagerProps) {
                         <strong>Discard your unsaved layout changes?</strong>
                         <div className="vc-sw-actions">
                             <button className="vc-sw-primary" onClick={() => { askDiscard(null); select("Layouts"); }}>Keep editing</button>
-                            <button onClick={() => {
+                            <button className="vc-sw-danger" onClick={() => {
                                 if (discard === "manager") return dialog.close();
                                 askDiscard(null);
                                 edit(null);
                             }}>Discard and close</button>
                         </div>
-                    </div> : !model.ready ? !model.health.length && <p>Loading settings…</p>
+                    </div> : !model.ready ? !model.health.length && <p role="status">Loading settings…</p>
                         : page === "Layouts" ? <Layouts model={model} draft={draft} edit={edit}
                             expanded={customOpen} setExpanded={setCustomOpen} />
-                        : <Streams model={model} design={() => { if (!draft) edit({ slots: [], name: "" }); select("Layouts"); }} />}
+                        : <Streams model={model} audio={trigger => showSettings("Audio", trigger)}
+                            design={() => { if (!draft) edit({ slots: [], name: "" }); select("Layouts"); }} />}
                 </ErrorBoundary>
             </section>
             <footer role="status" {...covered}>{model.canUndoLayout
@@ -1544,7 +1652,11 @@ const launcherCSS = `
 :where(:has(> .vc-sw-layer > .vc-sw-launch:not([data-popout]))) {position:relative}
 .vc-sw-launch[data-popout] {position:fixed; top:52px}
 .vc-sw-launch[data-popout="full"] {top:12px}
-.vc-sw-launch:hover,.vc-sw-launch:focus-visible {background:#4958cc}
+.vc-sw-launch:hover,.vc-sw-launch:focus-visible {background:#6052da}
+.vc-sw-launch:active {background:#493caf}
+@media (prefers-reduced-motion: no-preference) {
+    .vc-sw-launch {transition:background-color 120ms ease}
+}
 .vc-sw-launch:focus-visible {outline:2px solid white; outline-offset:2px}
 @media (forced-colors: active) {
     .vc-sw-launch { background:ButtonFace; color:ButtonText; border-color:ButtonText }
@@ -1723,12 +1835,12 @@ function PopoutControls({ tile, model: m, host, w }: StreamProps & { host: HTMLE
         {m.options.button && <ManagerButton model={m} host={host} w={w} />}
         {m.expanded(w) && <button id="vc-sw-enter-fullscreen" type="button"
             style={{ position: "fixed", top: "12%", left: "50%", transform: "translateX(-50%)", zIndex: 2147483647,
-                padding: "12px 18px", borderRadius: 8, color: "white", background: "#4955c9", cursor: "pointer" }}
+                padding: "10px 16px", borderRadius: 8, color: "white", background: "#6052da", cursor: "pointer" }}
             onClick={e => { e.stopPropagation(); void m.fullscreen(w, true); }}>Enter fullscreen</button>}
         {!m.config.borderless && full && <style>{m.fullscreenCSS}</style>}
         {m.config.borderless && <>
             <style>{m.borderlessCSS(m.config.compactBar, full)}</style>
-            <div id={m.grip} data-sw-idle={gripIdle} title="Drag to move this stream" />
+            <div id={m.grip} data-sw-idle={gripIdle} title={tile.camera ? "Drag to move this camera" : "Drag to move this stream"} />
         </>}
         {m.options.floating && <>
             <style>{controlsCSS}</style>
@@ -1741,7 +1853,7 @@ function PopoutControls({ tile, model: m, host, w }: StreamProps & { host: HTMLE
                         <VolumeSlider model={m} tile={tile} level={level} onDragging={setDragging} />
                         <span>{Math.round(level)}%</span>
                         <IconButton label={m.mixing ? "Restore mix" : level ? "Mute" : "Restore"}
-                            icon={level && !m.mixing ? "mute" : "volume"}
+                            icon={level ? "volume" : "mute"}
                             onClick={() => m.act(() => m.mixing ? m.restoreMix() : m.mute(tile))} />
                     </>}
                     <button onClick={() => m.act(() => m.run("return", tile))}>Return</button>
@@ -1764,20 +1876,26 @@ export function StreamSurface({ model: m, host, popout }: Props & { host: HTMLEl
 }
 
 const controlsCSS = `
-.vc-sw-controls {position:fixed;inset:auto 0 12px;margin:auto;width:max-content;max-width:96vw;z-index:2147483645;font:600 13px system-ui;color:#fff}
+.vc-sw-controls {position:fixed;inset:auto 0 12px;margin:auto;width:max-content;max-width:96vw;z-index:2147483645;font:600 13px var(--font-primary,"Segoe UI",system-ui);color:#fff}
 .vc-sw-controls,.vc-sw-controls * {pointer-events:none!important}
 /* Keep a contrast floor on white video even with a translucent control surface. */
 .vc-sw-controls {background:transparent;border-radius:12px}
 .vc-sw-controls:is(:has(:focus-visible),[data-visible="true"]) {background:rgba(19,22,32,.5)}
-.vc-sw-controls>div {display:flex;align-items:center;gap:4px;border-radius:12px;padding:5px;opacity:0;box-shadow:0 2px 10px #0003}
+.vc-sw-controls>div {display:flex;align-items:center;gap:4px;border-radius:12px;padding:5px;opacity:0;box-shadow:0 2px 10px #0003,inset 0 0 0 1px #ffffff26}
 .vc-sw-controls:is(:has(:focus-visible),[data-visible="true"])>div {opacity:1}
 .vc-sw-controls:is(:has(:focus-visible),[data-visible="true"]) :is(button,input) {pointer-events:auto!important;-webkit-app-region:no-drag;app-region:no-drag}
-.vc-sw-controls input {width:100px;min-width:36px;height:30px;margin:0;accent-color:#adb5ff}
+.vc-sw-controls input {width:100px;min-width:36px;height:30px;margin:0;accent-color:#b7b3ff;cursor:pointer}
 .vc-sw-controls span {min-width:39px;text-align:right;font-variant-numeric:tabular-nums}
 .vc-sw-controls button {display:grid;place-items:center;min-width:30px;height:32px;padding:0 9px;background:transparent;color:inherit;font:inherit;border:0;border-radius:7px;cursor:pointer}
 .vc-sw-controls .vc-sw-icon {padding:0}
-.vc-sw-controls button:is(:hover,:focus-visible,[aria-pressed="true"]) {background:#4754bd}
+.vc-sw-controls button[aria-pressed="true"] {background:#494178;color:#dedaff}
+.vc-sw-controls button[aria-pressed="true"] svg {fill:currentColor}
+.vc-sw-controls button:is(:hover,:focus-visible) {background:#6052da;color:#fff}
+.vc-sw-controls button:active {background:#493caf}
 .vc-sw-controls :focus-visible {outline:2px solid white;outline-offset:1px}
+@media (prefers-reduced-motion: no-preference) {
+    .vc-sw-controls button {transition:background-color 120ms ease}
+}
 @media (max-width:265px) {
     .vc-sw-controls>div {display:grid;grid-template-columns:repeat(3,auto);justify-items:center}
     .vc-sw-controls input {width:70px}

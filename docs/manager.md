@@ -14,6 +14,8 @@ Stream Manager has two tabs, **Streams** and **Layouts**. The **Settings** cog o
 
 Click outside chat and other text fields first. To change a shortcut, open **Shortcuts**, click its binding and press the new combination. **Escape** cancels the change. Updates preserve custom bindings.
 
+To restore the original bindings, choose **Reset shortcuts** and confirm with **Reset all shortcuts**. Press **Escape** to keep your current bindings.
+
 | Action | Windows |
 | --- | --- |
 | Stream Manager | Ctrl + Alt + M |
@@ -38,12 +40,14 @@ Hover over **Screen share** or **Camera** for the window size. The line below sh
 
 Choose **Pop out** on one card or **Pop out all** to open both kinds of video. Stream Manager also recognizes popouts opened by Discord. Cameras use Discord voice chat, so the mixer only adjusts screen shares.
 
+While a window opens, choose **Cancel** on its card to stop it. Other cards stay available. For more actions, click the three dots on a card or focus them and press **↓**. Use **↑** and **↓** to move between actions. **Escape** closes the menu first.
+
 **Pop out all** can arrange a fresh group once, even with **Auto-tile** off. It skips that first arrangement if **Remember each call** is on or if a matching streamer default is enabled. **Automation → Auto-tile** keeps rearranging windows as you open and close them.
 
 - Choose **More → Bring forward** to focus a window. **Pin** keeps it above other windows, even after you minimize and restore it. A pinned window can cover the Windows taskbar. Move it clear or choose **Unpin** to reach the taskbar. **Return** puts that video back in the call.
 - **Fullscreen** switches the selected desktop window in or out of fullscreen. Escape also exits. If the desktop helper is unavailable, Discord may require a click on **Enter fullscreen** in the popout. **Restore window** or Escape cancels that prompt.
 - The display menu shows the window’s current display. Choose a different display to center the window there. **Find displays** refreshes the list, including screens with no windows. Menu numbers reflect list order. Check the resolution and coordinates when Windows numbers differ. If the helper is unavailable and display access is denied, only screens currently occupied by Discord or a stream can be listed.
-- **Tile windows** fits two or more windowed videos on each display. If you return one while another opens, the remaining pair can still tile. Restore minimized windows and exit fullscreen first. If the grid is too small, move a video to another monitor or return one to the call.
+- **Tile windows** arranges videos on each display separately. It becomes available when two or more windows can fit on the same display. Restore minimized windows and exit fullscreen first. If the grid is too small, move a video to another monitor or return one to the call. If you return one while another opens, the remaining pair can still tile.
 - **Bring here** moves windowed videos to Discord’s monitor. Use it after disconnecting a display.
 
 ## Snap a webcam to a share
@@ -74,20 +78,20 @@ Each saved layout shows a miniature of its window positions across the saved dis
 
 Next time, start watching the shares you want, then choose **Apply**. StreamWindows matches saved camera and share assignments first. It fills unused slots with other available videos and leaves extras in place. Applying a layout turns off **Auto-tile**. It never starts watching a new share.
 
-To remember one person’s window across calls, choose **More → Set default** on their open stream. Use **Update default** to change it or **Forget** under **Layouts** to remove it. Up to 50 streamer defaults are saved. Use the manager’s **Pin** control to save the pin state consistently.
+To remember one person’s window across calls, choose **More → Set default** on their open stream. Use **Update default** to change it. To remove it, open **Layouts**, choose **Forget** and confirm with **Remove default**. Up to 50 streamer defaults are saved. Use the manager’s **Pin** control to save the pin state consistently.
 
 ## Focus mode and the stream mixer
 
 **Focus mode** enlarges one window and arranges the others beside it. On a portrait display, the smaller windows go below. Open two or more windowed streams on the same monitor, then choose **More → Focus mode** on a video card. Switch focus by choosing another stream. **Restore windows** returns the windows to their previous sizes and positions. Other monitors and audio levels stay unchanged.
 
-In **Settings → Audio**, turn on **Enable stream volume**. This experimental mixer works only when Discord exposes an independent connection for the watched stream. It excludes voice connections. If controls are unavailable, try **Refresh audio** or use Discord’s own stream volume.
+In **Settings → Audio**, turn on **Enable stream volume**. You can also open **Audio settings** directly from **Streams** when a share is present and no mixer controls are available. This experimental mixer works only when Discord exposes an independent connection for the watched stream. It excludes voice connections. If controls are unavailable, try **Refresh audio** or use Discord’s own stream volume.
 
 ![Audio settings with connection units for two shares and a saved volume level](audio.png)
 
-- On **Streams**, move a share’s slider from 0% to 200%. Click the percentage to reset it to 100%. **Mute** silences one share and **Restore** recalls the last positive level for that share.
+- On **Streams**, move a share’s slider from 0% to 200%. The center mark is 100%. Click the percentage to reset it to 100%. **Mute** silences one share and **Restore** recalls the last positive level for that share.
 - **Auto · Discord** uses Discord’s stream volume setting. Moving a slider follows the same volume curve as Discord and can persist in Discord’s settings. **Auto · Connection** uses the individual stream connection when that setting is unavailable. For an incorrect connection reading, **Gain (0–2)** treats 1 as normal and **Percent (0–200)** treats 100 as normal. The override resets on reconnect or when you disable the mixer.
 - **Solo** temporarily silences other available streams. **Mute all streams** silences all available shares. **Restore mix** brings back the previous levels. Adjusting a slider ends the temporary mix. Levels changed outside the plugin and replacement connections keep their own values.
-- On a share, **More → Save level** stores a local preference for that streamer. The next time their share connects, the mixer applies it once if the stream is audible. **Update level** replaces the preference. Choose **Settings → Audio → Forget level** to remove it. Each account can store up to 50 levels.
+- On a share, **More → Save level** stores a local preference for that streamer. The next time their share connects, the mixer applies it once if the stream is audible. **Update level** replaces the preference. To remove it, choose **Settings → Audio → Forget level** and confirm with **Remove level**. Each account can store up to 50 levels.
 
 ## Choose a built-in layout
 

@@ -96,6 +96,24 @@ async function mountManager(t, browserOptions = {}) {
                 });
                 render();
             };
+            window.testSources = (names, audio = true) => {
+                const tiles = names.map((name, key) => ({ name, key: String(key), ownerId: String(key) }));
+                const windows = tiles.map(() => ({ focus() {} }));
+                const area = model.monitors()[0];
+                Object.assign(model, {
+                    visibleTiles: tiles, options: { audio }, titleFor: id => names[id], slotOwner: t => t.key,
+                    windowActions: () => ({ windows, count: tiles.length, canReturn: true, canTile: tiles.length > 1,
+                        outside: new Set(tiles), focusable: new Set(windows) }),
+                    monitors: () => [area], windowArea: () => area, bounds: () => area, displayFor: () => area,
+                    fullScreen: () => false, expanded: () => false, minimized: () => false, movable: () => true,
+                    isPinned: () => false, liveDocument: () => null, channelCount: tiles.length, level: () => 100,
+                    volumeUnits: () => "auto", discordVolume: () => true,
+                    mixMode: tile => { model.solo = tile?.key; model.mixing = true; render(); },
+                    act: fn => fn(), saveDefault: tile => { window.chosen = tile.name; },
+                    resetKeys: () => { window.resets = (window.resets ?? 0) + 1; }
+                });
+                render();
+            };
         ` }
     });
     const browser = await chromium.launch({ args: ["--mute-audio"], ...browserOptions });
@@ -120,6 +138,182 @@ async function settle(panel) {
         }
     });
 }
+
+test("More actions stay anchored, preserve the target and dismiss before the manager", async t => {
+    const { page, errors } = await mountManager(t);
+    page.setDefaultTimeout(1800);
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await page.evaluate(() => window.testSources(["Alex", "Sam"]));
+    const more = page.locator('[aria-label^="More actions for "]');
+    const set = page.getByRole("button", { name: "Set default" });
+    for (const [width, height] of [[1050, 800], [544, 530], [360, 410]]) {
+        await page.setViewportSize({ width, height });
+        await more.last().scrollIntoViewIfNeeded();
+        const start = await more.last().boundingBox();
+        await more.last().click();
+        assert.ok(await set.isVisible());
+        assert.deepEqual(await more.last().boundingBox(), start, "Opening More moved the trigger");
+        const menu = await page.locator("[popover]:popover-open").boundingBox();
+        assert.ok(Math.abs(menu.x + menu.width - start.x - start.width) < 1, "Menu lost its anchor");
+        assert.ok(menu.y >= 0 && menu.y + menu.height <= height, "Menu clipped by the viewport");
+        assert.ok(await set.evaluate(n => {
+            const r = n.getBoundingClientRect();
+            return n.contains(document.elementFromPoint(r.left + 8, r.top + 10));
+        }), "Menu must not be clipped by the scrolling manager");
+        await page.keyboard.press("Escape");
+        assert.ok(!await set.isVisible());
+        assert.ok(await more.last().evaluate(n => n === document.activeElement));
+        await more.last().press("ArrowUp");
+        await page.keyboard.press("ArrowUp");
+        assert.ok(await set.evaluate(n => document.activeElement === n));
+        await page.keyboard.press("Enter");
+        assert.equal(await page.evaluate(() => window.chosen), "Sam");
+        assert.ok(!await set.isVisible());
+        await more.first().click();
+        await page.locator("h1").click({ position: { x: 8, y: 12 } });
+        assert.ok(!await set.isVisible());
+    }
+    assert.deepEqual(errors, []);
+});
+
+test("a menu that loses its anchor on scroll or resize cannot apply a hidden action", async t => {
+    const { page, errors } = await mountManager(t);
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await page.evaluate(() => window.testSources(["Alex", "Sam"]));
+    const more = page.locator("[popovertarget]");
+    for (const resize of [false, true]) {
+        await page.setViewportSize(resize ? { width: 780, height: 432 } : { width: 402, height: 415 });
+        const trigger = resize ? more.last() : more.first();
+        await trigger.evaluate(n => n.scrollIntoView({ block: "center" }));
+        await trigger.press("ArrowUp");
+        await page.keyboard.press("ArrowUp");
+        assert.equal(await page.evaluate(() => document.activeElement.textContent), "Set default");
+        if (resize) await page.setViewportSize({ width: 470, height: 352 });
+        else await page.locator("section").evaluate(n => { n.scrollTop = n.scrollHeight; });
+        await page.waitForFunction(() => !document.querySelector(":popover-open"), null, { timeout: 1200 });
+        await page.keyboard.press("Enter");
+        assert.equal(await page.evaluate(() => window.chosen), undefined);
+        assert.equal(await page.locator(":popover-open").count(), 0);
+    }
+    assert.deepEqual(errors, []);
+});
+
+test("Audio settings opens directly from a share and preserves focus without enabling the mixer", async t => {
+    const { page, errors } = await mountManager(t);
+    page.setDefaultTimeout(1600);
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await page.evaluate(() => window.testSources(["Alex"], false));
+    const audio = page.getByRole("button", { name: "Audio settings" });
+    await audio.press("Enter");
+    assert.ok(await page.getByRole("tab", { name: "Audio" }).evaluate(n => document.activeElement === n));
+    assert.ok(!await page.getByRole("switch", { name: "Enable stream volume" }).isChecked());
+    await page.keyboard.press("Escape");
+    assert.ok(await audio.evaluate(n => document.activeElement === n));
+    await audio.press("Enter");
+    await page.getByRole("switch", { name: "Enable stream volume" }).click();
+    await page.keyboard.press("Escape");
+    assert.ok(await page.getByRole("button", { name: "Mute all streams" }).isVisible());
+    assert.ok(await page.getByRole("button", { name: "Settings", exact: true }).evaluate(n => document.activeElement === n),
+        "A disappearing Audio shortcut must not give keyboard focus to Mute all");
+    assert.deepEqual(errors, []);
+});
+
+test("Discord theme tokens reach the manager and reduced motion removes button transitions", async t => {
+    const { page } = await mountManager(t);
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await page.addStyleTag({ content: `body {
+        --background-base-lowest: #13202e; --background-base-low: #1f3040; --background-base-lower: #102c3833;
+        --text-default: #f2faf9; --font-primary: Arial; --focus-primary: #9ffff0;
+    }` });
+    const panel = page.locator("#vc-stream-windows-manager");
+    assert.deepEqual(await panel.evaluate(n => {
+        const s = getComputedStyle(n);
+        return [s.backgroundImage.includes("rgb(19, 32, 46)"), s.color, s.fontFamily.startsWith("Arial")];
+    }), [true, "rgb(242, 250, 249)", true]);
+    await page.evaluate(() => window.testSources(["Alex"]));
+    const pin = page.getByRole("button", { name: "Pin", exact: true });
+    await pin.focus();
+    assert.deepEqual(await pin.evaluate(n => {
+        const s = getComputedStyle(n);
+        return [s.transitionDuration, s.outlineColor, getComputedStyle(n.closest(".vc-sw-sources")).backgroundColor];
+    }), ["0s", "rgb(159, 255, 240)", "rgb(31, 48, 64)"]);
+    await page.getByRole("button", { name: "More actions for Alex" }).click();
+    const opaque = node => {
+        const context = document.createElement("canvas").getContext("2d");
+        context.fillStyle = getComputedStyle(node).backgroundColor;
+        context.fillRect(0, 0, 1, 1);
+        return context.getImageData(0, 0, 1, 1).data[3] === 255;
+    };
+    assert.ok(await page.locator(":popover-open").evaluate(opaque), "Underlying actions show through More");
+    await page.keyboard.press("Escape");
+    await page.addStyleTag({ content: "body { --background-base-lowest: transparent }" });
+    for (const light of [true, false]) {
+        await page.evaluate(on => document.body.classList.toggle("theme-light", on), light);
+        assert.ok(await panel.evaluate(opaque), "Call content shows through the manager");
+    }
+    await page.getByRole("button", { name: "Settings", exact: true }).click();
+    assert.ok(await page.locator(".vc-sw-settings").evaluate(opaque), "Settings requires a readable backdrop");
+});
+
+test("compact actions explain the icon, mixer range and destructive shortcut reset", async t => {
+    const { page, errors } = await mountManager(t);
+    page.setDefaultTimeout(1700);
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await page.evaluate(() => window.testSources(["Alex", "Sam"]));
+    await page.setViewportSize({ width: 385, height: 830 });
+    const displays = page.getByRole("button", { name: "Find displays", exact: true });
+    assert.equal(await displays.innerText(), "Find displays");
+    const card = page.locator(".vc-sw-video").first();
+    const solo = card.getByRole("button", { name: "Solo" });
+    const back = card.getByRole("button", { name: "Return" });
+    assert.equal(await solo.evaluate(n => getComputedStyle(n).color), await back.evaluate(n => getComputedStyle(n).color));
+    const slider = card.getByRole("slider");
+    assert.equal(await slider.getAttribute("max"), "200");
+    assert.equal(await slider.getAttribute("aria-valuetext"), "100%");
+    assert.match(await slider.evaluate(n => getComputedStyle(n).backgroundPosition), /50% 50%/);
+    await page.getByRole("button", { name: "Settings", exact: true }).click();
+    await page.getByRole("tab", { name: "Shortcuts" }).click();
+    await page.setViewportSize({ width: 375, height: 442 });
+    const reset = page.getByRole("button", { name: "Reset shortcuts" });
+    await reset.press("Enter");
+    const confirm = page.getByRole("button", { name: "Reset all shortcuts" });
+    assert.ok(await confirm.evaluate(button => {
+        const b = button.getBoundingClientRect();
+        const pane = button.closest('[role="tabpanel"]').getBoundingClientRect();
+        return b.top >= pane.top - 1 && b.bottom <= pane.bottom + 1;
+    }), "The second step should be visible without searching for it");
+    await page.keyboard.press("Enter");
+    assert.ok(await reset.isVisible(), "A repeated press must cancel");
+    assert.equal(await page.evaluate(() => window.resets), undefined);
+    await reset.click();
+    await confirm.click();
+    assert.equal(await page.evaluate(() => window.resets), 1);
+    assert.deepEqual(errors, []);
+});
+
+test("compact rows keep all window actions together with long names and no avatars", async t => {
+    const { page, errors } = await mountManager(t);
+    await page.evaluate(() => window.testSources(["AVeryLongName".repeat(6), "Sam"]));
+    for (const width of [320, 360, 404, 480, 544, 735, 767, 800, 931, 1340]) {
+        await page.setViewportSize({ width, height: 850 });
+        const row = page.locator(".vc-sw-video").first();
+        const result = await row.evaluate(n => {
+            const rect = n.getBoundingClientRect();
+            const buttons = [...n.querySelectorAll('select, .vc-sw-row > button:not(.vc-sw-source), .vc-sw-more > :first-child')];
+            const centers = buttons.map(b => b.getBoundingClientRect()).map(r => r.y + r.height / 2);
+            return [n.scrollWidth <= rect.width + 1, Math.max(...centers) - Math.min(...centers) <= 1,
+                n.querySelector(".vc-sw-stats").clientWidth >= 128];
+        });
+        assert.deepEqual(result, [true, true, true], "Card at " + width);
+    }
+    await page.getByRole("button", { name: "Solo", exact: true }).first().click();
+    for (const width of [768, 772, 810, 828, 890, 932, 963]) {
+        await page.setViewportSize({ width, height: 800 });
+        const slider = await page.getByRole("slider").first().boundingBox();
+        assert.ok(slider.width >= 52, "Solo left " + slider.width + "px for the slider at " + width);
+    }
+    assert.deepEqual(errors, []);
+});
 
 test("tab motion follows selection, reverses on rapid clicks and respects reduced motion", async t => {
     const { page, errors } = await mountManager(t, { ignoreDefaultArgs: ["--hide-scrollbars"] });
@@ -525,6 +719,10 @@ test("layout editor survives native scrolling, slot changes and unmount", async 
     await custom.locator("summary").click();
     await page.getByLabel("Layout name").fill("Game night");
     await page.getByRole("button", { name: "Forget", exact: true }).press("Enter");
+    await page.keyboard.press("Escape");
+    assert.ok(await page.getByRole("button", { name: "Forget", exact: true }).evaluate(n => document.activeElement === n));
+    await page.keyboard.press("Enter");
+    await page.getByRole("button", { name: "Remove default", exact: true }).click({ timeout: 1000 });
     assert.ok(await inside(), "Forgetting the last default lost focus");
     assert.ok(await page.getByLabel("Layout name").isVisible(), "Deleting the last default hid the draft");
     assert.equal(await page.getByLabel("Layout name").inputValue(), "Game night");
@@ -622,6 +820,12 @@ test("layout editor survives native scrolling, slot changes and unmount", async 
         await page.getByText("Cancel", { exact: true }).waitFor({ timeout: 2000 });
         assert.ok(await control.evaluate(el => el === document.activeElement), selector + " retained focus");
         if (selector === ".vc-sw-monitor") await page.keyboard.press("Space");
+        else {
+            assert.equal(await control.evaluate(n => n.dispatchEvent(new MouseEvent("mousedown", { bubbles: true, cancelable: true }))), false);
+            await page.keyboard.press("Enter");
+            await page.keyboard.press("Tab");
+            assert.ok(await page.getByText("Cancel", { exact: true }).evaluate(n => n === document.activeElement));
+        }
         assert.equal(await page.evaluate(() => window.opens), 1);
     }
     await click("Layouts");
@@ -998,7 +1202,7 @@ test("manager fits the panel and floating controls leave unused video clickable"
     assert.ok(tabs[0].height >= 40 && tabs[0].width >= 128);
     assert.ok(Math.abs(tabs[0].left + tabs[1].right - nav.x * 2 - nav.width) <= 1);
     assert.ok(await page.locator(".vc-sw-video").evaluateAll(nodes => nodes.every(n => n.offsetHeight <= 80)));
-    await page.locator("summary").first().press("Enter");
+    await page.getByRole("button", { name: /^More actions for / }).first().press("Enter");
     assert.ok(await page.getByText("Set default").first().isVisible());
 
     for (const width of [760, 768, 1280]) {

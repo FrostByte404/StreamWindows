@@ -535,14 +535,16 @@ export function windowActions(tiles: Tile[]) {
     // A pending or temporarily missing video can still belong to this call.
     const canReturn = count ? !!account && currentAccount() === account : returnTargets([]).length > 0;
     let canTile = false;
+    let movableCount = 0;
     const focusable = new Set<Window>();
     for (const { area, windows: group } of windowGroups(windows)) {
+        movableCount += group.length;
         if (tileCells(area, group.length).length) canTile = true;
         if (focusAreas(area, group.length).length) {
             for (const w of group) focusable.add(w);
         }
     }
-    return { windows, count, outside, canOpen: outside.size < tiles.length, canReturn, canTile, focusable };
+    return { windows, count, outside, canOpen: outside.size < tiles.length, canReturn, canTile, movableCount, focusable };
 }
 
 export function tileWindows(tiles: Tile[], quiet = false) {

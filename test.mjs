@@ -1200,7 +1200,8 @@ componentTest("audio page and stream cards control the same mixer and focus sess
     manager().find(e=>e.props["aria-label"]==="Volume for Stream 11").props.onChange({currentTarget:{valueAsNumber:58}});
     assert.equal(streams[0].level,58);click("58% · Reset volume to 100%");assert.equal(streams[0].level,100);
     assert.equal(streams[1].level,125);
-    selectSetting(manager,"Audio");click("Forget level");assert.equal(model.profile.volumes.length,0);
+    selectSetting(manager,"Audio");click("Forget level");assert.equal(model.profile.volumes.length,1);
+    click("Remove level");assert.equal(model.profile.volumes.length,0);
     f.plugin.stop();
 });
 

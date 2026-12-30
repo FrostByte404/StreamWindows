@@ -813,6 +813,8 @@ test("simulated call · layout availability follows movable peers on each displa
     c.pop(third).minimized = true;
     await c.advance(2000);
     assert.ok(tile().disabled, "Minimized windows cannot tile");
+    assert.match(c.doc.getElementById(tile().getAttribute("aria-describedby")).textContent, /same display/,
+        "Two available windows are already restored on different displays");
     c.click("Exit focus", c.card(peer));
     await c.advance();
     assert.ok(focus(peer).disabled);
@@ -4610,6 +4612,84 @@ test("simulated call · Solo, muted stream reconnect and immediate audio disable
     assert.equal(bar(c.pop(screen)).querySelector("input"), null);
 });
 
+test("simulated call · opening locks only the pending destination and explains why Tile is unavailable", async t => {
+    const c = await call(t, { cameras: [camera] });
+    c.state.openDelay = 1500;
+    c.click("Pop out", c.card(screen));
+    await c.advance(300);
+    const destination = c.card(screen).querySelector("select");
+    assert.equal(destination.getAttribute("aria-disabled"), "true");
+    assert.ok(c.key("Enter", destination), "Opening should block a second display choice");
+    assert.ok(!c.card(camera).querySelector("select").disabled);
+    assert.equal(c.card(screen).querySelector(".vc-sw-source").getAttribute("aria-busy"), "true");
+    c.click("Cancel", c.card(screen));
+    await c.advance(2000);
+    assert.ok(!c.card(screen).querySelector("select").disabled);
+    c.state.openDelay = 0;
+    await popAll(c);
+    move(c, camera, "1");
+    await c.advance(1800);
+    const tile = action(manager(c), "Tile windows");
+    assert.ok(tile.disabled);
+    assert.match(c.doc.getElementById(tile.getAttribute("aria-describedby")).textContent, /same display/);
+    move(c, camera, "0");
+    await c.advance(1800);
+    assert.ok(!tile.disabled && !tile.hasAttribute("aria-describedby"));
+    c.pop(camera).minimized = true;
+    await c.advance(2000);
+    assert.ok(tile.disabled);
+    assert.match(c.doc.getElementById(tile.getAttribute("aria-describedby")).textContent, /restore/i);
+});
+
+test("simulated call · the speaker shows the same state in the popout and manager", async t => {
+    const c = await call(t, { audio: "discord", shares: ["11", "12"] });
+    c.settings({ audio: true, floating: true });
+    await popAll(c);
+    const controls = [c.card(screen), bar(c.pop(screen))];
+    const initial = c.engine.live.get("11").raw;
+    for (const label of ["Mute", "Restore"]) {
+        const [card, floating] = controls.map(n => n.querySelector('[aria-label="' + label + '"]'));
+        assert.equal(card.querySelector("path").getAttribute("d"), floating.querySelector("path").getAttribute("d"));
+        c.click(floating);
+        await c.advance(500);
+    }
+    assert.equal(c.engine.live.get("11").raw, initial);
+    const path = (root, label) => root.querySelector('[aria-label="' + label + '"] path').getAttribute("d");
+    for (const mix of ["Mute all streams", "Solo"]) {
+        c.click(mix, mix === "Solo" ? c.card(screen) : manager(c));
+        await c.advance(500);
+        for (const id of [screen, share("12")]) {
+            const label = mix === "Solo" && id === screen ? "Mute" : "Restore";
+            assert.equal(path(bar(c.pop(id)), "Restore mix"), path(c.card(id), label), mix + " " + id);
+        }
+        c.click("Restore mix", manager(c));
+        await c.advance(500);
+        assert.equal(path(bar(c.pop(screen)), "Mute"), path(c.card(screen), "Mute"));
+    }
+});
+
+test("simulated call · volume speaks percent and forgotten levels require explicit confirmation", async t => {
+    const c = await call(t, { audio: "discord", cameras: [camera] });
+    c.settings({ audio: true, floating: true });
+    await popAll(c);
+    const range = n => n.querySelector("input[type=range]");
+    c.input(range(c.card(screen)), "137");
+    await c.advance(500);
+    for (const root of [c.card(screen), bar(c.pop(screen))])
+        assert.equal(range(root).getAttribute("aria-valuetext"), "137%");
+    assert.ok(!range(c.card(camera)) && !range(bar(c.pop(camera))));
+    c.click("Save level", c.card(screen));
+    c.settingsPage("Audio");
+    c.click("Forget level");
+    c.click("Cancel");
+    assert.match(manager(c).textContent, /137%/);
+    c.click("Forget level");
+    c.click("Remove level");
+    c.click("Close Settings");
+    assert.match(c.card(screen).textContent, /Save level/);
+    assert.equal(range(c.card(screen)).value, "137");
+});
+
 test("simulated call · one main action, separate camera controls and current displays", async t => {
     const c = await call(t, { shares: ["11", "12"], cameras: [camera] });
     c.settings({ audio: true });
@@ -4620,8 +4700,10 @@ test("simulated call · one main action, separate camera controls and current di
     for (const id of [screen, share("12"), camera]) {
         const card = c.card(id);
         assert.match(card.querySelector("select").selectedOptions[0].textContent, /^Display \d/);
-        assert.match(card.querySelector("summary").getAttribute("aria-label"), /^More actions for /);
-        assert.match(card.querySelector("details").textContent, /Bring forward.*Set default/);
+        const more = card.querySelector("button[popovertarget]");
+        assert.match(more.getAttribute("aria-label"), /^More actions for /);
+        assert.equal(more.getAttribute("popovertarget"), card.querySelector("[popover]").id);
+        assert.match(card.querySelector("[popover]").textContent, /Bring forward.*Set default/);
         assert.equal(card.querySelectorAll("input[type=range]").length, id === camera ? 0 : 1);
     }
     c.click("Return", c.card(camera));
@@ -4848,7 +4930,7 @@ test("simulated call · Streams has quick mixing and per-share saved levels, Set
     assert.equal(root.querySelectorAll(".vc-sw-level input").length, 2);
     assert.doesNotMatch(c.card(camera).textContent, /Save level|Solo/);
     const card = c.card(screen);
-    c.click(card.querySelector("summary"));
+    c.click(card.querySelector("button[popovertarget]"));
     c.click("Save level", card);
     assert.match(card.textContent, /Update level/);
     c.click("Mute all streams");
@@ -4861,6 +4943,7 @@ test("simulated call · Streams has quick mixing and per-share saved levels, Set
     assert.equal(pane.querySelectorAll('select[aria-label^="Volume units"]').length, 2);
     assert.match(pane.textContent, /Saved levels/);
     c.click("Forget level");
+    c.click("Remove level");
     c.click("Close Settings");
     assert.match(c.card(screen).textContent, /Save level/);
     await popAll(c);
