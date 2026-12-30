@@ -79,7 +79,10 @@ function readProfile(data: Partial<Profile>): Profile {
 }
 
 function hostOption(key: keyof Behavior, description: string) {
-    return { type: OptionType.BOOLEAN, description, default: behaviorDefaults[key], onChange: hostChanged } as const;
+    return {
+        type: OptionType.BOOLEAN, description, default: behaviorDefaults[key],
+        onChange: (value: boolean) => hostChanged(key, value)
+    } as const;
 }
 export const hostSettings = definePluginSettings({
     borderless: hostOption("borderless", "Keep the title bar visible until fullscreen. Double-click the video or use the fullscreen shortcut."),
@@ -93,9 +96,10 @@ export const hostSettings = definePluginSettings({
 // A first login may have legacy options, or the host may still mirror the
 // previous account. Use neutral values until ownership is known. Do not
 // overwrite the only legacy copy just to mask it during a failed read.
-let unverified: { owner: string; store: Behavior; } | undefined;
+let legacyOwner: string | undefined;
+let unverified: Behavior | undefined;
 export const settings = {
-    get store() { return unverified?.store ?? hostSettings.store; }
+    get store() { return unverified ?? hostSettings.store; }
 };
 let syncingOptions = false, migrated = false;
 export function behavior() {
@@ -103,8 +107,9 @@ export function behavior() {
     for (const key of behaviorKeys) result[key] = settings.store[key];
     return result;
 }
-function hostChanged() {
+function hostChanged(key: keyof Behavior, value: boolean) {
     if (syncingOptions || !enabled || !ready || account !== currentAccount()) return;
+    if (unverified) unverified[key] = value;
     persist();
     rebindWindows();
 }
@@ -133,12 +138,13 @@ export function loadProfile() {
     if (!id && !previous) return;
     // Mirror the host settings UI into each account's existing profile.
     // Import legacy global values once, before another account can use them.
-    const first = !previous || unverified?.owner === id;
+    const first = !previous || legacyOwner === id;
     unverified = undefined;
     const legacy = behavior();
     const hasLegacy = behaviorKeys.some(key => legacy[key] !== behaviorDefaults[key]);
     const candidate = first && !migrated && hasLegacy;
-    if (candidate) unverified = { owner: id, store: { ...behaviorDefaults } };
+    legacyOwner = candidate ? id : undefined;
+    if (candidate) unverified = { ...behaviorDefaults };
     else if (hasLegacy) applyBehavior(behaviorDefaults);
     if (!id) return;
     Promise.allSettled([DataStore.get<Profile>("StreamWindows:manager:" + id),
@@ -147,6 +153,8 @@ export function loadProfile() {
         if (migration.status === "rejected") throw migration.reason;
         migrated = migrated || !!migration.value;
         unverified = undefined;
+        // A missing profile read may still need the original values on retry.
+        if (migrated || saved.status === "fulfilled") legacyOwner = undefined;
         if (candidate && migrated) applyBehavior(behaviorDefaults);
         if (saved.status === "rejected") throw saved.reason;
         const data = saved.value;

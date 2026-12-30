@@ -124,7 +124,7 @@ try {
     // Minimum complete Windows groups in this revision, including the
     // conditional DOM, browser and installer registrations.
     if (strict) {
-        const expected = counts.length === 1 ? [1194] : [92, 133, 969];
+        const expected = counts.length === 1 ? [1196] : [92, 133, 971];
         if (counts.some((n, i) => n < expected[i]))
             throw Error("Incomplete Windows suite. Expected at least " + expected + ", got " + counts);
     }

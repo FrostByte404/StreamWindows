@@ -288,8 +288,11 @@ test("setup inspects each bundled file once per probe and sees later edits", t =
     f.build();
     const dir = fileURLToPath(new URL("../streamWindows/", import.meta.url));
     const reads = [];
+    const entry = join(f.plugin, "index.ts");
+    let denied = false;
     const original = fs.readFileSync;
     const stub = t.mock.method(fs, "readFileSync", (path, ...args) => {
+        if (denied && path === entry) throw Object.assign(Error("Access denied"), { code: "EACCES" });
         if (typeof path === "string" && path.startsWith(dir)) reads.push(path.slice(dir.length));
         return original(path, ...args);
     });
@@ -301,8 +304,13 @@ test("setup inspects each bundled file once per probe and sees later edits", t =
             assert.equal(reads.length, pluginFiles.length);
             assert.deepEqual(reads.sort(), pluginFiles.toSorted());
         }
-        writeFileSync(join(f.plugin, "index.ts"), "local edits");
-        assert.throws(f.check, /Unrecognized edits/);
+        // A temporary read failure can be retried on this client. A modified
+        // checkout requires explicit source selection instead.
+        denied = true;
+        assert.throws(f.check, error => error.code === "EACCES" && error.client === "Vencord" && !error.recovery);
+        denied = false;
+        writeFileSync(entry, "local edits");
+        assert.throws(f.check, { message: /Unrecognized edits/, client: "Vencord", recovery: "source" });
     } finally {
         stub.mock.restore();
         syncBuiltinESMExports();

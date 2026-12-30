@@ -81,7 +81,7 @@ function fixture(block = false, db = new Map(), platform = "Win32", beforeStart 
         },
         closeModal(id) { assert.equal(id,"sw");ctx.modal=null;ctx.afterClose(); },
         definePlugin: p => p, OptionType: { BOOLEAN: 1 },
-        definePluginSettings: opts => ({ store: Object.fromEntries(Object.entries(opts).map(([k,v]) => [k, v.default])) }),
+        definePluginSettings: def => ({ def, store: Object.fromEntries(Object.entries(def).map(([k,v]) => [k, v.default])) }),
         showNotification: async ({ body }) => messages.push(body),
         UserStore: { getCurrentUser: () => ({ id: "self" }) },
         SelectedChannelStore: { getVoiceChannelId: () => "7" },
@@ -2915,6 +2915,60 @@ for (const retry of ["same account", "other account", "already migrated"]) test(
     assert.equal(model.config.autoOpen, retry === "same account");
     assert.equal(db.has("StreamWindows:manager:self"), retry === "same account");
     assert.equal(db.has("StreamWindows:manager:second"), false);
+    f.plugin.stop();
+});
+
+test("retrying a failed profile read on the original account still imports its legacy settings", async () => {
+    const db = new Map();
+    const f = fixture(false, db, "Win32", ctx => {
+        ctx.plugin.settings.store.remember = true;
+        ctx.DataStore.get = async key => {
+            if (key === "StreamWindows:accountOptions") return false;
+            throw Error("Profile unavailable");
+        };
+    });
+    await settled();
+    f.flush();
+    f.plugin.stop();
+    f.ctx.DataStore.get = async key => db.get(key);
+    f.plugin.start();
+    await settled();
+    f.flush();
+    assert.equal(inside(f, "model").config.remember, true);
+    assert.equal(db.get("StreamWindows:manager:self")?.behavior.remember, true);
+    f.plugin.stop();
+});
+
+test("host option edits work while a failed migration marker keeps other legacy settings masked", async () => {
+    const db = new Map();
+    const f = fixture(false, db, "Win32", ctx => {
+        ctx.plugin.settings.store.autoOpen = true;
+        ctx.DataStore.get = async () => { throw Error("Storage unavailable"); };
+    });
+    await settled();
+    f.flush();
+    const { def, store } = f.plugin.settings;
+    const model = inside(f, "model");
+    const next = !model.config.compactBar;
+    store.compactBar = next;
+    def.compactBar.onChange(next);
+    f.flush();
+    assert.equal(model.config.compactBar, next);
+    assert.equal(model.config.autoOpen, false);
+    model.changeSetting("remember", true);
+    assert.equal(model.config.remember, true);
+    assert.equal(store.remember, false, "Temporary manager edits must leave the host's copy intact");
+    assert.equal(store.autoOpen, true);
+    assert.equal(db.size, 0);
+    f.plugin.stop();
+    f.ctx.DataStore.get = async key => db.get(key);
+    f.plugin.start();
+    await settled();
+    f.flush();
+    const saved = db.get("StreamWindows:manager:self").behavior;
+    assert.equal(saved.compactBar, next);
+    assert.equal(saved.autoOpen, true);
+    assert.equal(saved.remember, false);
     f.plugin.stop();
 });
 
