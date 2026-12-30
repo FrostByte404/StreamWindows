@@ -803,17 +803,25 @@ export async function restoreBounds(event: IpcMainInvokeEvent, key: string, id: 
     if (!destination) return false;
     savedBounds.delete(win);
     const { rect, border, tiled, normal } = saved;
+    const before = normal && win.getBounds();
+    const zoom = before ? destination.scaleFactor / screen.getDisplayMatching(before).scaleFactor : 1;
     if (!placeOnDisplay(win, destination, normal ?? rect)) return false;
-    if (normal) {
+    if (normal && before) {
         // Windows maximizes on the current display. A cross-DPI move can
         // still be in flight when setBounds returns.
-        const arrived = () => {
-            const actual = win.getBounds();
-            return matchesBounds(actual, normal) && screen.getDisplayMatching(actual).id === display;
-        };
-        if (!arrived()) {
+        const applied = win.getBounds();
+        if (!matchesBounds(applied, normal) || screen.getDisplayMatching(applied).id !== display) {
             if (!await waitForMove(win, event.sender) || !available(win) || win.isMaximized() ||
-                match(event.sender, [key]).get(key) !== win || !findDisplay() || !arrived()) return false;
+                match(event.sender, [key]).get(key) !== win || !findDisplay()) return false;
+            const actual = win.getBounds();
+            if (screen.getDisplayMatching(actual).id !== display) return false;
+            // Only correct a late arrival sized at the old DPI, once.
+            if (!matchesBounds(actual, normal)) {
+                if (zoom === 1 || !sameBounds(applied, before) || !matchesBounds(actual, normal, zoom)) return false;
+                win.setBounds(normal);
+                const corrected = win.getBounds();
+                if (!matchesBounds(corrected, normal) || screen.getDisplayMatching(corrected).id !== display) return false;
+            }
         }
         setMaximized(win, true);
     }

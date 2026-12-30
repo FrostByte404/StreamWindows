@@ -6161,7 +6161,7 @@ test("simulated call · a split snapshot reads the Electron window state once", 
     assert.equal(minimized.mock.callCount(), 1);
 });
 
-for (const action of ["arrive", "drag", "disconnect", "new layout", "never arrive"]) {
+for (const action of ["arrive", "old DPI", "resize", "wrong size", "refused", "drag", "disconnect", "new layout", "never arrive"]) {
     test("simulated call · maximized Undo waits for the saved display · " + action, async t => {
         const c = await call(t);
         const home = display(70, 0, 0, [2560, 1392], 1);
@@ -6185,17 +6185,27 @@ for (const action of ["arrive", "drag", "disconnect", "new layout", "never arriv
         const snapshot = await api.rememberBounds(key, win.id);
         assert.ok(await api.split(key, win.id, home.id, "left"));
         assert.ok(!maximized);
+        const corrections = [];
         win.setBounds = rect => {
-            win.setBounds = set;
-            if (action !== "never arrive") win.w.setTimeout(() => set(rect), 60);
+            win.setBounds = next => {
+                corrections.push(next);
+                if (action !== "refused") set(next);
+            };
+            if (action === "never arrive") return;
+            if (["old DPI", "resize", "refused"].includes(action)) rect = { ...rect, width: 975, height: 600 };
+            if (action === "wrong size") rect = { ...rect, width: 800, height: 500 };
+            win.w.setTimeout(() => set(rect), 60);
         };
         const restoring = api.restoreBounds(key, win.id, saved.id, snapshot.token);
         await c.advance(75);
+        if (action === "resize") win.emit("will-resize", {}, win.getBounds());
         if (action === "drag") win.dragTo(300, 200);
         if (action === "disconnect") c.displays.pop();
         if (action === "new layout") await api.split(key, win.id, home.id, "right");
         await c.advance(300);
-        const success = action === "arrive";
+        const success = action === "arrive" || action === "old DPI";
+        if (action !== "new layout" && action !== "drag")
+            assert.deepEqual(corrections, action === "old DPI" || action === "refused" ? [normal] : []);
         assert.deepEqual(attempts, success ? [normal] : []);
         assert.equal(await restoring, success);
         if (success) assert.deepEqual(win.getBounds(), saved.workArea);
