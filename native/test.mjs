@@ -41,6 +41,7 @@ const releaseFixtures = {
 const firstCandidate = "1.3.1-rc1";
 const menuCandidate = "1.3.1-rc2";
 const studioCandidate = "1.3.1-rc3";
+const layoutsCandidate = "1.3.1-rc4";
 const upgrades = {
     "0.5.0": legacy, "0.7.0": legacy, "0.8.0": previous, "0.9.0": recent,
     "1.0.0": stable, "1.1.0": currentRelease, "1.1.1-test": preview, "1.1.1": process.env.STREAMWINDOWS_RELEASE111,
@@ -48,11 +49,12 @@ const upgrades = {
     [firstCandidate]: process.env.STREAMWINDOWS_TEST131,
     [menuCandidate]: process.env.STREAMWINDOWS_TEST131B,
     [studioCandidate]: process.env.STREAMWINDOWS_TEST131C,
+    [layoutsCandidate]: process.env.STREAMWINDOWS_TEST131D,
     ...releaseFixtures
 };
 const fixtureFor = version => upgrades[version];
 const baseBundle = "data-sw-idle vc-stream-windows-grip vc-stream-windows-manager StreamWindows 1.3.1 SW_RENDERER_131_RELEASE";
-const bundle = baseBundle + " alignStreamWindowEdges vc-sw-standby data-layout-sheet";
+const bundle = baseBundle + " alignStreamWindowEdges vc-sw-standby data-layout-sheet vc-sw-layouts";
 const patcher = "SW_NATIVE_131_RELEASE alignStreamWindowEdges";
 function releasedBundle(version) {
     const marker = version.replaceAll(".", "") + "_RELEASE";
@@ -1445,7 +1447,8 @@ for (const name of ["Vencord", "Equicord"]) test(name + " updates only an intact
 
 for (const [candidate, action, markers] of [
     [menuCandidate, "snapshot131rc2", " alignStreamWindowEdges"],
-    [studioCandidate, "snapshot131rc3", " alignStreamWindowEdges vc-sw-standby"]
+    [studioCandidate, "snapshot131rc3", " alignStreamWindowEdges vc-sw-standby"],
+    [layoutsCandidate, "snapshot131rc4", " alignStreamWindowEdges vc-sw-standby data-layout-sheet"]
 ]) for (const name of ["Vencord", "Equicord"]) test(name + " upgrades and restores " + candidate, { skip: !fixtureFor(candidate) }, t => {
     const f = updateFixture(t, name);
     const dir = join(f.root, "dist");
@@ -1461,8 +1464,8 @@ for (const [candidate, action, markers] of [
     assert.equal(installedVersion(files), "Older or incomplete");
     verifyRenderer(name, dir, action);
     assert.throws(() => verifyRenderer(name, dir), /Unexpected StreamWindows/);
-    assert.throws(() => verifyRenderer(name, dir, "snapshot131rc1"), /Unexpected StreamWindows/);
-    assert.throws(() => verifyRenderer(name, dir, candidate === menuCandidate ? "snapshot131rc3" : "snapshot131rc2"), /Unexpected StreamWindows/);
+    for (const other of ["snapshot131rc1", "snapshot131rc2", "snapshot131rc3", "snapshot131rc4"])
+        if (other !== action) assert.throws(() => verifyRenderer(name, dir, other), /Unexpected StreamWindows/);
     f.update();
     verifyRenderer(name, dir);
     assert.throws(() => verifyRenderer(name, dir, action), /Unexpected StreamWindows/);

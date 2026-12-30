@@ -75,8 +75,8 @@ export async function applyPair(overlay) {
     await until(() => model.status.startsWith("Applied " + name) || model.status.startsWith("Could not"),
         "Built-in layout did not finish");
     if (!model.status.startsWith("Applied " + name)) throw Error("Built-in layout failed: " + name);
-    await click("Back to streams");
-    await until(() => !document.querySelector("header[inert]") && card("Camera 11"), "Camera card missing after layout");
+    await click("Streams");
+    await until(() => document.querySelector('section[aria-label="Streams"]') && card("Camera 11"), "Camera card missing after layout");
     await until(() => !!document.querySelector('.vc-sw-feed[data-overlay="Bottom right"]') === overlay,
         "The monitor map did not reflect the camera layout");
 }

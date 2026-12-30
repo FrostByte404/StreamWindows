@@ -316,6 +316,12 @@ const studio131 = new Map([
     ["style.css","fee9d9ffb7429f234948743b0a78dd31817c389fc3b12ba57a7a84d3c0cebd2f"],
     ["ui.tsx","44b4c71a69b98ad9fff459c846b135d562c0dc643ed6746da53126b637e25bc4"]
 ]);
+// The saved layout previews in f36fc2e still used a separate Layouts panel.
+const layouts131 = new Map([
+    ...studio131,
+    ["style.css","1eb1a33328c2842fbd371f2605cbc8d8401174051fdcfec659c82f3118e1da06"],
+    ["ui.tsx","8c22a04a9e7f1b0bbf3b11470e4e1f42c638f99fe00d6f89d2d5f18badaca588"]
+]);
 const preview112b = new Map([
     ["index.ts", "b5fa602ee0569b3621f904fa2148f9171aca405037f7e5a4ff8ee1745dc0dcf5"],
     ["layout.ts", "a112e736fa86299400c501f1e5fc0bba5dc5a3d49e1d0fba0f04a1e3942e34f9"],
@@ -441,6 +447,7 @@ const previews111 = [preview111, preview111b, preview111c, preview111d, preview1
 // New releases need one entry here. Keep the original labels for saved backups.
 export const currentVersion = "1.3.1";
 const releases = new Map([
+    ["1.3.1-rc4", layouts131],
     ["1.3.1-rc3", studio131],
     ["1.3.1-rc2", menu131],
     ["1.3.1-rc1", candidate131],
@@ -728,15 +735,17 @@ export function verifyRenderer(name, dist, action = "install") {
     const edgeMoves = bundle.includes("alignStreamWindowEdges");
     const standby = bundle.includes("vc-sw-standby");
     const layoutSheet = bundle.includes("data-layout-sheet");
+    const layoutTab = bundle.includes("vc-sw-layouts");
     if (!grip || !manager || !new RegExp("StreamWindows " + version + "(?![.\\d])").test(bundle)
         || natives.size !== 1 || !natives.has("SW_NATIVE_" + build.marker)
         || renderers.size !== 1 || !renderers.has("SW_RENDERER_" + build.marker)
         || bundle.includes("supportsStreamWindowSplit") !== helper.includes("supportsStreamWindowSplit")
         || edgeMoves !== helper.includes("alignStreamWindowEdges")
-        || (action === "install" && (!edgeMoves || !standby || !layoutSheet))
-        || (action === "snapshot131rc1" && (edgeMoves || standby || layoutSheet))
-        || (action === "snapshot131rc2" && (!edgeMoves || standby || layoutSheet))
-        || (action === "snapshot131rc3" && (!edgeMoves || !standby || layoutSheet))
+        || (action === "install" && (!edgeMoves || !standby || !layoutSheet || !layoutTab))
+        || (action === "snapshot131rc1" && (edgeMoves || standby || layoutSheet || layoutTab))
+        || (action === "snapshot131rc2" && (!edgeMoves || standby || layoutSheet || layoutTab))
+        || (action === "snapshot131rc3" && (!edgeMoves || !standby || layoutSheet || layoutTab))
+        || (action === "snapshot131rc4" && (!edgeMoves || !standby || !layoutSheet || layoutTab))
         || (build.idle !== undefined && bundle.includes("data-sw-idle") !== build.idle))
         throw unexpected();
 }

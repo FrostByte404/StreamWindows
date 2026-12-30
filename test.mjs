@@ -877,7 +877,7 @@ componentTest("manager navigates all nine pages, saves layouts, edits keys and r
     input.props.onChange({currentTarget:{value:"Gaming"}});
     click("Save current");click("Apply");
     assert.equal(f.db.get("StreamWindows:manager:self").presets[0].name,"Gaming");
-    click("Back to streams");
+    click("Streams");
     for(const tab of ["General","Appearance","Windows","Automation","Audio","Advanced","Shortcuts"]){
         selectSetting(manager,tab);assert.ok(manager().some(e=>e.type==="h3"&&e.props.children===tab));
     }
@@ -3103,7 +3103,7 @@ managerTest("layout drafts survive switching pages and are discarded by Cancel",
         assert.ok(button("Remove slot"));
         assert.equal(document.querySelector('[aria-label="Selected slot"]').value,"1");
         assert.equal(button("Pin").getAttribute("aria-pressed"),"true");
-        click("Cancel"); click("Back to streams"); click("Layouts");
+        click("Cancel"); click("Streams"); click("Layouts");
         assert.ok(button("Design layout"));
     });
 });

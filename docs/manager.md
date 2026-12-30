@@ -6,7 +6,7 @@ Join a call with a live camera or start watching someone else’s screen share. 
 
 Before joining a call, open **Streams** to see the detected displays. The numbers below each screen show the usable work area in logical pixels, accounting for Windows scaling and the taskbar. Choose **Find displays** to refresh the map or **Design a layout** to plan your windows. When a live camera or watched share appears, you can select a display on the map to open it there.
 
-Stream Manager has two tabs, **Streams** and **Layouts**. The **Settings** cog opens **General** from Streams or the full **Templates and slots** editor. Choose from seven categories on the left, or above the controls in a narrow window. Use the arrow keys to switch categories. Changes apply immediately. Press **Escape** or click the panel’s **×** to return to your previous view, including any unfinished layout. **Advanced** shows the plugin version.
+Stream Manager has two tabs, **Streams** and **Layouts**. The **Settings** cog opens **General** from either tab or the full **Templates and slots** editor. Choose from seven categories on the left, or above the controls in a narrow window. Use the arrow keys to switch categories. Changes apply immediately. Press **Escape** or click the panel’s **×** to return to your previous view, including any unfinished layout. **Advanced** shows the plugin version.
 
 [Shortcuts](#default-shortcuts) · [Webcam snapping](#snap-a-webcam-to-a-share) · [Popout controls](#popout-controls) · [Layouts](#save-a-layout-or-a-streamer-default) · [Audio](#focus-mode-and-the-stream-mixer) · [Diagnostics](#updates-and-diagnostics)
 
@@ -100,7 +100,7 @@ Choose a corner directly in the preview or use the **Camera corner** menu. Use T
 
 ![The Layouts panel with Side by side and Camera over stream](builtins.png)
 
-If you unplug the selected display, choose a new destination before applying a layout. While **Layouts** or the percentage editor is open, the blurred header is inactive. Press **Escape** or use the panel’s **×** to go back one step. **Undo placement** remains available after applying a layout.
+If you unplug the selected display, choose a new destination before applying a layout. Choose **Streams** or press **Escape** to leave the **Layouts** tab. In the percentage editor, the header is inactive until you press **Escape** or use the editor’s **×**. **Undo placement** remains available after applying a layout.
 
 Choose **Undo placement** in **Streams** or **Layouts** to restore the last arrangement, including pins, maximized windows and camera attachments. This returns only videos the layout opened. Saved layouts stay intact. Finish opening windows and exit Focus mode before applying if you want to undo a move.
 
@@ -118,7 +118,9 @@ Choose **Templates and slots** for pixel controls and additional windows. Before
 4. Check the slot number, display and assigned video above the controls. Use **Change template…** to replace a display’s layout. For a custom arrangement, add or remove slots, change the display, or open **Position and size** to enter the left, top, width and height in pixels. Press Enter after editing a value. Select overlapping windows from the slot list.
 5. Name the layout and choose **Save layout**. Saving leaves live windows unchanged. **Apply now** moves watched streams immediately and turns off auto-tile. **Cancel** discards edits and leaves any applied changes in place.
 
-In **Custom layouts**, use **Edit / rename** to change an existing layout, **Duplicate** to create a new one, or **Update** to replace it with the current windows. To share a layout, choose **Export** and copy the selected text. It includes relative positions, display order and pins. It omits names and Discord IDs. On the other computer, select **Custom layouts → Import**, paste the text and choose **Preview import**. Check display assignments, then give it a name and save.
+**Custom layouts** starts closed each time you enter **Layouts**. Expand it to see saved layouts and streamer defaults. Saving a design opens the list automatically.
+
+Use **Edit / rename** to change an existing layout, **Duplicate** to create a new one, or **Update** to replace it with the current windows. To share a layout, choose **Export** and copy the selected text. It includes relative positions, display order and pins. It omits names and Discord IDs. On the other computer, select **Custom layouts → Import**, paste the text and choose **Preview import**. Check display assignments, then give it a name and save.
 
 ![Sample layout with Alex’s share on display 1 and Sam’s share above Alex’s camera on display 2](layouts.png)
 

@@ -735,7 +735,6 @@
 #vc-stream-windows-manager {
     &[data-layout-sheet] {
         background: color-mix(in srgb, var(--sw-bg) 86%, black);
-        &:has(.vc-sw-builtins) { min-height: min(640px, 100dvh - 32px); }
         & header { opacity: .46; filter: blur(6px); pointer-events: none; }
         & .vc-sw-underlay {
             grid-area: 2 / 1;
@@ -757,10 +756,10 @@
             border-radius: 15px;
             box-shadow: 0 30px 86px #03051266, 0 8px 20px #06081745, 0 0 0 1px #ffffff25;
         }
-        /* Center the sheets in the whole manager when the footer is free. */
+        /* Center the percentage editor in the whole manager when the footer is free. */
         @media (min-height: 650px) {
             @container stream-manager (min-width: 736px) {
-                &:has(footer:empty) section:has(.vc-sw-custom:not([open]), .vc-sw-percentages) {
+                &:has(footer:empty) section:has(.vc-sw-percentages) {
                     margin-block: -34px 34px;
                 }
             }
@@ -768,7 +767,13 @@
         & section > .vc-sw-icon { position: absolute; width: 36px; height: 37px; top: 20px; right: 20px; }
         & section > h2 { font-size: 22px; font-weight: 620; line-height: 37px; letter-spacing: -.55px; margin: 0 0 12px; }
     }
-    & .vc-sw-builtins { margin-bottom: 12px; }
+    & section.vc-sw-layouts {
+        --sw-inset: clamp(14px, 2.5cqi, 20px);
+        padding: var(--sw-inset);
+        scroll-padding-block: var(--sw-inset);
+    }
+    & .vc-sw-layouts > h2 { position: absolute; clip-path: inset(50%); margin: 0; }
+    & .vc-sw-builtins { margin-bottom: 16px; }
     & .vc-sw-builtins label { color: var(--sw-muted); font-size: 13px; font-weight: 500; }
     & .vc-sw-builtins > .vc-sw-actions { justify-content: space-between; }
     & .vc-sw-builtins > .vc-sw-actions label { display: flex; align-items: center; gap: 8px; max-width: 100%; }
@@ -789,8 +794,17 @@
     }
     & .vc-sw-builtins .vc-sw-primary { padding-inline: 14px; }
     & .vc-sw-builtins .vc-sw-primary::before { content: "+"; margin-right: 8px; font-size: 16px; font-weight: 400; }
-    & .vc-sw-custom summary { font-size: 15px; font-weight: 650; padding: 0 0 12px; line-height: 20px; }
-    & .vc-sw-custom[open] summary { margin-bottom: 10px; }
+    & .vc-sw-custom {
+        margin: 0;
+        padding: 0 16px;
+        border: 1px solid var(--sw-border);
+        border-radius: 11px;
+        background: var(--sw-elevated);
+    }
+    & .vc-sw-custom summary { font-size: 15px; font-weight: 650; margin: 0 -16px; padding: 14px 16px; line-height: 20px; }
+    & .vc-sw-custom[open] { padding-bottom: 16px; }
+    & .vc-sw-custom > p { margin: 0 0 12px; }
+    & .vc-sw-custom > :last-child { margin-bottom: 0; }
     & .vc-sw-saved {
         display: grid;
         grid-template-columns: 128px minmax(0, 1fr);
@@ -830,8 +844,8 @@
     & .vc-sw-pairs {
         display: grid;
         grid-template-columns: repeat(auto-fit, minmax(min(274px, 100%), 1fr));
-        gap: 12px;
-        margin-top: 12px;
+        gap: 16px;
+        margin-top: 16px;
     }
     & .vc-sw-pairs .vc-sw-card {
         display: flex;
@@ -860,7 +874,6 @@
         border-radius: 7px;
         overflow: hidden;
         aspect-ratio: 16/9;
-        max-height: 196px;
         background: var(--sw-bg);
     }
     & .vc-sw-pair-art span { position: relative; flex: 1; overflow: hidden; }

@@ -265,6 +265,7 @@ test("prepare and pin use a tagged fixture, preserve upgrade hashes and reject u
     assert.equal(installer.snapshotAction("1.3.1-rc1"), "snapshot131rc1");
     assert.equal(installer.snapshotAction("1.3.1-rc2"), "snapshot131rc2");
     assert.equal(installer.snapshotAction("1.3.1-rc3"), "snapshot131rc3");
+    assert.equal(installer.snapshotAction("1.3.1-rc4"), "snapshot131rc4");
     assert.equal(installer.snapshotAction(next), "install");
     assert.equal(installer.snapshotAction("unknown"), undefined);
     assert.ok(at("native/test.mjs").includes('"' + v + '-stable": process.env.STREAMWINDOWS_RELEASE' + key + ','));

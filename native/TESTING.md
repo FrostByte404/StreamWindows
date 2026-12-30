@@ -52,7 +52,9 @@ The compiler embeds [StreamWindows.ico](icons/StreamWindows.ico) in the EXE. Che
 
 For Stream Manager changes, run `node scripts/check.mjs --appearance` on Windows and review any [design differences](../docs/development.md#simulated-discord-calls). With two open popouts, choose **Layouts → Design layout**. Check the percentages and pins. Edit a field on a secondary display, switch to **Templates and slots** and back, then save. Verify the windows only move when you apply a layout.
 
-On **Layouts** and in the percentage editor, move the pointer over the blurred header, click each button and cycle through the panel with Tab and Shift+Tab. The header should stay blurred and inactive. Check **Undo placement**, then use **×** or **Escape** to return to Streams and try Settings again. Before a call, verify the two large previews and compare a saved split and camera overlay with their miniature window positions and pins.
+Switch between **Streams** and **Layouts** using the same header. Check that **Custom layouts** starts closed even with saved layouts and defaults. Expand it, check the spacing on all four sides, then open and close **Settings**. The list should stay open. Use **Streams** or **Escape** to go back and check that a fresh visit starts closed. Before a call, verify the two large previews and compare a saved split and camera overlay with their miniature window positions and pins.
+
+In the percentage editor, check that the blurred header ignores clicks and that Tab and Shift+Tab stay in the active controls. Check **Undo placement**, then use **×** or **Escape** to return to Layouts and try Settings again.
 
 Before joining a call, check that the map shows each detected display and its usable dimensions. Choose **Find displays** and verify the order. The screens should have no placement actions until video is available. Start a layout draft, open **Settings** and check that **General** opens beside the seven categories. Try the arrow keys and a switch. Press **Escape** and verify the draft survives, focus returns to the cog and the switch keeps its new value. Restore the original value.
 

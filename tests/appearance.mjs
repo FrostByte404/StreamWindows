@@ -193,30 +193,30 @@ test("layout editor survives native scrolling, slot changes and unmount", async 
     }
     await page.setViewportSize({ width: 1280, height: 720 });
     await click("Layouts");
-    assert.equal(await page.getByRole("dialog", { name: "Stream Manager" }).count(), 1, "A covered header still names the manager");
+    assert.equal(await page.getByRole("dialog", { name: "Stream Manager" }).count(), 1);
     const focusText = () => page.evaluate(() => document.activeElement.textContent);
     const inside = () => page.getByRole("dialog").evaluate(root => root.contains(document.activeElement));
-    const back = page.getByRole("button", { name: "Back to streams" });
+    const streams = page.getByRole("button", { name: "Streams", exact: true });
+    const layouts = page.getByRole("button", { name: "Layouts", exact: true });
+    const custom = page.locator(".vc-sw-custom");
     const header = page.locator("header");
-    const buttons = await header.locator("button").all();
-    assert.equal(buttons.length, 4);
-    for (const button of buttons) {
-        const label = await button.getAttribute("aria-label");
-        const { x, y, width, height } = await button.boundingBox();
-        await page.mouse.move(x + width / 2, y + height / 2);
-        const blurred = await header.evaluate(h => getComputedStyle(h).filter !== "none");
-        await page.mouse.down();
-        await page.mouse.up();
-        assert.ok(await back.isVisible() && !(await settings.isVisible()), label + " activated behind Layouts");
-        assert.ok(blurred && !await button.evaluate(b => b.matches(":hover")), label + " revealed on hover");
-    }
-    await back.focus();
+    assert.ok(await header.evaluate(h => !h.inert && getComputedStyle(h).filter === "none"), "Layouts uses the active header");
+    assert.equal(await layouts.getAttribute("aria-pressed"), "true");
+    assert.equal(await page.locator(".vc-sw-underlay, [aria-label='Back to streams']").count(), 0);
+    await streams.focus();
     await page.keyboard.press("Shift+Tab");
     assert.equal(await focusText(), "Custom layouts");
     await page.keyboard.press("Tab");
-    assert.ok(await back.evaluate(n => n === document.activeElement));
+    assert.ok(await streams.evaluate(n => n === document.activeElement));
+    await page.setViewportSize({ width: 1240, height: 688 });
     await page.getByText("Custom layouts", { exact: true }).click();
-    assert.ok(await page.getByRole("button", { name: "Save current" }).isVisible());
+    await page.waitForFunction(() => {
+        const section = document.querySelector("section");
+        const custom = section.querySelector(".vc-sw-custom");
+        const pane = section.getBoundingClientRect();
+        const save = custom.querySelector(".vc-sw-actions").getBoundingClientRect();
+        return custom.open && custom.getBoundingClientRect().top >= pane.top && save.bottom <= pane.bottom;
+    }, null, { timeout: 1500 }).catch(() => assert.fail("Expanding Custom layouts left its controls below the fold"));
     await click("Import");
     assert.ok(await inside(), "Import left the dialog");
     await click("Back");
@@ -228,6 +228,8 @@ test("layout editor survives native scrolling, slot changes and unmount", async 
     assert.ok(await inside(), "Escape from Layouts left the dialog");
     await page.evaluate(() => window.addDefault());
     await click("Layouts");
+    assert.equal(await custom.evaluate(n => n.open), false, "Defaults must not auto-expand the section");
+    await custom.locator("summary").click();
     await page.getByLabel("Layout name").fill("Game night");
     await page.getByRole("button", { name: "Forget", exact: true }).press("Enter");
     assert.ok(await inside(), "Forgetting the last default lost focus");
@@ -240,6 +242,31 @@ test("layout editor survives native scrolling, slot changes and unmount", async 
         await page.keyboard.press("Enter");
         assert.equal(await focusText(), action, "Cancel must return focus to " + action);
     }
+    await streams.click();
+    await layouts.click();
+    assert.equal(await custom.evaluate(n => n.open), false, "A saved layout must not auto-expand the section");
+    await page.locator("section").evaluate(async n => { await Promise.all(n.getAnimations().map(a => a.finished)); });
+    for (const open of [false, true]) {
+        if (open) await custom.locator("summary").click();
+        for (const width of [1280, 720, 622, 380]) {
+            await page.setViewportSize({ width, height: 750 });
+            const gaps = await page.locator("section").evaluate(section => {
+                const first = section.querySelector(".vc-sw-builtins").getBoundingClientRect();
+                const last = section.querySelector(".vc-sw-custom").getBoundingClientRect();
+                const root = section.parentElement.getBoundingClientRect();
+                const top = section.parentElement.querySelector("header").getBoundingClientRect().bottom;
+                const bottom = section.getBoundingClientRect().top + section.scrollHeight;
+                return [first.top + section.scrollTop - top, first.left - root.left,
+                    root.right - last.right, bottom - last.bottom - section.scrollTop].map(Math.round);
+            });
+            assert.ok(Math.min(...gaps) >= 12 && Math.max(...gaps) - Math.min(...gaps) <= 1,
+                "Even Layouts margins at " + width + " (open " + open + "): " + gaps);
+        }
+    }
+    await page.setViewportSize({ width: 1280, height: 720 });
+    await gear.click();
+    await close.click();
+    assert.ok(await custom.evaluate(n => n.open), "Closing Settings preserves the expanded tab");
     await page.keyboard.press("Escape");
     await click("Design a layout");
     assert.ok(await inside(), "Opening the editor lost focus");
@@ -290,8 +317,8 @@ test("layout editor survives native scrolling, slot changes and unmount", async 
     await undo.focus({ timeout: 2000 });
     await page.keyboard.press("Enter");
     await undo.waitFor({ state: "detached", timeout: 2000 });
-    assert.ok(await back.evaluate(n => n === document.activeElement));
-    await click("Back to streams");
+    assert.ok(await layouts.evaluate(n => n === document.activeElement));
+    await click("Streams");
     for (const selector of [".vc-sw-monitor", ".vc-sw-display"]) {
         await page.evaluate(() => window.testMap());
         await page.getByText("Pop out", { exact: true }).waitFor({ timeout: 2000 });
@@ -306,16 +333,43 @@ test("layout editor survives native scrolling, slot changes and unmount", async 
     }
     await click("Layouts");
     assert.equal(await page.getByRole("group", { name: "Monitor map" }).count(), 0);
-    await page.addStyleTag({ content: ".vc-sw-underlay { interactivity: auto !important }" });
     await page.getByRole("dialog").focus();
     await page.keyboard.press("Tab");
-    assert.equal(await page.evaluate(() => document.activeElement.getAttribute("aria-label")), "Back to streams");
-    assert.ok(await page.locator(".vc-sw-underlay button").first().evaluate(el => {
+    assert.ok(await streams.evaluate(el => el === document.activeElement));
+    await page.setViewportSize({ width: 1240, height: 688 });
+    await page.evaluate(() => window.offerUndo());
+    await custom.locator("summary").click();
+    await click("Edit / rename");
+    await page.getByRole("button", { name: "Save changes" }).waitFor({ timeout: 1500 });
+    assert.equal(await page.locator("section").evaluate(s => s.scrollTop), 0,
+        "Edit / rename should open at the name, save and cancel controls");
+    await undo.click();
+    await click("Percentages");
+    const editorClose = page.getByRole("button", { name: "Close layout editor" });
+    assert.ok(await header.evaluate(h => h.inert && getComputedStyle(h).filter !== "none"));
+    const buttons = await header.locator("button").all();
+    assert.equal(buttons.length, 4);
+    for (const button of buttons) {
+        const { x, y, width, height } = await button.boundingBox();
+        await page.mouse.click(x + width / 2, y + height / 2);
+        assert.ok(await editorClose.isVisible() && !await settings.isVisible());
+        assert.ok(!await button.evaluate(b => b.matches(":hover")), "Header revealed on hover");
+    }
+    assert.ok(await page.locator(".vc-sw-underlay button:enabled").first().evaluate(el => {
         el.focus();
         return el !== document.activeElement;
-    }));
-    await click("Back to streams");
-    assert.ok(await inside(), "Back to streams left the dialog");
+    }), "The editor background took focus");
+    await editorClose.focus();
+    await page.keyboard.press("Shift+Tab");
+    assert.equal(await focusText(), "Save changes");
+    await page.keyboard.press("Tab");
+    assert.ok(await editorClose.evaluate(el => el === document.activeElement));
+    await page.getByLabel("Design name").fill("Temporary edit");
+    await editorClose.click();
+    await click("Discard and close");
+    assert.ok(await custom.evaluate(n => n.open), "Discard left the saved list collapsed");
+    await click("Streams");
+    assert.ok(await inside(), "Switching to Streams left the dialog");
     await page.keyboard.press("Escape");
     assert.equal(await page.getByRole("dialog").count(), 0);
     assert.deepEqual(errors, []);
@@ -375,7 +429,7 @@ test("layout cards show full-size previews and saved positions before a call", a
     const html = snapshot(c.doc.querySelector("#vc-stream-windows-manager"));
     await page.setContent(base + "<style>" + css + "</style><main>" + html + "</main>");
     const sizes = await page.locator(".vc-sw-pair-art").evaluateAll(nodes => nodes.map(n => [n.offsetWidth, n.offsetHeight]));
-    assert.deepEqual(sizes, [[288, 162], [288, 162]]);
+    assert.deepEqual(sizes, [[412, 231], [412, 231]]);
     const saved = page.getByRole("group", { name: "Even split" });
     assert.equal(await saved.count(), 1);
     const frames = await saved.locator(".vc-sw-saved-map span").evaluateAll(nodes => nodes.map(n => n.getBoundingClientRect().toJSON()));
@@ -496,7 +550,7 @@ test("manager owns its desktop width, header and active video background", async
         assert.equal(await panel.getAttribute("role"), "dialog");
         assert.equal(await panel.locator("header h1").textContent({ timeout: 1000 }), "Stream Manager");
         assert.equal(await panel.locator("header .vc-sw-brand:visible").count(), 1);
-        assert.equal(await panel.locator("header").evaluate(el => el.inert), tab === "Layouts");
+        assert.equal(await panel.locator("header").evaluate(el => el.inert), false);
         if (tab === "Streams") {
             assert.equal((await panel.boundingBox()).width, 931);
             const rows = await panel.locator(".vc-sw-tools button").evaluateAll(nodes =>
@@ -591,8 +645,8 @@ test("manager fits the panel and floating controls leave unused video clickable"
         const cards = sheet.querySelector(".vc-sw-pairs").getBoundingClientRect();
         return [box.width, box.height, box.y - root.y, cards.width, cards.height, cards.y - box.y].map(Math.round);
     });
-    assert.deepEqual(layout, [680, 525, 57, 640, 343, 118], "Layout sheet with full-height previews");
-    c.click("Back to streams");
+    assert.deepEqual(layout, [931, 572, 68, 891, 413, 73], "Full-width Layouts tab with 16:9 previews");
+    c.click("Streams");
     const fullyVisible = selector => page.locator(selector).evaluateAll(nodes => {
         const { top, bottom } = document.querySelector("section").getBoundingClientRect();
         return nodes.filter(n => {
@@ -880,7 +934,7 @@ test("Studio and Cinema design references · disconnected manager and fictional 
     await c.advance();
     c.settings({ audio: true, borderless: false });
     c.click("Layouts");
-    c.click("Back to streams");
+    c.click("Streams");
     async function compare(name, actual, tolerance = 0) {
         checked.push(name + ".png");
         const reference = new URL("./design/" + name + ".png", import.meta.url);
@@ -915,7 +969,7 @@ test("Studio and Cinema design references · disconnected manager and fictional 
         // Measurements taken from Studio + Cinema at 1 CSS pixel per pixel, before its gallery zoom.
         const sheet = name.startsWith("settings-") ? ".vc-sw-settings" : "section";
         const size = {
-            streams: [931, 596], builtins: [680, 525], editor: [680, 490],
+            streams: [931, 596], builtins: [931, 572], editor: [680, 490],
             "settings-general": [760, 446], "settings-appearance": [760, 446],
             "settings-windows": [760, 450], "settings-automation": [760, 450],
             "settings-audio": [760, 446], "settings-shortcuts": [760, 515], "settings-advanced": [760, 446]
@@ -943,12 +997,14 @@ test("Studio and Cinema design references · disconnected manager and fictional 
     c.input(c.doc.querySelector('[aria-label="Design name"]'), "Even split");
     c.input(c.doc.querySelector('[aria-label="Template for display 1"]'), "Side by side");
     c.click("Save layout");
-    c.click("Back to streams");
+    c.click("Streams");
     c.click("Layouts");
+    c.click(c.doc.querySelector(".vc-sw-custom summary"));
+    await c.advance();
     await capture("saved");
     c.click("Delete");
     c.click("Delete layout");
-    c.click("Back to streams");
+    c.click("Streams");
     c.state.cameras = ["11"];
     c.change();
     await c.advance(1200);
@@ -989,7 +1045,7 @@ test("Studio and Cinema design references · disconnected manager and fictional 
     c.doc.defaultView.HTMLCanvasElement.prototype.getContext = () => null;
     c.click("Layouts");
     await capture("builtins");
-    c.click("Back to streams");
+    c.click("Streams");
     await c.advance(2400);
     await capture("streams");
     await capture("streams-light", { light: true });

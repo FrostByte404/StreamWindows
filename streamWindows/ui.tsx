@@ -613,11 +613,18 @@ function Editor({ model: m, draft, edit, screens, onSave }: Props & {
     const controls = React.useRef<HTMLDivElement>(null);
     // Chromium can return a Promise here. React expects a cleanup function or nothing.
     const reveal = () => { controls.current?.scrollIntoView?.({ block: "nearest" }); };
-    const wasTable = React.useRef(draft.percent);
+    const wasTable = React.useRef<boolean | null>(null);
     React.useEffect(() => {
-        if (wasTable.current && !draft.percent)
+        const previous = wasTable.current;
+        wasTable.current = !!draft.percent;
+        if (previous === null) {
+            // Edit / rename starts at the name field, even after scrolling through saved layouts.
+            const pane = controls.current?.closest("section");
+            if (pane) pane.scrollTop = 0;
+            return;
+        }
+        if (previous && !draft.percent)
             controls.current?.querySelector("select")?.focus({ preventScroll: true });
-        wasTable.current = draft.percent;
         reveal();
     }, [selected, slots.length, draft.percent]);
     const watched = tiles.map(m.slotOwner);
@@ -1010,7 +1017,9 @@ function BuiltInLayouts({ model: m, screens, design }: Props & { screens: Area[]
     </div>;
 }
 
-function Layouts({ model: m, draft, edit }: Props & Design) {
+function Layouts({ model: m, draft, edit, expanded, setExpanded }: Props & Design & {
+    expanded: boolean; setExpanded(open: boolean): void;
+}) {
     const [name, setName] = useState("");
     const screens = m.monitors(m.visibleTiles.map(m.getWindow));
     function preferred(s: Slot) {
@@ -1020,7 +1029,6 @@ function Layouts({ model: m, draft, edit }: Props & Design) {
     }
     const [transfer, setTransfer] = useState<string | null>(null);
     const [code, setCode] = useState("");
-    const [expanded, setExpanded] = useState(!!(m.profile.presets.length || m.profile.friends.length));
     if (draft) return <Editor model={m} draft={draft} edit={edit} screens={screens} onSave={() => setExpanded(true)} />;
     if (transfer !== null) return <>
         <h3>{transfer ? "Export layout" : "Import layout"}</h3>
@@ -1059,7 +1067,11 @@ function Layouts({ model: m, draft, edit }: Props & Design) {
                 if (capture && capture.skipped) m.notify("Restore minimized windows and exit fullscreen to start from your open windows.");
                 edit({ slots, name: "", percent: !!slots.length });
             }} />
-            <details className="vc-sw-custom" open={expanded} onToggle={e => setExpanded(e.currentTarget.open)}>
+            <details className="vc-sw-custom" open={expanded} onToggle={e => {
+                const list = e.currentTarget;
+                setExpanded(list.open);
+                if (list.open) list.scrollIntoView?.({ block: "nearest" });
+            }}>
                 <summary>Custom layouts</summary>
                 <p>Design a layout with custom slots or save your open windows and pins. Applying a layout turns off Auto-tile.</p>
                 <div className="vc-sw-actions">
@@ -1308,6 +1320,7 @@ type ManagerProps = Props & {
 export function Manager({ model, modalProps, dialog }: ManagerProps) {
     useModel(model);
     const [page, setPage] = useState<Page>("Streams");
+    const [customOpen, setCustomOpen] = useState(false);
     const [settings, setSettings] = useState<SettingsPage | null>(null);
     const gear = React.useRef<HTMLButtonElement>(null);
     const [draft, setDraft] = useState<Draft | null>(null);
@@ -1332,7 +1345,9 @@ export function Manager({ model, modalProps, dialog }: ManagerProps) {
             root.focus({ preventScroll: true });
     });
     function select(next: Page) {
-        if (next !== page) model.clearStatus();
+        if (next === page) return;
+        model.clearStatus();
+        setCustomOpen(false);
         setPage(next);
     }
     function edit(next: Draft | null) {
@@ -1356,7 +1371,6 @@ export function Manager({ model, modalProps, dialog }: ManagerProps) {
     }, [dialog, settings, draft?.dirty]);
     const layouts = page === "Layouts" && !draft;
     const table = page === "Layouts" && draft?.percent;
-    const layoutSheet = layouts || table;
     function closeTable() {
         if (draft?.dirty) askDiscard("editor");
         else edit(null);
@@ -1367,7 +1381,7 @@ export function Manager({ model, modalProps, dialog }: ManagerProps) {
     return (
         <div id="vc-stream-windows-manager" ref={panel} tabIndex={-1}
             role="dialog" aria-modal="true" aria-labelledby="vc-sw-title"
-            data-layout-sheet={layoutSheet || undefined} data-settings={settings ? true : undefined}
+            data-layout-sheet={table || undefined} data-settings={settings ? true : undefined}
             onKeyDown={e => {
                 if (e.defaultPrevented || e.nativeEvent.isComposing) return;
                 if (e.key === "Escape") {
@@ -1390,7 +1404,7 @@ export function Manager({ model, modalProps, dialog }: ManagerProps) {
                     (e.shiftKey ? last : first).focus();
                 }
             }}>
-            <header {...(settings || layoutSheet ? backdrop : undefined)}>
+            <header {...(settings || table ? backdrop : undefined)}>
                 <h1 id="vc-sw-title"><BrandIcon />Stream Manager</h1>
                 <nav aria-label="Stream Manager pages">
                     {mainPages.map(name => (
@@ -1420,14 +1434,13 @@ export function Manager({ model, modalProps, dialog }: ManagerProps) {
                     <IconButton icon="close" label="Close Stream Manager" onClick={() => modalProps.onClose()} />
                 </div>
             </header>
-            {layoutSheet && model.ready &&
+            {table && model.ready &&
                 <div className="vc-sw-underlay" aria-hidden="true" {...backdrop}>
                     <ErrorBoundary><Streams model={model} design={() => select("Layouts")} /></ErrorBoundary>
                 </div>}
-            <section key={page} aria-label={page} {...covered}>
+            <section key={page} aria-label={page} className={layouts ? "vc-sw-layouts" : undefined} {...covered}>
                 <h2>{table ? "Design layout" : page}</h2>
                 {table && !discard && <IconButton label="Close layout editor" icon="close" onClick={closeTable} />}
-                {layouts && <IconButton label="Back to streams" icon="close" onClick={() => select("Streams")} />}
                 <ErrorBoundary>
                     {!settings && !!model.health.length && <HealthNotice model={model} />}
                     {discard ? <div role="alert" className="vc-sw-card">
@@ -1441,7 +1454,8 @@ export function Manager({ model, modalProps, dialog }: ManagerProps) {
                             }}>Discard and close</button>
                         </div>
                     </div> : !model.ready ? !model.health.length && <p>Loading settings…</p>
-                        : page === "Layouts" ? <Layouts model={model} draft={draft} edit={edit} />
+                        : page === "Layouts" ? <Layouts model={model} draft={draft} edit={edit}
+                            expanded={customOpen} setExpanded={setCustomOpen} />
                         : <Streams model={model} design={() => { if (!draft) edit({ slots: [], name: "" }); select("Layouts"); }} />}
                 </ErrorBoundary>
             </section>
@@ -1450,7 +1464,7 @@ export function Manager({ model, modalProps, dialog }: ManagerProps) {
                     <button className="vc-sw-undo" aria-label="Undo placement" title="Restore the previous window positions and pins" onClick={event => {
                         const button = event.currentTarget;
                         if (button === button.ownerDocument.activeElement) {
-                            const target = layoutSheet ? "section button:enabled" : "nav [aria-pressed=true]";
+                            const target = table ? "section button:enabled" : "nav [aria-pressed=true]";
                             panel.current?.querySelector<HTMLButtonElement>(target)?.focus({ preventScroll: true });
                         }
                         model.act(model.undoLayout);
