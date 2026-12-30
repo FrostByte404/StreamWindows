@@ -202,6 +202,7 @@ The bare command skips tests when optional inputs are absent. For manual runs, p
 | `STREAMWINDOWS_RELEASE1210` | `222ed3e` | v1.2.10 Windows upgrade and restore |
 | `STREAMWINDOWS_RELEASE1211` | `f0a4763` | v1.2.11 Windows upgrade and restore |
 | `STREAMWINDOWS_RELEASE1212` | `fa61ba2` | v1.2.12 Windows upgrade and restore |
+| `STREAMWINDOWS_RELEASE130` | `bdb8766` | v1.3.0 Windows upgrade and restore |
 | `STREAMWINDOWS_PREVIEW` | `eb6b2df` | Original v1.1.1 test build |
 
 Tests simulate Discord stores, windows, React hooks, button presses and portals. They cannot verify compatibility with a live call.

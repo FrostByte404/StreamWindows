@@ -4,7 +4,7 @@
 
 Join a call with a live camera or start watching someone else’s screen share. Move the pointer over a video or its popout and click the split-window icon at the upper left. It fades after 2.5 seconds of inactivity or when you move away. Move over the video again or tab to the button to reveal it. You can also right-click a watched share and choose **Stream Manager**, or use **Open Stream Manager** in the plugin’s settings.
 
-Before joining a call, open **Streams** and choose **Design a layout** or **Find displays**. The empty view also shows your manager shortcut when shortcuts are enabled. StreamWindows v1.3.0 has two tabs, **Streams** and **Layouts**. Use the **Settings** cog at the top right to open any of the seven settings pages. **Advanced** shows the plugin version.
+Before joining a call, open **Streams** and choose **Design a layout** or **Find displays**. The empty view also shows your manager shortcut when shortcuts are enabled. Stream Manager has two tabs, **Streams** and **Layouts**. Use the **Settings** cog at the top right to open any of the seven settings pages. **Advanced** shows the plugin version.
 
 [Shortcuts](#default-shortcuts) · [Webcam snapping](#snap-a-webcam-to-a-share) · [Popout controls](#popout-controls) · [Layouts](#save-a-layout-or-a-streamer-default) · [Audio](#focus-mode-and-the-stream-mixer) · [Diagnostics](#updates-and-diagnostics)
 

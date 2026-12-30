@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// StreamWindows 1.3.0 - run Setup.cmd on Windows.
+// StreamWindows 1.3.1 - run Setup.cmd on Windows.
 import { rmdirSync, writeFileSync, mkdtempSync, copyFileSync, cpSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, unlinkSync } from "node:fs";
 import { createHash } from "node:crypto";
 import { spawnSync } from "node:child_process";
@@ -268,6 +268,25 @@ const shipped1212 = new Map([
     ["diagnostics.ts","44e385ca0487429fe40ccf22c6d2e702ea08e4bec8cdf08d7f7c67b5801f89c3"],
     ["controller.ts","0527ad610381cc3f3ddc59c2113b723c25f11dfa71bf6da15a8c6b605d233ce5"]
 ]);
+const shipped130 = new Map([
+    ["index.ts","77edfded33f3823f22e6277048f6d295b0ef2f322657a0e6efe64e33400a79c9"],
+    ["layout.ts","a3bb1aad38e449f69a04913ff50dcf1c9c0cadaf5df054b8f1cc7eaee8b7abe2"],
+    ["ui.tsx","d57c63956215fe0dbc41cf4b419a933d5d94e2e4316231f6fde9295cb82de4e3"],
+    ["style.css","0379c6d5e2e8ad53de30bc34986d7f4b9c41baf4b81e90b69694a12f7444dca8"],
+    ["native.ts","52159234453c51d60f54478f83102a808b573f441e33775b8f6fd6b726bee25a"],
+    ["overlays.ts","349980dd4785e17b38e2137a0b7922066b392316467f3a02a81f1cfaba924456"],
+    ["audio.ts","cf808659daada0b38b9204317e479829460e4bbec7ea9e39a7012f3e1ad2bede"],
+    ["windows.ts","ff885e91a55fb4a302bc64096ea33b6473e58319f05ae02323760bd179a84f3a"],
+    ["video.ts","1323cb8f7abcb84f8c9627fa04990e9de8592699b44340212235821cf4c24904"],
+    ["profiles.ts","840b40dab60f108c30ef8468bc2142a84e65f843003b62e2cfba4130f2334754"],
+    ["runtime.ts","d9fc7c486cd319e20406c6e8c7fe563c8cd8195f8c745d4029c480b7a90c905f"],
+    ["windowState.ts","2c0d6a4f3028a82e37b289b73da3fabe159bf9e294482382985f61dfc2d6152f"],
+    ["shortcuts.ts","67d102392f057991f1bdb3efde658c2a7c7221abcb6a17fdc645c73a5f6bb531"],
+    ["displays.ts","e60959fa16c738d9f3c74747077e86a6b322efe34b60a5d84902ab18abbb363d"],
+    ["fullscreen.ts","6af3a21e072a97a3b8c156a594f3e02237e0fc4809b71661d30721d4b25535d8"],
+    ["diagnostics.ts","bd482e44975d033ddbe58a63d6cbe1a6d7771bc0327767ff3844a0d87949e5dd"],
+    ["controller.ts","2708c2cc3710653c7946cde0ad9785a4ce1126c88ec281b6eefa7584d5e2b70e"]
+]);
 const preview112b = new Map([
     ["index.ts", "b5fa602ee0569b3621f904fa2148f9171aca405037f7e5a4ff8ee1745dc0dcf5"],
     ["layout.ts", "a112e736fa86299400c501f1e5fc0bba5dc5a3d49e1d0fba0f04a1e3942e34f9"],
@@ -391,8 +410,9 @@ const preview111g = new Map([
 const previews111 = [preview111, preview111b, preview111c, preview111d, preview111e, preview111f, preview111g];
 
 // New releases need one entry here. Keep the original labels for saved backups.
-export const currentVersion = "1.3.0";
+export const currentVersion = "1.3.1";
 const releases = new Map([
+    ["1.3.0-stable", shipped130],
     ["1.2.12-stable", shipped1212],
     ["1.2.11-stable", shipped1211],
     ["1.2.10-stable", shipped1210],
@@ -706,7 +726,7 @@ export function stableSource(name, dir = join(base, "backups")) {
 export function replaceAndBuild(project, build, backupDir = join(base, "backups"), rollback = false, remove = false, move = renameSync) {
     const input = rollback ? stableSource(project.name, backupDir) : source;
     if (!input || (rollback && project.oldHash !== sha(source)))
-        throw Error("Rollback requires this 1.3.0 build and an intact 0.3.0 source backup for this client.");
+        throw Error("Rollback requires this 1.3.1 build and an intact 0.3.0 source backup for this client.");
     const { name, target, dist } = project;
     const dir = dirname(target);
     const hadBuild = existsSync(dist), hadDir = existsSync(dir);
@@ -829,13 +849,13 @@ export async function main(name, mode = "setup") {
         unlock ??= acquireLock(root);
         project = inspect(root, name);
         if (project.oldHash === sha(source) && stableSource(name)) {
-            console.log("This folder already has StreamWindows 1.3.0.");
-            const task = (await ask("Enter R to restore 0.3.0, Q to quit, or press Enter to rebuild 1.3.0: ")).toUpperCase();
+            console.log("This folder already has StreamWindows 1.3.1.");
+            const task = (await ask("Enter R to restore 0.3.0, Q to quit, or press Enter to rebuild 1.3.1: ")).toUpperCase();
             if (task === "Q") return;
             if (task && task !== "R") throw Error("Invalid choice.");
             rollback = task === "R";
         }
-        const version = rollback ? "0.3.0" : "1.3.0";
+        const version = rollback ? "0.3.0" : "1.3.1";
         const fresh = !existsSync(join(root, "node_modules", "esbuild", "package.json")) || !existsSync(rendererPath(name, project.dist));
         console.log("\nSelected: " + root + "\nPackage manager: pnpm " + project.version);
         console.log("Setup backs up the existing plugin and dist folder before rebuilding. Other plugins stay in place.");
