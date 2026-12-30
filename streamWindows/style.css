@@ -519,6 +519,8 @@
 
 @media (forced-colors: active) {
     #vc-stream-windows-manager {
+        & .vc-sw-settings select { forced-color-adjust: none; }
+        & .vc-sw-settings select:focus-visible { outline-color: Highlight; }
         & input[role="switch"] { appearance: auto; }
         & input[role="switch"]::before { display: none; }
         & button[aria-pressed="true"] { outline: 2px solid Highlight; outline-offset: -3px; }

@@ -722,15 +722,16 @@ function LayoutRow({ model: m, preset, edit, share, screens }: Props & { screens
                 </span>}
                 <button onClick={commit}>{partial ? (fewer ? "Save fewer windows" : "Save partial layout")
                     : confirm === "update" ? "Replace layout" : "Delete layout"}</button>
-                <button onClick={() => setConfirm(null)}>Cancel</button>
+                {/* Reuse the initiating button so keyboard focus stays on Cancel and returns with it. */}
+                <button key={confirm === "delete" ? "delete" : "update"} onClick={() => setConfirm(null)}>Cancel</button>
             </> : <>
                 <SlotWarning model={m} screens={screens} slots={preset.slots} />
                 <button onClick={() => m.act(() => m.applyPreset(preset))}>Apply</button>
                 <button onClick={() => edit({ ...preset, editing: preset })}>Edit / rename</button>
                 <button onClick={() => edit({ slots: preset.slots, name: preset.name.slice(0, 31) + " copy" })}>Duplicate</button>
                 <button onClick={() => share(m.exportLayout(preset.slots))}>Export</button>
-                <button onClick={() => setConfirm("update")}>Update</button>
-                <button onClick={() => setConfirm("delete")}>Delete</button>
+                <button key="update" onClick={() => setConfirm("update")}>Update</button>
+                <button key="delete" onClick={() => setConfirm("delete")}>Delete</button>
             </>}
         </Row>
     );

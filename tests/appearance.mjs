@@ -57,6 +57,11 @@ test("layout editor survives native scrolling, slot changes and unmount", async 
                 model.forget = () => { model.profile.friends = []; render(); };
                 render();
             };
+            window.addPreset = () => {
+                const screen = model.monitors()[0];
+                model.profile.presets = [{ name: "Full display", slots: [{ area: screen, screen }] }];
+                render();
+            };
             window.offerUndo = () => {
                 Object.assign(model, {
                     canUndoLayout: true, act: fn => fn(),
@@ -120,6 +125,13 @@ test("layout editor survives native scrolling, slot changes and unmount", async 
     assert.ok(await inside(), "Forgetting the last default lost focus");
     assert.ok(await page.getByLabel("Layout name").isVisible(), "Deleting the last default hid the draft");
     assert.equal(await page.getByLabel("Layout name").inputValue(), "Game night");
+    await page.evaluate(() => window.addPreset());
+    for (const action of ["Delete", "Update"]) {
+        await page.getByRole("button", { name: action, exact: true }).press("Enter", { timeout: 2000 });
+        assert.equal(await focusText(), "Cancel", action + " must keep focus on the safe action");
+        await page.keyboard.press("Enter");
+        assert.equal(await focusText(), action, "Cancel must return focus to " + action);
+    }
     await page.keyboard.press("Escape");
     await click("Design a layout");
     assert.ok(await inside(), "Opening the editor lost focus");
@@ -268,7 +280,7 @@ test("manager owns its desktop width, header and active video background", async
     }
 });
 
-test("launcher glyphs contrast with light and dark forced colors in both documents", async t => {
+test("launcher and settings icons stay legible in light and dark forced colors", async t => {
     const c = await call(t);
     const capture = doc => snapshot(doc.querySelector(".vc-sw-launch").closest(".vc-sw-layer"));
     const layers = [capture(c.doc)];
@@ -277,17 +289,27 @@ test("launcher glyphs contrast with light and dark forced colors in both documen
     layers.push(capture(c.pop(share("11")).doc));
     const browser = await chromium.launch({ args: ["--mute-audio"] });
     t.after(() => browser.close());
-    for (const layer of layers) {
-        for (const colorScheme of ["light", "dark"]) {
-            const page = await browser.newPage({ colorScheme, forcedColors: "active" });
+    const manager = snapshot(c.doc.querySelector("#vc-stream-windows-manager"));
+    for (const colorScheme of ["light", "dark"]) {
+        const page = await browser.newPage({ colorScheme, forcedColors: "active" });
+        for (const layer of layers) {
             await page.setContent(base + "<style>" + css + "</style>" + layer);
             assert.ok(await page.locator(".vc-sw-launch").evaluate(node => {
                 const button = getComputedStyle(node);
                 return [...node.querySelectorAll("path,rect")].every(shape =>
                     getComputedStyle(shape).fill === button.color && button.backgroundColor !== button.color);
             }), colorScheme + " launcher inherits system foreground");
-            await page.close();
         }
+        await page.setContent(base + "<style>" + css + "</style>" + manager);
+        const settings = page.getByLabel("Settings", { exact: true });
+        await settings.focus();
+        assert.ok(await settings.evaluate(node => {
+            const select = getComputedStyle(node);
+            const option = getComputedStyle(node.querySelector("option:enabled"));
+            return select.color === "rgba(0, 0, 0, 0)" && option.color !== option.backgroundColor &&
+                select.outlineStyle !== "none" && select.outlineColor !== select.color;
+        }), colorScheme + " Settings label must not cover the gear or hide menu and focus colors");
+        await page.close();
     }
 });
 
