@@ -123,13 +123,17 @@ Run the call scenarios offline with no Discord installation, account, participan
 node scripts/check.mjs --call
 ```
 
-For optional browser checks, install Playwright alongside the tools above by adding `playwright` to the same npm install command. Install its Chromium browser with `node dist/dom-tools/node_modules/playwright/cli.js install chromium`. To use a separate Playwright installation, set `STREAMWINDOWS_BROWSER_ROOT` to its project directory.
+For manager changes, run the design checks on Windows with Playwright `1.65.1` and its Chromium build. Add `playwright@1.65.1` to the same npm install command. Install Chromium with `node dist/dom-tools/node_modules/playwright/cli.js install chromium`. To use a separate Playwright installation, set `STREAMWINDOWS_BROWSER_ROOT` to its project directory. The full local Windows suite includes these checks when Playwright is installed beside the DOM tools or the separate root is set.
 
 ```sh
 node scripts/check.mjs --appearance
 ```
 
 The browser mounts the React layout editor to exercise native scrolling, slot changes and cleanup. It clicks the center of each custom slot before and after changing the selection. It also renders snapshots from the simulated call and measures what fits in the manager and popouts. It checks keyboard controls, contrast and click targets on black and white video backgrounds. The call suite tests the React event handlers and changes to the model.
+
+The [design references](../tests/design/) use the fictional call, Windows fonts and one image pixel per CSS pixel. The tests check the original Studio and Cinema dimensions and compare 20 complete manager views pixel for pixel. These include every Settings category, the empty map, one camera, three popouts, both layout editors, compact views and the light theme. The version label is fixed for the comparison. General also has a separate 730 × 380 reference from the original preview. It covers the title, navigation, rows and switches, omitting the live background and demo-only footer. Only that comparison allows a difference of up to five RGB levels per channel for edge smoothing.
+
+Missing or changed references fail the test. Inspect the actual image and pink differences in `dist/design-diffs/`. Check Windows fonts and Chromium versions before diagnosing a mismatch. Keep the original preview reference independent of the plugin. For an approved design change, review each changed view against the new design before replacing its corresponding PNG in `tests/design/`. Neither the check nor the guide screenshot command updates these files. Never use screenshots of a live call as test data.
 
 The command `node scripts/check.mjs --call` compiles the current renderer and Electron helper in memory. It fails if the test tools are missing. It looks for React and jsdom in `dist/dom-tools` and the repository root. Set `STREAMWINDOWS_DOM_ROOT` to use another directory. `STREAMWINDOWS_TEST_ROOT` still takes priority for esbuild.
 
@@ -204,6 +208,7 @@ The bare command skips tests when optional inputs are absent. For manual runs, p
 | `STREAMWINDOWS_RELEASE1212` | `fa61ba2` | v1.2.12 Windows upgrade and restore |
 | `STREAMWINDOWS_RELEASE130` | `bdb8766` | v1.3.0 Windows upgrade and restore |
 | `STREAMWINDOWS_TEST131` | `8c904dc` | First v1.3.1 Windows candidate, before the Settings menu and camera edge fixes |
+| `STREAMWINDOWS_TEST131B` | `dfa94bd` | Second v1.3.1 Windows candidate, before the idle monitor map and Settings panel |
 | `STREAMWINDOWS_PREVIEW` | `eb6b2df` | Original v1.1.1 test build |
 
 Tests simulate Discord stores, windows, React hooks, button presses and portals. They cannot verify compatibility with a live call.

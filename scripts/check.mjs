@@ -48,11 +48,15 @@ try {
     const files = [mode === "--call" ? "tests/call.test.mjs" : mode === "--appearance" ? "tests/appearance.mjs"
         : mode === "--electron" ? "tests/electron/check.mjs" : "test.mjs"];
     if (!mode) {
+        // Include the reviewed Windows frames automatically on a design-ready checkout.
+        if (process.platform === "win32" && domRoot &&
+            (env.STREAMWINDOWS_BROWSER_ROOT || existsSync(join(domRoot, "node_modules", "playwright"))))
+            files.push("tests/appearance.mjs");
         for (const [name, commit] of Object.entries(fixtures)) {
             if (!/^[A-Z][A-Z0-9]*$/.test(name) || !/^[a-f0-9]{40}$/.test(commit)) throw Error("Invalid fixture pin");
             const dir = join(scratch, name);
             mkdirSync(dir);
-            const hasManifest = name === "TEST112B" || name === "TEST131" || (/^RELEASE\d+$/.test(name) && name !== "RELEASE111");
+            const hasManifest = ["TEST112B", "TEST131", "TEST131B"].includes(name) || (/^RELEASE\d+$/.test(name) && name !== "RELEASE111");
             const sources = hasManifest ? git("cat-file", "blob", commit + ":plugin-files.txt").toString().trim().split(/\r?\n/)
                 : ["index.ts", "layout.ts", "style.css", "ui.tsx", ...(name === "RELEASE111" ? ["native.ts"] : [])];
             for (const file of sources) {

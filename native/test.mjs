@@ -39,19 +39,22 @@ const releaseFixtures = {
     "1.1.2-stable": process.env.STREAMWINDOWS_RELEASE112
 };
 const firstCandidate = "1.3.1-rc1";
+const menuCandidate = "1.3.1-rc2";
 const upgrades = {
     "0.5.0": legacy, "0.7.0": legacy, "0.8.0": previous, "0.9.0": recent,
     "1.0.0": stable, "1.1.0": currentRelease, "1.1.1-test": preview, "1.1.1": process.env.STREAMWINDOWS_RELEASE111,
     "1.1.2-test2": process.env.STREAMWINDOWS_TEST112B,
     [firstCandidate]: process.env.STREAMWINDOWS_TEST131,
+    [menuCandidate]: process.env.STREAMWINDOWS_TEST131B,
     ...releaseFixtures
 };
 const fixtureFor = version => upgrades[version];
-const bundle = "data-sw-idle vc-stream-windows-grip vc-stream-windows-manager StreamWindows 1.3.1 SW_RENDERER_131_RELEASE alignStreamWindowEdges";
+const baseBundle = "data-sw-idle vc-stream-windows-grip vc-stream-windows-manager StreamWindows 1.3.1 SW_RENDERER_131_RELEASE";
+const bundle = baseBundle + " alignStreamWindowEdges vc-sw-standby";
 const patcher = "SW_NATIVE_131_RELEASE alignStreamWindowEdges";
 function releasedBundle(version) {
     const marker = version.replaceAll(".", "") + "_RELEASE";
-    return bundle.replace("1.3.1", version).replace("131_RELEASE", marker).replace(" alignStreamWindowEdges", "");
+    return baseBundle.replace("1.3.1", version).replace("131_RELEASE", marker);
 }
 const bundle127 = releasedBundle("1.2.7");
 const dev127 = bundle127.replace("127_RELEASE", "127_DEV");
@@ -1436,6 +1439,30 @@ for (const name of ["Vencord", "Equicord"]) test(name + " updates only an intact
     writeFileSync(snapshot, JSON.stringify({ ...saved, plugin: version }));
     restoreClient(f.root, name, f.parent);
     assert.equal(f.check().version, firstCandidate);
+});
+
+for (const name of ["Vencord", "Equicord"]) test(name + " upgrades and restores the pre-map candidate", { skip: !fixtureFor(menuCandidate) }, t => {
+    const f = updateFixture(t, name);
+    const dir = join(f.root, "dist");
+    const version = menuCandidate.split("-")[0];
+    const marker = "SW_NATIVE_" + version.replaceAll(".", "") + "_RELEASE";
+    f.copy(menuCandidate);
+    writeFileSync(f.renderer, releasedBundle(version) + " alignStreamWindowEdges");
+    writeFileSync(join(dirname(f.renderer), "patcher.js"), marker + " alignStreamWindowEdges");
+    assert.equal(f.check().version, menuCandidate);
+    assert.equal(f.check().action, "update");
+    const files = inspect(f.root, name).installed;
+    files.set("style.css", "local edit");
+    assert.equal(installedVersion(files), "Older or incomplete");
+    verifyRenderer(name, dir, "snapshot131rc2");
+    assert.throws(() => verifyRenderer(name, dir), /Unexpected StreamWindows/);
+    assert.throws(() => verifyRenderer(name, dir, "snapshot131rc1"), /Unexpected StreamWindows/);
+    f.update();
+    verifyRenderer(name, dir);
+    assert.throws(() => verifyRenderer(name, dir, "snapshot131rc2"), /Unexpected StreamWindows/);
+    restoreClient(f.root, name, f.parent);
+    assert.equal(f.check().version, menuCandidate);
+    verifyRenderer(name, dir, "snapshot131rc2");
 });
 
 test("the first release candidate upgrades only with its original files and renderer", {skip:!fixtureFor("1.1.2-stable")}, t=>{

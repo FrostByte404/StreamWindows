@@ -4,7 +4,9 @@
 
 Join a call with a live camera or start watching someone else’s screen share. Move the pointer over a video or its popout and click the split-window icon at the upper left. It fades after 2.5 seconds of inactivity or when you move away. Move over the video again or tab to the button to reveal it. You can also right-click a watched share and choose **Stream Manager**, or use **Open Stream Manager** in the plugin’s settings.
 
-Before joining a call, open **Streams** and choose **Design a layout** or **Find displays**. The empty view also shows your manager shortcut when shortcuts are enabled. Stream Manager has two tabs, **Streams** and **Layouts**. Use the **Settings** cog at the top right to open any of the seven settings pages. **Advanced** shows the plugin version.
+Before joining a call, open **Streams** to see the detected displays. The numbers below each screen show the usable work area in logical pixels, accounting for Windows scaling and the taskbar. Choose **Find displays** to refresh the map or **Design a layout** to plan your windows. When a live camera or watched share appears, you can select a display on the map to open it there.
+
+Stream Manager has two tabs, **Streams** and **Layouts**. The **Settings** cog opens **General** over your current tab. Choose from seven categories on the left, or above the controls in a narrow window. Use the arrow keys to switch categories. Changes apply immediately. Press **Escape** or click the panel’s **×** to return to your previous view, including any unfinished layout. **Advanced** shows the plugin version.
 
 [Shortcuts](#default-shortcuts) · [Webcam snapping](#snap-a-webcam-to-a-share) · [Popout controls](#popout-controls) · [Layouts](#save-a-layout-or-a-streamer-default) · [Audio](#focus-mode-and-the-stream-mixer) · [Diagnostics](#updates-and-diagnostics)
 
@@ -80,7 +82,7 @@ In **Settings → Audio**, turn on **Enable stream volume**. This experimental m
 
 ![Audio settings with connection units for two shares and a saved volume level](audio.png)
 
-- On **Streams**, move a share’s slider from 0% to 200%. **Reset** sets it to 100%. **Mute** silences one share and **Restore** recalls the last positive level for that share.
+- On **Streams**, move a share’s slider from 0% to 200%. Click the percentage to reset it to 100%. **Mute** silences one share and **Restore** recalls the last positive level for that share.
 - **Auto · Discord** uses Discord’s stream volume setting. Moving a slider follows the same volume curve as Discord and can persist in Discord’s settings. **Auto · Connection** uses the individual stream connection when that setting is unavailable. For an incorrect connection reading, **Gain (0–2)** treats 1 as normal and **Percent (0–200)** treats 100 as normal. The override resets on reconnect or when you disable the mixer.
 - **Solo** temporarily silences other available streams. **Mute all streams** silences all available shares. **Restore mix** brings back the previous levels. Adjusting a slider ends the temporary mix. Levels changed outside the plugin and replacement connections keep their own values.
 - On a share, **More → Save level** stores a local preference for that streamer. The next time their share connects, the mixer applies it once if the stream is audible. **Update level** replaces the preference. Choose **Settings → Audio → Forget level** to remove it. Each account can store up to 50 levels.
@@ -104,7 +106,11 @@ Switching the same camera to **Side by side** removes the automatic pin. A pin y
 
 ## Design a layout
 
-1. Open **Layouts → Design layout**. Choose **Find displays** to let Discord report all monitors. If your client cannot list them, drag a popout to each display first.
+Open **Layouts → Design layout**. With open windows, the editor starts from their current positions and pins when all can be measured. Each row lets you change the display, left and top offsets, width, height and pin. Enter percentages of the display’s usable area and press Enter or move focus to another field. **Save layout** keeps your windows in place. **Apply now** moves them.
+
+Choose **Templates and slots** for pixel controls and additional windows. Before a call, the editor opens these tools directly. **Percentages** returns to the table once you have a slot.
+
+1. Choose **Find displays** to let Discord report all monitors. If your client cannot list them, drag a popout to each display first.
 2. Pick a template for each screen. Try **One large + two small** for a main stream with two side views, or **Ultrawide** for a centered stream. Other choices include a single window, side by side, vertical stack and four-grid.
 3. Drag a watched stream onto a slot. Dropping an assigned stream swaps the assignments. You can also select a slot and choose a stream from **Assign stream**. Leave **Any stream** for a guest. Use **Pin** for windows that should stay on top.
 4. Check the slot number, display and assigned video above the controls. Use **Change template…** to replace a display’s layout. For a custom arrangement, add or remove slots, change the display, or open **Position and size** to enter the left, top, width and height in pixels. Press Enter after editing a value. Select overlapping windows from the slot list.

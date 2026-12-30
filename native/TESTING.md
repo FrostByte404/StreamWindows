@@ -50,6 +50,10 @@ The compiler embeds [StreamWindows.ico](icons/StreamWindows.ico) in the EXE. Che
 
 ## Windows and Equicord regression checks
 
+For Stream Manager changes, run `node scripts/check.mjs --appearance` on Windows and review any [design differences](../docs/development.md#simulated-discord-calls). With two open popouts, choose **Layouts → Design layout**. Check the percentages and pins. Edit a field on a secondary display, switch to **Templates and slots** and back, then save. Verify the windows only move when you apply a layout.
+
+Before joining a call, check that the map shows each detected display and its usable dimensions. Choose **Find displays** and verify the order. The screens should have no placement actions until video is available. Start a layout draft, open **Settings** and check that **General** opens beside the seven categories. Try the arrow keys and a switch. Press **Escape** and verify the draft survives, focus returns to the cog and the switch keeps its new value. Restore the original value.
+
 Check the monitor map with a watched share and a camera from the same person. Choose **Open on…** for the camera, select the share by name and click a different monitor. Verify the video frames, window sizes, independent playback readings and pins. Resize a window and confirm the video dimensions reflect playback. Return a video while its popout opens, then switch pages and close the manager. Confirm no old frame or FPS value remains. Test narrow panels, light and dark themes and a display that has no windows.
 
 Run `node scripts/check.mjs --call` for the [offline scenarios and coverage map](../docs/development.md#simulated-discord-calls). The [hosted Windows simulator](../docs/development.md#run-simulated-calls-on-github) builds and verifies Vencord and Equicord. A separate Electron app tests the plugin and each checkout’s bridge with simulated Discord events, video and audio. Check both attempts in each client report. Step 9 belongs to the separate installer suite.

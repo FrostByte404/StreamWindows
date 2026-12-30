@@ -794,8 +794,9 @@ function callView(ctx) {
 }
 
 function selectSetting(manager, name) {
-    manager().find(el => el.type === "button" && el.props["aria-label"] === "Settings").props.onClick();
-    const item = manager().find(el => el.props.role === "menuitem" && el.props.children.includes(name));
+    if (!manager().some(el => el.props.role === "tablist"))
+        manager().find(el => el.type === "button" && el.props["aria-label"] === "Settings").props.onClick();
+    const item = manager().find(el => el.props.role === "tab" && el.props.children.includes(name));
     assert.ok(item, "Missing Settings page " + name);
     item.props.onClick();
 }
@@ -877,12 +878,12 @@ componentTest("manager navigates all nine pages, saves layouts, edits keys and r
     click("Save current");click("Apply");
     assert.equal(f.db.get("StreamWindows:manager:self").presets[0].name,"Gaming");
     for(const tab of ["General","Appearance","Windows","Automation","Audio","Advanced","Shortcuts"]){
-        selectSetting(manager,tab);assert.ok(manager().some(e=>e.type==="h2"&&e.props.children===tab));
+        selectSetting(manager,tab);assert.ok(manager().some(e=>e.type==="h3"&&e.props.children===tab));
     }
     click("Ctrl+Alt+M");
     button("Press keys…").props.onKeyDown({key:"L",nativeEvent:{code:"KeyL",ctrlKey:true,shiftKey:true},preventDefault(){},stopPropagation(){}});
     assert.ok(button("Ctrl+Shift+L"));
-    click("Streams");click("Return all");f.flush();
+    click("Close Settings");click("Streams");click("Return all");f.flush();
     assert.equal(f.windows.size,0);
     f.plugin.stop();
 });
@@ -1195,7 +1196,8 @@ componentTest("audio page and stream cards control the same mixer and focus sess
     click("Solo");assert.equal(streams[1].level,0);click("Restore mix");assert.equal(streams[1].level,125);
     click("Mute all streams");assert.equal(streams[0].level,0);click("Restore mix");
     manager().find(e=>e.props["aria-label"]==="Volume for Stream 11").props.onChange({currentTarget:{valueAsNumber:58}});
-    assert.equal(streams[0].level,58);click("Reset");assert.equal(streams[0].level,100);
+    assert.equal(streams[0].level,58);click("58% · Reset volume to 100%");assert.equal(streams[0].level,100);
+    assert.equal(streams[1].level,125);
     selectSetting(manager,"Audio");click("Forget level");assert.equal(model.profile.volumes.length,0);
     f.plugin.stop();
 });
@@ -2553,7 +2555,7 @@ test("the minified plugin has no import cycles and survives repeated open, tile 
     }
     for(const path of Object.keys(inputs)) visit(path);
     const renderer=outputFiles[0].text;
-    for(const marker of ["SW_RENDERER_131_RELEASE","data-sw-idle","StreamWindows 1.3.1","vc-stream-windows-grip","vc-stream-windows-manager"])
+    for(const marker of ["SW_RENDERER_131_RELEASE","data-sw-idle","StreamWindows 1.3.1","vc-stream-windows-grip","vc-stream-windows-manager","vc-sw-standby"])
         assert.ok(renderer.includes(marker),marker);
     assert.ok(build("native.ts").outputFiles[0].text.includes("SW_NATIVE_131_RELEASE"));
     const f=fixture(false,new Map(),"Win32",undefined,renderer);

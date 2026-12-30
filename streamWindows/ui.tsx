@@ -16,7 +16,8 @@ type Props = { model: Model; };
 type StreamProps = Props & { tile: Tile; };
 const mainPages = ["Streams", "Layouts"] as const;
 const settingsPages = ["General", "Appearance", "Windows", "Automation", "Audio", "Shortcuts", "Advanced"] as const;
-type Page = typeof mainPages[number] | typeof settingsPages[number];
+type Page = typeof mainPages[number];
+type SettingsPage = typeof settingsPages[number];
 
 function useModel(model: Model) {
     React.useSyncExternalStore(model.subscribe, model.revision);
@@ -36,7 +37,7 @@ function Toggle({ model, option, label, hint, requires }: Props & {
 }) {
     const disabled = requires && !model.config[requires];
     return (
-        <label className={"vc-sw-row vc-sw-switch" + (requires ? " vc-sw-child" : "")}>
+        <label className="vc-sw-row vc-sw-switch">
             <div><strong>{label}</strong><small>{disabled ? "Enable Borderless fullscreen to use this setting." : hint}</small></div>
             <input aria-label={label} type="checkbox" role="switch" disabled={disabled}
                 checked={model.setting(option)}
@@ -61,6 +62,7 @@ function VolumeSlider({ model, tile, level, onDragging }: StreamProps & {
     }, [tile.key, onDragging]);
 
     return <input type="range" min={0} max={200} value={Math.round(level)}
+        style={onDragging ? undefined : { backgroundSize: Math.round(level) / 2 + "% 5px, 100% 5px" }}
         aria-label={onDragging ? "Stream volume" : "Volume for " + model.titleFor(tile.ownerId)}
         onPointerDown={e => {
             e.currentTarget.setPointerCapture(e.pointerId);
@@ -77,14 +79,14 @@ function Volume({ model, tile, value }: StreamProps & { value?: number; }) {
     const solo = model.solo === tile.key;
     return (
         <div className="vc-sw-actions vc-sw-level">
-            <VolumeSlider model={model} tile={tile} level={value} />
-            <span>{Math.round(value)}%</span>
             <IconButton label={value ? "Mute" : "Restore"} icon={value ? "volume" : "mute"} disabled={model.mixing && !solo}
                 onClick={() => model.act(() => model.mute(tile))} />
+            <VolumeSlider model={model} tile={tile} level={value} />
+            <button className="vc-sw-percent" aria-label={Math.round(value) + "% · Reset volume to 100%"}
+                title="Reset volume to 100%" disabled={value === 100 && !model.mixing}
+                onClick={() => model.act(() => model.changeLevel(tile, 100))}><span>{Math.round(value)}%</span></button>
             <button aria-pressed={solo} disabled={model.channelCount < 2 || (!value && !model.mixing)}
                 onClick={() => model.act(() => model.mixMode(tile))}>{solo ? "End solo" : "Solo"}</button>
-            <IconButton label="Reset" icon="reset" disabled={value === 100 && !model.mixing}
-                onClick={() => model.act(() => model.changeLevel(tile, 100))} />
         </div>
     );
 }
@@ -96,14 +98,13 @@ const symbols = {
     Automation: "M14 2 3 14h8l-1 8 11-13h-8Z",
     Audio: "M3 10v4m4.5-8v12M12 3v18m4.5-14v10M21 9v6",
     Shortcuts: "M4 5h16q2 0 2 2v10q0 2-2 2H4q-2 0-2-2V7q0-2 2-2Zm2 4h.1m3.9 0h.1m3.9 0h.1m3.9 0h.1M6 12h.1m4 0h.1m4 0h.1m4 0h.1M8 15h8",
-    Advanced: "m4 6 6 6-6 6m9-1h7",
+    Advanced: "m5 7 5 5-5 5m8 0h6",
     home: "M3 10 12 3l9 7v10H3zM9 20v-7h6v7",
     return: "M9 4 3 10l6 6M3 10h12a5 5 0 0 1 0 10h-4",
     open: "M14 3h7v7M21 3 10 14M10 5H4v15h15v-6",
     grid: "M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z",
     displays: "M2 4h16v12H2zM10 16v4M6 20h8M21 8v11h-3",
-    close: "M5 5l14 14M19 5 5 19",
-    reset: "M4 5v6h6m-6 0a8 8 0 1 1 2 7",
+    close: "M6 6l12 12M18 6 6 18",
     pin: "M15 3l6 6-2 2-1-1-5 5v4l-1 1-8-8 1-1h4l5-5-1-1zM8 16l-5 5",
     fullscreen: "M4 9V4h5m6 0h5v5m0 6v5h-5m-6 0H4v-5",
     restore: "M9 4v5H4m16 0h-5V4m0 16v-5h5M4 15h5v5",
@@ -113,7 +114,7 @@ const symbols = {
 
 function Icon({ icon }: { icon: keyof typeof symbols; }) {
     return <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor"
-            strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d={symbols[icon]} /></svg>;
+            strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round"><path d={symbols[icon]} /></svg>;
 }
 
 function IconButton({ label, icon, pressed, disabled, onClick }: {
@@ -160,12 +161,13 @@ function VideoStats({ model, tile, w }: StreamProps & { w?: Window; }) {
     const [text, setText] = useState(unavailable);
     React.useEffect(() => {
         const owner = line.current?.ownerDocument.defaultView;
+        const page = line.current?.closest("section");
         if (!owner || line.current?.closest(".vc-sw-underlay")) return;
         let previous: { video: HTMLVideoElement; frames: number; time: number; } | undefined;
         function sample() {
             const before = previous;
             previous = undefined;
-            if (!owner || owner.document.hidden || !model.active) return setText(unavailable);
+            if (!owner || owner.document.hidden || page?.hasAttribute("inert") || !model.active) return setText(unavailable);
             const doc = w && model.liveDocument(w);
             const video = w ? doc && popoutVideo(doc) : inlineVideo(owner.document, tile);
             if (!video || video.readyState < 2 || !video.videoWidth || !video.videoHeight || video.ended)
@@ -276,6 +278,7 @@ function Thumbnail({ model, w, camera, cool, inline }: Props & { w?: Window; cam
         const target = canvas.current;
         const owner = target?.ownerDocument.defaultView;
         const key = w ?? inline?.participantId;
+        const page = target?.closest("section");
         if (!target || !owner || !key || (w && !doc) || target.closest(".vc-sw-underlay")) return;
         let stop: (() => void) | undefined;
         let visible = !owner.IntersectionObserver;
@@ -285,7 +288,7 @@ function Thumbnail({ model, w, camera, cool, inline }: Props & { w?: Window; cam
             target.width = 320; // Reset the backing buffer too.
         };
         const paint = (frames: PreviewFrames) => {
-            if (!model.active || !target.isConnected || (w && model.liveDocument(w) !== doc)) return clear();
+            if (!model.active || page?.hasAttribute("inert") || !target.isConnected || (w && model.liveDocument(w) !== doc)) return clear();
             try {
                 if (!frames.has(key)) frames.set(key, doc ? popoutVideo(doc) : inline && inlineVideo(owner.document, inline));
                 const video = frames.get(key);
@@ -350,25 +353,33 @@ function monitorOrder(screens: Area[]) {
         .sort((a, b) => a.screen.left - b.screen.left || a.screen.top - b.screen.top);
 }
 
+// A quiet, continuous wallpaper distinguishes idle displays from video destinations.
+function IdleScreen({ panel }: { panel: number; }) {
+    return <svg className="vc-sw-wallpaper" aria-hidden="true" viewBox={panel * 320 + " 0 320 180"} preserveAspectRatio="none">
+        <path fill="#e0dbff" d="M77 40l1 5 5 1-5 1-1 5-1-5-5-1 5-1zm166-13h2v2h-2zM165 61h2v2h-2zM22 79h2v2h-2zM370 54h2v2h-2zM408 27l1 4 4 1-4 1-1 4-1-4-4-1 4-1zm199 35h2v2h-2zM663 26h2v2h-2zM766 46l1 5 5 1-5 1-1 5-1-5-5-1 5-1zm77 25h2v2h-2zM905 25h2v2h-2z" />
+        <circle cx="500" cy="68" r="40" fill="#d4caff" opacity=".08" />
+        <path fill="#e3deff" d="M495 44a24 24 0 1 0 28 31 26 26 0 0 1-28-31Z" />
+        <path fill="#7564ae" d="M0 118 75 77 141 110 232 62 314 100 362 81 464 124 569 92 610 103 724 68 804 115 915 52 960 88V180H0Z" />
+        <path fill="#493e84" d="M0 67 100 130 189 93 250 128 310 100 407 129 456 139 522 128 628 94 705 132 801 66 909 119 960 99V180H0Z" />
+        <path fill="#30295c" d="M0 91 125 155 204 136 262 149 355 112 477 167 544 151 606 128 650 137 748 107 832 144 960 81V180H0Z" />
+        <path fill="#1b1a39" d="M0 122 146 170 214 151 336 133 427 180H0ZM531 180 666 141 747 153 826 127 884 140 960 104V180Z" />
+    </svg>;
+}
+
 function MonitorMap({ model: m, tiles, screens, windows, locations, selected, blocked }: Props & {
     tiles: Tile[]; screens: Area[]; windows: (Window | undefined)[]; locations: (Area | undefined)[]; selected: number; blocked: boolean;
 }) {
     const tile = tiles[selected], w = windows[selected];
-    const name = m.titleFor(m.slotOwner(tile));
+    const name = tile && m.titleFor(m.slotOwner(tile));
     return <div className="vc-sw-map" role="group" aria-label="Monitor map">
-        {monitorOrder(screens).map(({ screen, index }) => {
-            const current = locations[selected] === screen;
+        {monitorOrder(screens).map(({ screen, index }, position) => {
             const label = "Display " + (index + 1);
-            const action = (w ? "Move " : "Pop out ") + name + " to " + label;
             const sources = tiles.map((_, i) => i).filter(i => locations[i] === screen);
-            return <button key={index} className="vc-sw-monitor" aria-label={action} aria-current={current || undefined}
-                title={current ? name + " is on " + label : action}
-                aria-disabled={blocked || current} onClick={() => {
-                    if (!blocked && !current) m.act(() => m.sendToDisplay(tile, screen, w));
-                }}>
+            const monitor = <>
                 <span className="vc-sw-caption">{label}</span>
                 <span className="vc-sw-screen">
-                    {!sources.length && <span className="vc-sw-vacant"><span aria-hidden="true">+</span>{blocked ? "Empty" : w ? "Move here" : "Open here"}</span>}
+                    {!tile ? <IdleScreen panel={screens.length === 1 ? 1 : position % 3} />
+                        : !sources.length && <span className="vc-sw-vacant"><span aria-hidden="true">+</span>{blocked ? "Empty" : w ? "Move here" : "Open here"}</span>}
                     {sources.slice(0, 4).map(i => {
                         const source = tiles[i], win = windows[i]!;
                         const overlay = source.camera && sources.length === 2 ? m.overlayCorner(win) : undefined;
@@ -381,7 +392,17 @@ function MonitorMap({ model: m, tiles, screens, windows, locations, selected, bl
                     })}
                     {sources.length > 4 && <span className="vc-sw-extra">+{sources.length - 4}</span>}
                 </span>
-                <small>{screen.width} × {screen.height}</small>
+                <small title="Usable area in logical pixels">{screen.width} × {screen.height}</small>
+            </>;
+            if (!tile) return <div key={index} className="vc-sw-monitor">{monitor}</div>;
+            const current = locations[selected] === screen;
+            const action = (w ? "Move " : "Pop out ") + name + " to " + label;
+            return <button key={index} className="vc-sw-monitor" aria-label={action} aria-current={current || undefined}
+                title={current ? name + " is on " + label : action}
+                aria-disabled={blocked || current} onClick={() => {
+                    if (!blocked && !current) m.act(() => m.sendToDisplay(tile, screen, w));
+                }}>
+                {monitor}
             </button>;
         })}
     </div>;
@@ -413,21 +434,27 @@ function StreamCard({ tile, model: m, index, selected, select, w, screens, displ
                     </span>
                 </button>
                 {tile.camera ? <div className="vc-sw-voice"><small>Uses voice chat</small></div> : <Volume model={m} tile={tile} value={level} />}
-                <select className="vc-sw-display" aria-label={(w ? "Move " : "Pop out ") + name + " to display"} value=""
-                    disabled={!!w && !m.movable(w)} aria-disabled={!w && outside || undefined}
-                    onChange={e => {
-                        if (!w && outside) return;
-                        const value = e.currentTarget.value;
-                        if (value === "detect") return void m.detectDisplays();
-                        const s = value && screens[Number(value)];
-                        if (s) m.act(() => m.sendToDisplay(tile, s, w));
-                    }}>
-                    <option value="" disabled>{display ? "Display " + (screens.indexOf(display) + 1) : w ? "Move to…" : "Open on…"}</option>
-                    {screens.map((s, i) => (
-                        <option key={i} value={i} disabled={!w && outside}>Display {i + 1} · {s.width} × {s.height} · {s.left}, {s.top}</option>
-                    ))}
-                    <option value="detect" disabled={!w && outside}>Find displays…</option>
-                </select>
+                <div className="vc-sw-destination">
+                    <svg aria-hidden="true" viewBox="0 0 163 33" fill="none" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round">
+                        <rect x="16" y="12" width="13" height="8" rx="1.5" />
+                        <path d="M22.5 20v2m-3 0h6M137 15l4 4 4-4" />
+                    </svg>
+                    <select className="vc-sw-display" aria-label={(w ? "Move " : "Pop out ") + name + " to display"} value=""
+                        disabled={!!w && !m.movable(w)} aria-disabled={!w && outside || undefined}
+                        onChange={e => {
+                            if (!w && outside) return;
+                            const value = e.currentTarget.value;
+                            if (value === "detect") return void m.detectDisplays();
+                            const s = value && screens[Number(value)];
+                            if (s) m.act(() => m.sendToDisplay(tile, s, w));
+                        }}>
+                        <option value="" disabled>{display ? "Display " + (screens.indexOf(display) + 1) : w ? "Move to…" : "Open on…"}</option>
+                        {screens.map((s, i) => (
+                            <option key={i} value={i} disabled={!w && outside}>Display {i + 1} · {s.width} × {s.height} · {s.left}, {s.top}</option>
+                        ))}
+                        <option value="detect" disabled={!w && outside}>Find displays…</option>
+                    </select>
+                </div>
                 {w ? <>
                     <WindowButtons model={m} tile={tile} w={w} />
                     <button onClick={() => m.act(() => m.run("return", tile))}>Return</button>
@@ -478,30 +505,39 @@ function Streams({ model: m, design }: Props & { design(): void; }) {
     const [selection, select] = useState("");
     const tiles = m.visibleTiles;
     const { windows, count, outside, canOpen, canReturn, canTile, focusable } = m.windowActions(tiles);
-    if (!tiles.length && !canReturn) return <div className="vc-sw-card vc-sw-empty">
-        <strong>Ready for video</strong>
-        <p>Join a call with a live camera or watch a screen share to open it here. You can plan your windows before the call.</p>
-        <div className="vc-sw-actions">
-            <button className="vc-sw-primary" onClick={design}>Design a layout</button>
-            <button onClick={() => void m.detectDisplays()}>Find displays</button>
-        </div>
-        {m.config.shortcuts && <small>Open Stream Manager with <kbd>{m.keyLabel(m.profile.keys.manager)}</kbd></small>}
-    </div>;
     const screens = m.monitors(windows);
     const locations = windows.map(w => w && m.displayFor(m.windowArea(w), screens));
     const selected = Math.max(0, tiles.findIndex(t => t.key === selection));
     const active = windows[selected];
+    const map = !!screens.length && <MonitorMap model={m} tiles={tiles} screens={screens} windows={windows}
+        locations={locations} selected={selected} blocked={active ? !m.movable(active) : !!tiles.length && outside.has(tiles[selected])} />;
+    if (!tiles.length && !canReturn) return <>
+        {map}
+        <div className="vc-sw-tools vc-sw-standby">
+            <div>
+                <strong>Ready for video</strong>
+                <p>{screens.length ? "Watched shares and live cameras will appear here." : "Choose Find displays to check for connected monitors."}</p>
+            </div>
+            <div className="vc-sw-actions">
+                <button className="vc-sw-primary" onClick={design}><Icon icon="grid" />Design a layout</button>
+                <button onClick={() => void m.detectDisplays()}><Icon icon="displays" />Find displays</button>
+            </div>
+        </div>
+        {m.config.shortcuts && <small className="vc-sw-shortcut">Open Stream Manager with <kbd>{m.keyLabel(m.profile.keys.manager)}</kbd></small>}
+    </>;
     return (
         <>
-            {!!tiles.length && !!screens.length && <MonitorMap model={m} tiles={tiles} screens={screens} windows={windows}
-                locations={locations} selected={selected} blocked={active ? !m.movable(active) : outside.has(tiles[selected])} />}
+            {!!tiles.length && map}
             <div className="vc-sw-sources">
                 {tiles.map((t, i) => <Card key={t.key} model={m} index={i} tile={t} w={windows[i]} screens={screens}
                     selected={selected === i} select={select} outside={outside.has(t)} display={locations[i]}
                     single={tiles.length === 1} canFocus={!!windows[i] && focusable.has(windows[i])} />)}
             </div>
             <div className="vc-sw-tools">
-                <p className="vc-sw-count">{tiles.length} {tiles.length === 1 ? "video" : "videos"} · {count} popped out · {screens.length} {screens.length === 1 ? "display" : "displays"}</p>
+                <p className="vc-sw-count">{count && count === tiles.length && locations.every(Boolean)
+                    ? count + (count === 1 ? " window on " : " windows on ") + new Set(locations).size + " of "
+                    : tiles.length + (tiles.length === 1 ? " video" : " videos") + " · " + count + " popped out · "}
+                    {screens.length} {screens.length === 1 ? "display" : "displays"}</p>
                 {m.focused && <Row title="Focus mode" hint="Temporarily arranged on one display.">
                     <button onClick={() => m.act(m.endFocus)}>Restore windows</button>
                 </Row>}
@@ -525,9 +561,32 @@ function Streams({ model: m, design }: Props & { design(): void; }) {
     );
 }
 
-type Draft = { slots: Slot[]; name: string; editing?: Preset; selected?: number; dirty?: boolean; };
+type Draft = { slots: Slot[]; name: string; editing?: Preset; selected?: number; dirty?: boolean; percent?: boolean; };
 type Design = { draft: Draft | null; edit(draft: Draft | null): void; };
 const noSlotRoom = "No room on this display. Resize or remove a slot first.";
+
+function PercentField({ label, value, commit, markDirty }: {
+    label: string; value: number; commit(n: number): void; markDirty(): void;
+}) {
+    const [text, setText] = useState<string>();
+    function finish(input: HTMLInputElement) {
+        const n = input.valueAsNumber;
+        setText(undefined);
+        if (Number.isFinite(n) && n !== value && n >= 0 && n <= 100) commit(n);
+    }
+    return <input type="number" aria-label={label} min={0} max={100} step="any" value={text ?? value}
+        onChange={e => {
+            markDirty();
+            setText(e.currentTarget.value);
+        }}
+        onBlur={e => finish(e.currentTarget)}
+        onKeyDown={e => {
+            if (e.nativeEvent.isComposing || (e.key !== "Enter" && e.key !== "Escape")) return;
+            // Escape continues to the editor's discard prompt. Keep the pending value for Keep editing.
+            if (e.key === "Enter") e.preventDefault();
+            finish(e.currentTarget);
+        }} />;
+}
 
 function Editor({ model: m, draft, edit, screens, onSave }: Props & {
     screens: Area[]; draft: Draft; edit: Design["edit"]; onSave(): void;
@@ -545,7 +604,13 @@ function Editor({ model: m, draft, edit, screens, onSave }: Props & {
     const controls = React.useRef<HTMLDivElement>(null);
     // Chromium can return a Promise here. React expects a cleanup function or nothing.
     const reveal = () => { controls.current?.scrollIntoView?.({ block: "nearest" }); };
-    React.useEffect(reveal, [selected, slots.length]);
+    const wasTable = React.useRef(draft.percent);
+    React.useEffect(() => {
+        if (wasTable.current && !draft.percent)
+            controls.current?.querySelector("select")?.focus({ preventScroll: true });
+        wasTable.current = draft.percent;
+        reveal();
+    }, [selected, slots.length, draft.percent]);
     const watched = tiles.map(m.slotOwner);
     const owners = [...new Set([...watched, ...slots.map(s => s.owner).filter(Boolean)])];
     const locations = slots.map(slot => m.displayFor(slot.screen, screens));
@@ -581,6 +646,10 @@ function Editor({ model: m, draft, edit, screens, onSave }: Props & {
     // Use the preview's coordinate system. Rebase only the slot actually edited.
     const screen = locations[selected] ?? active?.screen;
     const area = active && m.scaleArea(active.area, active.screen, screen);
+    function moveSlot(i: number, screen: Area) {
+        const slot = slots[i];
+        update(i, { screen, area: m.scaleArea(slot.area, slot.screen, screen) });
+    }
     function adjust(key: keyof Area, value: number) {
         if (!Number.isFinite(value)) return;
         const next = { ...area, [key]: Math.round(value) + (key === "left" || key === "top" ? screen[key] : 0) };
@@ -588,37 +657,20 @@ function Editor({ model: m, draft, edit, screens, onSave }: Props & {
         next.height = Math.max(100, Math.min(screen.height, next.height));
         if (!m.sameArea(next, area)) update(selected, { screen, area: m.scaleArea(next, screen, screen) });
     }
-    return <>
-        <div className="vc-sw-actions vc-sw-save">
-            <input type="text" aria-label="Design name" maxLength={36} placeholder="Layout name"
-                value={name} onChange={e => edit({ ...draft, name: e.currentTarget.value, dirty: true })} />
-            <button className="vc-sw-primary" disabled={!slots.length} onClick={save}>{draft.editing ? "Save changes" : "Save layout"}</button>
-            <button disabled={!slots.length || !tiles.length}
-                onClick={() => m.act(() => m.applyPreset({ name: name.trim() || "preview", slots }))}>Apply now</button>
-            <button title="Discard edits and keep any applied moves" onClick={close}>Cancel</button>
-        </div>
-        <p className="vc-sw-design-hint">Save keeps windows in place. Apply now moves them and turns off auto-tile.</p>
-        <SlotWarning model={m} screens={screens} slots={slots} />
-        <div className="vc-sw-actions">
-            <button onClick={() => void m.detectDisplays()}>Find displays</button>
-            {tiles.map(t => (
-                <button key={t.key} draggable title="Drag onto a slot or assign to the selected slot" disabled={!active} aria-pressed={active?.owner === m.slotOwner(t)}
-                    onDragStart={e => e.dataTransfer.setData("application/x-streamwindows", m.slotOwner(t))}
-                    onClick={() => assign(selected, m.slotOwner(t))}>{m.titleFor(m.slotOwner(t))}</button>
-            ))}
-        </div>
-        {missing && <p>Some slots use missing displays. Select them below to move them to another display.</p>}
+    const monitors = (
         <div className="vc-sw-displays">
             {monitorOrder(screens).map(({ screen, index }) => (
                 <div key={index}>
                     <strong>Display {index + 1}</strong>
-                    <small>{screen.width} × {screen.height} · {screen.left}, {screen.top}</small>
-                    <select aria-label={"Template for display " + (index + 1)} value=""
-                        onChange={e => arrange(screen, e.currentTarget.value)}>
-                        <option value="" disabled>{locations.includes(screen) ? "Change template…" : "Choose template…"}</option>
-                        {["Single", "Side by side", "Vertical stack", "Four-grid", "One large + two small", "Ultrawide", "Clear display"]
-                            .map(label => <option key={label}>{label}</option>)}
-                    </select>
+                    {!draft.percent && <>
+                        <small>{screen.width} × {screen.height} · {screen.left}, {screen.top}</small>
+                        <select aria-label={"Template for display " + (index + 1)} value=""
+                            onChange={e => arrange(screen, e.currentTarget.value)}>
+                            <option value="" disabled>{locations.includes(screen) ? "Change template…" : "Choose template…"}</option>
+                            {["Single", "Side by side", "Vertical stack", "Four-grid", "One large + two small", "Ultrawide", "Clear display"]
+                                .map(label => <option key={label}>{label}</option>)}
+                        </select>
+                    </>}
                     <div className="vc-sw-preview" style={{ aspectRatio: screen.width / screen.height }}>
                         {slots.map((s, i) => {
                             if (locations[i] !== screen) return null;
@@ -635,7 +687,7 @@ function Editor({ model: m, draft, edit, screens, onSave }: Props & {
                                     const id = e.dataTransfer.getData("application/x-streamwindows");
                                     if (id) assign(i, id);
                                 }}
-                                onClick={() => select(i)}
+                                onClick={() => draft.percent ? edit({ ...draft, selected: i, percent: false }) : select(i)}
                                 style={{ left: (a.left - screen.left) * 100 / screen.width + "%",
                                     top: (a.top - screen.top) * 100 / screen.height + "%",
                                     width: a.width * 100 / screen.width + "%", height: a.height * 100 / screen.height + "%" }}>
@@ -647,6 +699,78 @@ function Editor({ model: m, draft, edit, screens, onSave }: Props & {
                 </div>
             ))}
         </div>
+    );
+    const nameField = <input type="text" aria-label="Design name" autoFocus={draft.percent} maxLength={36} placeholder={draft.percent ? "Movie night" : "Layout name"}
+        value={name} onChange={e => edit({ ...draft, name: e.currentTarget.value, dirty: true })} />;
+    const apply = <button disabled={!slots.length || !tiles.length} title="Move windows and turn off auto-tile"
+        onClick={() => m.act(() => m.applyPreset({ name: name.trim() || "preview", slots }))}>Apply now</button>;
+    const commit = <button className="vc-sw-primary" disabled={!slots.length} onClick={save}>{draft.editing ? "Save changes" : "Save layout"}</button>;
+    const cancel = <button title="Discard edits and keep any applied moves" onClick={close}>Cancel</button>;
+    const warnings = <>
+        <SlotWarning model={m} screens={screens} slots={slots} />
+        {missing && <p>Some slots use missing displays. Select them below to move them to another display.</p>}
+    </>;
+    if (draft.percent) return <div className="vc-sw-percentages">
+        <div className="vc-sw-actions">
+            <label>Layout name{nameField}</label>
+            <span>Positions and sizes in %</span>
+        </div>
+        {monitors}
+        <div className="vc-sw-slot-row" aria-hidden="true">
+            {["Video", "Display", "Left", "Top", "Width", "Height", "Pin"].map(label => <span key={label}>{label}</span>)}
+        </div>
+        {slots.map((slot, i) => {
+            const target = locations[i] ?? slot.screen;
+            const area = m.scaleArea(slot.area, slot.screen, target);
+            const label = slot.owner ? m.titleFor(slot.owner) : "Any stream";
+            const number = "Slot " + (i + 1);
+            return <div className="vc-sw-slot-row" key={i} role="group" aria-label={number + " · " + label}>
+                <strong title={label}>{label}</strong>
+                <select aria-label={number + " display"} value={screens.indexOf(target)}
+                    onChange={e => moveSlot(i, screens[Number(e.currentTarget.value)])}>
+                    <option value={-1} disabled>Missing display</option>
+                    {screens.map((_, j) => <option key={j} value={j}>Display {j + 1}</option>)}
+                </select>
+                {(["left", "top", "width", "height"] as const).map(key => {
+                    const origin = key === "left" || key === "top" ? target[key] : 0;
+                    const extent = key === "left" || key === "width" ? target.width : target.height;
+                    const value = Math.round((area[key] - origin) * 1000 / extent) / 10;
+                    return <label key={key}><span>{key}</span>
+                        <PercentField label={number + " " + key + " percent"} value={value}
+                            markDirty={() => { if (!draft.dirty) edit({ ...draft, dirty: true }); }}
+                            commit={n => {
+                                const next = { ...area, [key]: origin + Math.round(n * extent / 100) };
+                                update(i, { screen: target, area: m.scaleArea(next, target, target) });
+                            }} />
+                    </label>;
+                })}
+                <label><span>Pin</span><input type="checkbox" checked={slot.pin} aria-label={"Pin slot " + (i + 1)}
+                    onChange={e => update(i, { pin: e.currentTarget.checked })} /></label>
+            </div>;
+        })}
+        {warnings}
+        <div className="vc-sw-actions">
+            {cancel}
+            <button onClick={() => edit({ ...draft, percent: false })}>Templates and slots</button>
+            {apply}{commit}
+        </div>
+    </div>;
+    return <>
+        <div className="vc-sw-actions vc-sw-save">
+            {nameField}{commit}{apply}{cancel}
+        </div>
+        <p className="vc-sw-design-hint">Save keeps windows in place. Apply now moves them and turns off auto-tile.</p>
+        {warnings}
+        <div className="vc-sw-actions">
+            <button onClick={() => void m.detectDisplays()}>Find displays</button>
+            {!!slots.length && <button onClick={() => edit({ ...draft, percent: true })}>Percentages</button>}
+            {tiles.map(t => (
+                <button key={t.key} draggable title="Drag onto a slot or assign to the selected slot" disabled={!active} aria-pressed={active?.owner === m.slotOwner(t)}
+                    onDragStart={e => e.dataTransfer.setData("application/x-streamwindows", m.slotOwner(t))}
+                    onClick={() => assign(selected, m.slotOwner(t))}>{m.titleFor(m.slotOwner(t))}</button>
+            ))}
+        </div>
+        {monitors}
         <div className={active ? "vc-sw-card vc-sw-assignment" : undefined} ref={active ? controls : undefined}>
             <div className="vc-sw-actions">
                 {active && <strong aria-live="polite">Slot {selected + 1} · {screens.includes(screen) ? "Display " + (screens.indexOf(screen) + 1) : "Missing display"} · {active.owner ? m.titleFor(active.owner) : "Any stream"}</strong>}
@@ -671,10 +795,7 @@ function Editor({ model: m, draft, edit, screens, onSave }: Props & {
                     {owners.map(id => <option key={id} value={id}>{m.titleFor(id)}</option>)}
                 </select>
                 <select aria-label="Slot display" value={screens.indexOf(locations[selected]!)}
-                    onChange={e => {
-                        const screen = screens[Number(e.currentTarget.value)];
-                        update(selected, { screen, area: m.scaleArea(active.area, active.screen, screen) });
-                    }}>
+                    onChange={e => moveSlot(selected, screens[Number(e.currentTarget.value)])}>
                     <option value={-1} disabled>Missing display</option>
                     {screens.map((_, i) => <option key={i} value={i}>Display {i + 1}</option>)}
                 </select>
@@ -797,7 +918,7 @@ function BuiltInLayouts({ model: m, screens, design }: Props & { screens: Area[]
         return <label>{label}
             <select aria-label={label + " video"} value={tile.key} disabled={tiles.length === 1}
                 onChange={e => setChoices({ ...choices, [label]: e.currentTarget.value })}>
-                {tiles.map(t => <option key={t.key} value={t.key}>{m.titleFor(m.slotOwner(t))}</option>)}
+                {tiles.map(t => <option key={t.key} value={t.key}>{m.titleFor(m.slotOwner(t))}{!t.camera && " · Screen share"}</option>)}
             </select>
         </label>;
     }
@@ -897,7 +1018,12 @@ function Layouts({ model: m, draft, edit }: Props & Design) {
     }
     return (
         <>
-            <BuiltInLayouts model={m} screens={screens} design={() => edit({ slots: [], name: "" })} />
+            <BuiltInLayouts model={m} screens={screens} design={() => {
+                const capture = m.visibleTiles.length && m.captureLayout();
+                const slots = capture && !capture.skipped && capture.slots.length <= 50 ? capture.slots : [];
+                if (capture && capture.skipped) m.notify("Restore minimized windows and exit fullscreen to start from your open windows.");
+                edit({ slots, name: "", percent: !!slots.length });
+            }} />
             <details className="vc-sw-custom" open={expanded} onToggle={e => setExpanded(e.currentTarget.open)}>
                 <summary>Custom layouts</summary>
                 <div className="vc-sw-actions">
@@ -928,11 +1054,11 @@ function Shortcuts({ model: m }: Props) {
     const [recording, setRecording] = useState<Action | null>(null);
     return (
         <>
-            <p>Select a shortcut and press the new keys. Escape cancels. Fullscreen requires Borderless.</p>
-            <Toggle model={m} option="shortcuts" label="Main window shortcuts" hint="Active while Discord has focus, outside text fields." />
+            <Toggle model={m} option="shortcuts" label="Main window shortcuts" hint="Active in Discord outside text fields." />
             {(Object.keys(m.defaults) as Action[]).map(action => (
                 <Row key={action} title={m.labels[action]}>
-                    <button data-sw-recording={recording === action || undefined} aria-pressed={recording === action} onClick={() => setRecording(action)}
+                    <button title="Press the new keys or Escape to cancel" data-sw-recording={recording === action || undefined}
+                        aria-pressed={recording === action} onClick={() => setRecording(action)}
                         onBlur={() => setRecording(null)}
                         onKeyDown={e => {
                             if (recording !== action || e.key === "Tab") return;
@@ -959,7 +1085,7 @@ function AudioSettings({ model: m }: Props) {
     const title = solo ? "Solo · " + m.titleFor(solo.ownerId) : m.mixing ? "Streams muted" : "Stream connections";
     return <>
         <Toggle model={m} option="audio" label="Enable stream volume"
-            hint="Adjust volume, mute or solo on Streams. Discord voice and camera audio stay unchanged." />
+            hint="Adjust shares on Streams. Voice chat stays unchanged." />
         {m.options.audio && <>
             <Row title={title} hint={m.mixing ? "Choose Restore mix on Streams to change volume units."
                 : m.channelCount + " of " + tiles.length + " available"}>
@@ -984,7 +1110,7 @@ function AudioSettings({ model: m }: Props) {
             <details>
                 <summary>Mixing and volume units</summary>
                 <p>Solo silences other shares. Changing a slider or the available shares ends a temporary mix.
-                    Reset returns a share to 100%. On Streams, choose More → Save level to reuse it next time.</p>
+                    Click the percentage to reset a share to 100%. On Streams, choose More → Save level to reuse it next time.</p>
                 <p>Auto uses Discord’s stream volume when available. Discord may remember changes.
                     Gain (0–2) and Percent (0–200) override the connection scale until reconnect.</p>
             </details>
@@ -1002,18 +1128,19 @@ function AudioSettings({ model: m }: Props) {
 
 function Support({ model: m }: Props) {
     const [report, setReport] = useState("");
+    const preview = React.useRef<HTMLTextAreaElement>(null);
+    React.useEffect(() => {
+        preview.current?.scrollIntoView?.({ block: "nearest" });
+    }, [report]);
     return <>
-        <div className="vc-sw-card">
-            <Row title="StreamWindows 1.3.1" hint={m.updateStatus || "Check GitHub for a newer stable version."}>
+        <Row title="StreamWindows 1.3.1" hint={m.updateStatus || "Check GitHub for a newer stable version."}>
+            <div className="vc-sw-actions">
                 <button disabled={m.checking} onClick={() => void m.checkUpdates()}>Check for updates</button>
                 <a href={m.releasePage} target="_blank" rel="noreferrer">Releases ↗</a>
-            </Row>
-        </div>
-        <h3>Performance</h3>
-        <Toggle model={m} option="eco" label="Reduce background checks" hint="Slower position and interruption checks reduce background work." />
-        <h3>Diagnostics</h3>
-        <Toggle model={m} option="debug" label="Local diagnostics" hint="Keep up to 30 events in memory. Turning this off clears them." />
-        <p>The report includes feature settings, counts and any recorded events. It leaves out names, IDs and file paths. Nothing is uploaded.</p>
+            </div>
+        </Row>
+        <Toggle model={m} option="eco" label="Reduce background checks" hint="Check placement and interruptions less often." />
+        <Toggle model={m} option="debug" label="Local diagnostics" hint="Keep up to 30 events in memory. Nothing is uploaded." />
         <div className="vc-sw-actions">
             <button onClick={() => setReport(m.diagnosticReport())}>{report ? "Refresh report" : "Preview report"}</button>
             {report && <>
@@ -1021,45 +1148,54 @@ function Support({ model: m }: Props) {
                 <button onClick={() => setReport("")}>Close report</button>
             </>}
         </div>
-        {report && <textarea aria-label="Diagnostics report" value={report} readOnly onFocus={e => e.currentTarget.select()} />}
+        {report && <>
+            <p>The report includes feature settings, counts and any recorded events. It leaves out names, IDs and file paths.</p>
+            <textarea ref={preview} aria-label="Diagnostics report" value={report} readOnly onFocus={e => e.currentTarget.select()} />
+        </>}
     </>;
 }
 
-function PageContent({ page, model: m, draft, edit, design }: Props & Design & { page: Page; design(): void; }) {
+function SettingsContent({ page, model: m }: Props & { page: SettingsPage; }) {
     const toggle = (option: Parameters<Model["changeSetting"]>[0], label: string, hint: string) =>
         <Toggle model={m} option={option} label={label} hint={hint} />;
     switch (page) {
-        case "Streams": return <Streams model={m} design={design} />;
-        case "Layouts": return <Layouts model={m} draft={draft} edit={edit} />;
         case "Shortcuts": return <Shortcuts model={m} />;
         case "General": return <>
-            {toggle("button", "Show Stream Manager button", "Move over a share, camera or popout to show the button. It fades when idle.")}
-            {toggle("pinNew", "Pin new popouts", "Keep streams opened by StreamWindows above other windows.")}
-            {toggle("profiles", "Use streamer defaults", "Saved positions, sizes and pins take priority over call history.")}
+            {toggle("button", "Show Stream Manager button", "Show a launcher on each video and popout.")}
+            {toggle("pinNew", "Pin new popouts", "Keep new windows above other apps.")}
+            {toggle("profiles", "Use streamer defaults", "Prefer saved positions, sizes and pins.")}
         </>;
         case "Appearance": return <>
-            {toggle("borderless", "Borderless fullscreen", "Keep the title bar until fullscreen. Double-click the picture or use the fullscreen shortcut.")}
-            <Toggle model={m} option="compactBar" label="Compact bar" requires="borderless" hint="The drag handle hides after 1.5 seconds without movement." />
-            {toggle("floating", "Floating controls", "Hover near the bottom center of a popped-out stream to see its controls.")}
-            <label className="vc-sw-row vc-sw-child">
-                <div><strong>Control opacity</strong><small>{m.options.floating ? m.profile.opacity + "%" : "Enable Floating controls to adjust opacity."}</small></div>
+            {toggle("borderless", "Borderless fullscreen", "Double-click a video or use the fullscreen shortcut.")}
+            <Toggle model={m} option="compactBar" label="Compact bar" requires="borderless" hint="Hide the drag handle after 1.5 seconds of inactivity." />
+            {toggle("floating", "Floating controls", "Show controls near the bottom of each popout.")}
+            <label className="vc-sw-row vc-sw-opacity" title={m.options.floating ? undefined : "Enable Floating controls to adjust opacity."}>
+                <div><strong>Control opacity</strong></div>
                 <input aria-label="Control opacity" type="range" min={40} max={100} value={m.profile.opacity} disabled={!m.options.floating}
                     onChange={e => m.opacity(e.currentTarget.valueAsNumber)} onPointerUp={m.flushOpacity} onBlur={m.flushOpacity} />
+                <span>{m.profile.opacity}%</span>
             </label>
         </>;
-        case "Windows": return <>
-            {toggle("snap", "Snap to edges", "Align edges within 12 pixels. Drag a camera within 32 pixels of a stream corner to keep it above the stream.")}
-            {toggle("aspect", "Match video shape", "Fit the video ratio after a resize. Uses 16:9 until video dimensions load.")}
-            {toggle("remember", "Remember each call", "Restore the last window position and size for each video.")}
-            <button onClick={() => void m.detectDisplays()}>Find displays</button>
-            <p>If display access is unavailable, drag a popout to the display first. Exit fullscreen before moving windows.</p>
-        </>;
+        case "Windows": {
+            const screens = m.monitors(m.visibleTiles.map(m.getWindow));
+            const sizes = new Set(screens.map(s => s.width + " × " + s.height));
+            const hint = screens.length + (m.activeDisplayList()
+                ? " connected" + (sizes.size === 1 ? " · " + [...sizes][0] : "")
+                : " detected. Drag a popout to another display to include it.");
+            return <>
+                {toggle("snap", "Snap to edges", "Align nearby edges and snap cameras to stream corners.")}
+                {toggle("aspect", "Match video shape", "Fit the video ratio after resizing a window.")}
+                {toggle("remember", "Remember each call", "Restore the last position and size for each video.")}
+                <Row title="Displays" hint={hint}>
+                    <button onClick={() => void m.detectDisplays()}>Find displays</button>
+                </Row>
+            </>;
+        }
         case "Automation": return <>
-            <p>Choose when to open screen shares and cameras in separate windows.</p>
-            {toggle("autoOpen", "Auto-open", "Pop out a screen share when you start watching it.")}
-            {toggle("autoCameras", "Auto-open cameras", "Open a popout when someone starts a camera in your call. Your own preview stays in Discord.")}
-            {toggle("autoTile", "Auto-tile", "Rearrange windows on each display after opening or closing a popout. Overrides saved positions and sizing.")}
-            {toggle("restore", "Restore after interruption", "Reopen popouts when viewing resumes in this call within two minutes. You may need to click Watch again.")}
+            {toggle("autoOpen", "Auto-open", "Pop out a share when you start watching.")}
+            {toggle("autoCameras", "Auto-open cameras", "Open other participants’ cameras in separate windows.")}
+            {toggle("autoTile", "Auto-tile", "Arrange windows as videos open or close.")}
+            {toggle("restore", "Restore after interruption", "Reopen windows if viewing resumes within two minutes.")}
         </>;
         case "Audio": return <AudioSettings model={m} />;
         case "Advanced": return <Support key={String(m.options.debug)} model={m} />;
@@ -1071,54 +1207,64 @@ const icons = {
     Layouts: "M3 4h18v16H3z M13 4v16 M13 12h8"
 };
 
-function SettingsMenu({ page, select }: { page: Page; select(page: Page): void; }) {
-    const gear = React.useRef<HTMLButtonElement>(null);
-    const [initial, open] = useState<typeof settingsPages[number] | null>(null);
-    const active = settingsPages.find(name => name === page);
-    function close() {
-        open(null);
-        gear.current?.focus({ preventScroll: true });
+function HealthNotice({ model }: Props) {
+    return <div role="alert">
+        <strong>Stream controls paused</strong>
+        <p>Discord functions unavailable · {model.health.join(", ")}</p>
+        <p>Retry after Discord loads. If this continues, check for a compatible client or restore your previous build in the installer.</p>
+        <button onClick={() => model.recheck()}>Check again</button>
+    </div>;
+}
+
+function SettingsDialog({ model, initial, close }: Props & { initial: SettingsPage; close(): void; }) {
+    const [page, setPage] = useState(initial);
+    const pressedOutside = React.useRef(false);
+    function select(next: SettingsPage) {
+        if (page !== next) model.clearStatus();
+        setPage(next);
     }
-    return <div className="vc-sw-settings"
-        onBlur={e => {
-            // A popout can take focus while the item is still active in Discord.
-            if (e.currentTarget.ownerDocument.activeElement === e.target) return;
-            if (!e.relatedTarget?.nodeType || !e.currentTarget.contains(e.relatedTarget)) open(null);
-        }}
-        onKeyDown={e => {
-            if (e.altKey || e.ctrlKey || e.metaKey || e.nativeEvent.isComposing) return;
-            if (e.key === "Tab") {
-                if (initial) close();
-                return;
-            }
-            const next = e.key === "ArrowDown", previous = e.key === "ArrowUp";
-            if (!initial && !next && !previous) return;
-            if (!next && !previous && !["Escape", "Home", "End"].includes(e.key)) return;
-            e.preventDefault();
-            e.stopPropagation();
-            if (e.key === "Escape") return close();
-            if (!initial) return open(previous ? "Advanced" : "General");
-            const items = [...e.currentTarget.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')];
-            const index = items.findIndex(item => item === e.target);
-            const target = e.key === "Home" ? 0 : e.key === "End" || (previous && index < 0) ? items.length - 1
-                : (index + (next ? 1 : -1) + items.length) % items.length;
-            items[target]?.focus();
-        }}>
-        <button ref={gear} type="button" className="vc-sw-icon" aria-label="Settings" title="Settings"
-            aria-haspopup="menu" aria-expanded={!!initial} aria-current={active ? "true" : undefined}
-            onClick={() => open(initial ? null : active ?? "General")}>
-            <svg aria-hidden="true" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinejoin="round">
-                <path d="M9.2 4.3 10 2h4l.8 2.3 2.4 1.4 2.4-.4 2 3.4-1.5 2v2.6l1.5 2-2 3.4-2.4-.4-2.4 1.4L14 22h-4l-.8-2.3-2.4-1.4-2.4.4-2-3.4 1.5-2v-2.6l-1.5-2 2-3.4 2.4.4Z" />
-                <circle cx="12" cy="12" r="3.4" />
-            </svg>
-        </button>
-        {initial && <div role="menu" tabIndex={-1} aria-label="Settings pages">
-            {settingsPages.map(name => <button key={name} type="button" role="menuitem" tabIndex={-1}
-                autoFocus={name === initial} aria-current={name === active ? "page" : undefined}
-                onClick={() => { close(); select(name); }}>
-                <Icon icon={name} />{name}
-            </button>)}
-        </div>}
+    return <div className="vc-sw-shade"
+        onPointerDown={e => { pressedOutside.current = e.target === e.currentTarget; }}
+        onClick={e => { if (pressedOutside.current && e.target === e.currentTarget) close(); }}>
+        <div className="vc-sw-settings" role="dialog" aria-modal="true" aria-labelledby="vc-sw-settings-title" tabIndex={-1}>
+            <div className="vc-sw-settings-title">
+                <h2 id="vc-sw-settings-title">Settings</h2>
+                <IconButton icon="close" label="Close Settings" onClick={close} />
+            </div>
+            <div className="vc-sw-preferences">
+                <div role="tablist" aria-label="Settings categories" aria-orientation="vertical" onKeyDown={e => {
+                    if (e.altKey || e.ctrlKey || e.metaKey || e.nativeEvent.isComposing) return;
+                    const index = settingsPages.indexOf(page);
+                    const count = settingsPages.length;
+                    let next: number;
+                    switch (e.key) {
+                        case "Home": next = 0; break;
+                        case "End": next = count - 1; break;
+                        case "ArrowUp": case "ArrowLeft": next = (index + count - 1) % count; break;
+                        case "ArrowDown": case "ArrowRight": next = (index + 1) % count; break;
+                        default: return;
+                    }
+                    e.stopPropagation();
+                    e.preventDefault();
+                    select(settingsPages[next]);
+                    e.currentTarget.querySelectorAll<HTMLButtonElement>('[role="tab"]')[next]?.focus();
+                }}>
+                    {settingsPages.map(name => <button key={name} type="button" role="tab" id={"vc-sw-tab-" + name}
+                        aria-controls="vc-sw-preferences" aria-selected={name === page} tabIndex={name === page ? 0 : -1}
+                        autoFocus={name === initial} onClick={() => select(name)}>
+                        <Icon icon={name} />{name}
+                    </button>)}
+                </div>
+                <div key={page} id="vc-sw-preferences" role="tabpanel" data-page={page} aria-labelledby={"vc-sw-tab-" + page}>
+                    <h3>{page}</h3>
+                    <ErrorBoundary>
+                        {!!model.health.length && <HealthNotice model={model} />}
+                        {model.ready ? <SettingsContent model={model} page={page} /> : !model.health.length && <p>Loading settings…</p>}
+                    </ErrorBoundary>
+                </div>
+            </div>
+            <small role="status">{model.status || "Changes apply immediately."}</small>
+        </div>
     </div>;
 }
 
@@ -1129,8 +1275,10 @@ type ManagerProps = Props & {
 export function Manager({ model, modalProps, dialog }: ManagerProps) {
     useModel(model);
     const [page, setPage] = useState<Page>("Streams");
+    const [settings, setSettings] = useState<SettingsPage | null>(null);
+    const gear = React.useRef<HTMLButtonElement>(null);
     const [draft, setDraft] = useState<Draft | null>(null);
-    const [discard, askDiscard] = useState(false);
+    const [discard, askDiscard] = useState<"manager" | "editor" | null>(null);
     const panel = React.useRef<HTMLDivElement>(null);
     React.useEffect(() => {
         const root = panel.current;
@@ -1145,7 +1293,7 @@ export function Manager({ model, modalProps, dialog }: ManagerProps) {
     // An action can remove the button that initiated it. Keep keyboard
     // navigation inside the manager without moving focus off a surviving control.
     React.useEffect(() => {
-        const root = panel.current;
+        const root = settings ? panel.current?.querySelector<HTMLElement>(".vc-sw-settings") : panel.current;
         if (root && root.ownerDocument.hasFocus() && root.ownerDocument.activeElement === root.ownerDocument.body)
             root.focus({ preventScroll: true });
     });
@@ -1158,37 +1306,56 @@ export function Manager({ model, modalProps, dialog }: ManagerProps) {
             model.clearStatus();
         setDraft(next);
     }
+    function showSettings(next: SettingsPage | null) {
+        model.clearStatus();
+        setSettings(next);
+    }
     React.useEffect(() => {
-        if (!draft?.dirty) return;
-        dialog.confirm = () => askDiscard(true);
-        return () => { delete dialog.confirm; };
-    }, [dialog, draft?.dirty]);
+        if (!settings && !draft?.dirty) return;
+        // Discord's own close request must dismiss the top layer first.
+        const trigger = settings && gear.current;
+        dialog.confirm = settings ? () => showSettings(null) : () => askDiscard("manager");
+        return () => {
+            delete dialog.confirm;
+            if (trigger?.isConnected) trigger.focus({ preventScroll: true });
+        };
+    }, [dialog, settings, draft?.dirty]);
     const layouts = page === "Layouts" && !draft;
+    const table = page === "Layouts" && draft?.percent && !discard;
+    function closeTable() {
+        if (draft?.dirty) askDiscard("editor");
+        else edit(null);
+    }
     // React 18 forwards inert as an HTML attribute. React 19 expects a boolean.
     const backdrop: Record<string, string | boolean> = { inert: React.version?.startsWith("18.") ? "" : true };
+    const covered = settings ? backdrop : undefined;
     return (
         <div id="vc-stream-windows-manager" ref={panel} tabIndex={-1}
             role="dialog" aria-modal="true" aria-labelledby="vc-sw-title"
-            data-layouts={layouts || undefined}
+            data-layouts={layouts || table || undefined} data-settings={settings ? true : undefined}
             onKeyDown={e => {
                 if (e.defaultPrevented || e.nativeEvent.isComposing) return;
                 if (e.key === "Escape") {
                     e.stopPropagation();
                     e.preventDefault();
-                    if (layouts && !discard) select("Streams");
+                    if (settings) showSettings(null);
+                    else if (discard) askDiscard(null);
+                    else if (table) closeTable();
+                    else if (layouts) select("Streams");
                     else modalProps.onClose();
                 }
                 if (e.key !== "Tab") return;
-                const focusable = [...e.currentTarget.querySelectorAll<HTMLElement>(
+                const scope = e.currentTarget.querySelector<HTMLElement>(".vc-sw-settings") ?? e.currentTarget;
+                const focusable = [...scope.querySelectorAll<HTMLElement>(
                     "button:enabled, input:enabled, select:enabled, textarea:enabled, summary, a[href], [tabindex='0']"
                 )].filter(n => n.tabIndex >= 0 && !n.closest('[aria-hidden="true"]') && n.checkVisibility());
                 const first = focusable[0], last = focusable.at(-1);
-                if (first && last && (e.target === e.currentTarget || e.target === (e.shiftKey ? first : last))) {
+                if (first && last && (e.target === scope || e.target === (e.shiftKey ? first : last))) {
                     e.preventDefault();
                     (e.shiftKey ? last : first).focus();
                 }
             }}>
-            <header>
+            <header {...covered}>
                 <h1 id="vc-sw-title"><BrandIcon />Stream Manager</h1>
                 <nav aria-label="Stream Manager pages">
                     {mainPages.map(name => (
@@ -1201,36 +1368,49 @@ export function Manager({ model, modalProps, dialog }: ManagerProps) {
                     ))}
                 </nav>
                 <div className="vc-sw-utilities">
-                    <SettingsMenu page={page} select={select} />
+                    <button ref={gear} type="button" className="vc-sw-icon" aria-label="Settings" title="Settings"
+                        aria-haspopup="dialog" aria-expanded={!!settings} onClick={() => showSettings("General")}
+                        onKeyDown={e => {
+                            if (e.altKey || e.ctrlKey || e.metaKey || e.nativeEvent.isComposing) return;
+                            if (e.key !== "ArrowDown" && e.key !== "ArrowUp") return;
+                            e.preventDefault();
+                            e.stopPropagation();
+                            showSettings(e.key === "ArrowUp" ? "Advanced" : "General");
+                        }}>
+                        <svg aria-hidden="true" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinejoin="round">
+                            <path d="M9.2 4.3 10 2h4l.8 2.3 2.4 1.4 2.4-.4 2 3.4-1.5 2v2.6l1.5 2-2 3.4-2.4-.4-2.4 1.4L14 22h-4l-.8-2.3-2.4-1.4-2.4.4-2-3.4 1.5-2v-2.6l-1.5-2 2-3.4 2.4.4Z" />
+                            <circle cx="12" cy="12" r="3.4" />
+                        </svg>
+                    </button>
                     <IconButton icon="close" label="Close Stream Manager" onClick={() => modalProps.onClose()} />
                 </div>
             </header>
-            {layouts && model.ready && !!model.visibleTiles.length &&
+            {(layouts || table) && model.ready &&
                 <div className="vc-sw-underlay" aria-hidden="true" {...backdrop}>
                     <ErrorBoundary><Streams model={model} design={() => select("Layouts")} /></ErrorBoundary>
                 </div>}
-            <section key={page} aria-label={page}>
-                <h2>{page}</h2>
+            <section key={page} aria-label={page} {...covered}>
+                <h2>{table ? "Design layout" : page}</h2>
+                {table && <IconButton label="Close layout editor" icon="close" onClick={closeTable} />}
                 {layouts && <IconButton label="Back to streams" icon="close" onClick={() => select("Streams")} />}
                 <ErrorBoundary>
-                    {model.health.length > 0 && <div role="alert">
-                        <strong>Stream controls paused</strong>
-                        <p>Discord functions unavailable · {model.health.join(", ")}</p>
-                        <p>Retry after Discord loads. If this continues, check for a compatible client or restore your previous build in the installer.</p>
-                        <button onClick={() => model.recheck()}>Check again</button>
-                    </div>}
+                    {!settings && !!model.health.length && <HealthNotice model={model} />}
                     {discard ? <div role="alert" className="vc-sw-card">
                         <strong>Discard your unsaved layout changes?</strong>
                         <div className="vc-sw-actions">
-                            <button className="vc-sw-primary" onClick={() => { askDiscard(false); select("Layouts"); }}>Keep editing</button>
-                            <button onClick={dialog.close}>Discard and close</button>
+                            <button className="vc-sw-primary" onClick={() => { askDiscard(null); select("Layouts"); }}>Keep editing</button>
+                            <button onClick={() => {
+                                if (discard === "manager") return dialog.close();
+                                askDiscard(null);
+                                edit(null);
+                            }}>Discard and close</button>
                         </div>
-                    </div> : model.ready ? <PageContent model={model} page={page} draft={draft} edit={edit}
-                        design={() => { if (!draft) edit({ slots: [], name: "" }); select("Layouts"); }} />
-                        : !model.health.length && <p>Loading settings…</p>}
+                    </div> : !model.ready ? !model.health.length && <p>Loading settings…</p>
+                        : page === "Layouts" ? <Layouts model={model} draft={draft} edit={edit} />
+                        : <Streams model={model} design={() => { if (!draft) edit({ slots: [], name: "" }); select("Layouts"); }} />}
                 </ErrorBoundary>
             </section>
-            <footer role="status">{model.canUndoLayout && (page === "Streams" || page === "Layouts")
+            <footer role="status" {...covered}>{model.canUndoLayout
                 ? <>{model.status || "Previous layout available."}
                     <button className="vc-sw-undo" aria-label="Undo placement" title="Restore the previous window positions and pins" onClick={event => {
                         const button = event.currentTarget;
@@ -1239,6 +1419,7 @@ export function Manager({ model, modalProps, dialog }: ManagerProps) {
                         model.act(model.undoLayout);
                     }}>Undo placement</button></>
                 : model.status}</footer>
+            {settings && <SettingsDialog model={model} initial={settings} close={() => showSettings(null)} />}
         </div>
     );
 }

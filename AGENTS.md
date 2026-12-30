@@ -60,7 +60,7 @@ Use Git, Node.js 24 and esbuild from the repository root. See [local development
 | `node scripts/check.mjs --plugin` | Plugin tests, plus React and simulated call tests with the DOM dependencies |
 | `node scripts/check.mjs` | The plugin suite plus installer tests, including simulated installs and upgrades from Git history |
 | `node scripts/check.mjs --call` | Simulated call tests only. Requires the DOM dependencies |
-| `node scripts/check.mjs --appearance` | [Browser layout and control checks](docs/development.md#simulated-discord-calls). Requires the DOM dependencies and Playwright |
+| `node scripts/check.mjs --appearance` | Required for manager design changes. [Preview dimensions, pixel comparisons and control checks](docs/development.md#simulated-discord-calls) use Windows, the DOM dependencies and Playwright. Review differences against the approved design before changing any reference in `tests/design/`. |
 | `node scripts/check.mjs --electron` | [Windows placement check](docs/development.md#windows-electron-placement-check) with a standalone Electron executable |
 | `node --test tests/hosted/contract.test.mjs` | Simulator assertions and failure reporting, without opening windows |
 | `node scripts/release.mjs check` | Version, file names, fixture references, installer markers and existing release pins |

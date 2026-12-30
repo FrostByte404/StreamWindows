@@ -140,7 +140,7 @@ export async function call(t, { shares = ["11"], cameras = [], audio = "gain", h
     }
     function click(label, root = doc) {
         const button = typeof label === "string" ? [...root.querySelectorAll("button")].find(b =>
-            !b.closest('[aria-hidden="true"]') && (b.textContent === label || b.getAttribute("aria-label") === label)) : label;
+            !b.closest('[aria-hidden="true"], [inert]') && (b.textContent === label || b.getAttribute("aria-label") === label)) : label;
         assert.ok(button?.isConnected && !button.disabled, "Expected enabled control " + label);
         sync(() => button.click());
     }
@@ -179,8 +179,8 @@ export async function call(t, { shares = ["11"], cameras = [], audio = "gain", h
         advance, click, input, pointer, card, key, windows, displays,
         settingsPage(name) {
             const manager = doc.querySelector("#vc-stream-windows-manager");
-            click("Settings", manager);
-            click(name, manager.querySelector('[role="menu"]'));
+            if (!manager.querySelector('[role="tablist"]')) click("Settings", manager);
+            click(name, manager.querySelector('[role="tablist"]'));
         },
         pop: id => windows.get(windowKey(id)),
         discordPin(id, alwaysOnTop) {

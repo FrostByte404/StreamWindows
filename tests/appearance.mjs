@@ -1,7 +1,7 @@
 // Optional real layout checks. The simulated call drives React and the popout;
 // Chromium measures the resulting DOM, native keyboard controls and hit targets.
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -44,13 +44,21 @@ test("layout editor survives native scrolling, slot changes and unmount", async 
             const model = {
                 ...layout, ready: true, health: [], config: {}, setting: () => false, visibleTiles: [], getWindow: () => null, clearStatus() {},
                 windowActions: () => ({ windows: [], count: 0, canReturn: false }),
-                subscribe: () => () => {}, revision: () => 0, profile: { presets: [], friends: [] },
-                monitors: () => [{ left: 0, top: 0, width: 2560, height: 1392 }], currentDisplay: area => area
+                subscribe: () => () => {}, revision: () => 0, profile: { presets: [], friends: [], volumes: [] }, defaults: {}, options: {},
+                monitors: () => [{ left: 0, top: 0, width: 2560, height: 1392 }], currentDisplay: area => area,
+                activeDisplayList: () => true
             };
             const root = createRoot(document.querySelector("main"));
             const onClose = () => root.unmount();
             const render = () => root.render(<Manager model={model} dialog={{}} modalProps={{ onClose }} />);
             render();
+            window.failStartup = () => {
+                model.ready = false;
+                model.health = ["getWindow"];
+                model.recheck = () => { model.ready = true; model.health = []; render(); };
+                render();
+            };
+            model.diagnosticReport = () => "Fixture report";
             window.addDefault = () => {
                 model.profile.friends = [{ owner: "11", area: { width: 640, height: 360 } }];
                 model.titleFor = () => "Alex";
@@ -100,40 +108,90 @@ test("layout editor survives native scrolling, slot changes and unmount", async 
     await page.keyboard.press("Tab");
     assert.equal(await page.evaluate(() => document.activeElement.textContent), "Streams");
     const gear = page.getByRole("button", { name: "Settings", exact: true });
-    const menu = page.getByRole("menu");
+    const settings = page.getByRole("dialog", { name: "Settings", exact: true });
+    const tabs = settings.getByRole("tablist");
+    const panel = settings.getByRole("tabpanel");
+    const close = settings.getByRole("button", { name: "Close Settings" });
     await gear.press("ArrowDown");
-    await menu.waitFor({ timeout: 1500 });
+    await settings.waitFor({ timeout: 1500 });
+    assert.equal(await settings.getByRole("switch").count(), 3);
+    const box = await settings.boundingBox(), left = await tabs.boundingBox(), right = await panel.boundingBox();
+    const parent = await page.locator("#vc-stream-windows-manager").boundingBox();
+    assert.equal(box.width, 760);
+    assert.ok(Math.abs(box.height - 445.75) < 1, "Original desktop Settings proportions");
+    assert.equal(left.width, 166);
+    assert.equal(right.x - left.x, 190);
+    assert.equal(right.width, 522);
+    const switches = await panel.getByRole("switch").evaluateAll(nodes => nodes.map(n => {
+        const r = n.getBoundingClientRect(), parent = n.closest('[role="dialog"]').getBoundingClientRect();
+        return [r.x - parent.x, Math.round(r.y - parent.y), r.width, r.height];
+    }));
+    assert.deepEqual(switches, [[692, 134, 36, 21], [692, 203, 36, 21], [692, 271, 36, 21]]);
+    assert.ok(Math.abs(box.x + box.width / 2 - parent.x - parent.width / 2) < 1);
+    assert.ok(Math.abs(box.y + box.height / 2 - parent.y - parent.height / 2) < 1);
+    assert.ok(left.x + left.width < right.x && Math.abs(left.y - right.y) < 1, "Sidebar beside settings");
+    assert.ok(await page.locator("header").evaluate(n => n.inert));
     await page.keyboard.press("End");
     assert.equal(await page.evaluate(() => document.activeElement.textContent), "Advanced");
-    // Switching to another window fires focusout with no related target.
-    // The selected item stays active within this document until focus returns.
+    assert.ok(Math.abs((await tabs.getByRole("tab").first().boundingBox()).y - left.y) < 1, "Category targets stay put");
     await page.evaluate(() => document.activeElement.dispatchEvent(new FocusEvent("focusout", { bubbles: true })));
-    assert.ok(await menu.isVisible());
+    assert.ok(await settings.isVisible());
     assert.equal(await page.evaluate(() => document.activeElement.textContent), "Advanced");
     await page.keyboard.press("Escape");
-    assert.equal(await menu.count(), 0);
+    assert.equal(await settings.count(), 0);
     assert.ok(await gear.evaluate(el => el === document.activeElement));
     await gear.click();
-    await page.getByRole("heading", { name: "Stream Manager" }).click();
-    assert.equal(await menu.count(), 0, "Clicking outside closes just the menu");
+    for (const [name, height] of [["Appearance", 446], ["Windows", 450], ["Automation", 450], ["Advanced", 446]]) {
+        await tabs.getByRole("tab", { name }).click();
+        assert.ok(Math.abs((await settings.boundingBox()).height - height) < 1, name + " matches the preview at desktop width");
+        if (name === "Windows") assert.match(await panel.innerText(), /1 connected · 2560 × 1392/);
+    }
+    await click("Preview report");
+    const report = settings.getByLabel("Diagnostics report");
+    await report.waitFor({ timeout: 1500 });
+    assert.ok(await report.evaluate(n => n.getBoundingClientRect().bottom <= n.closest('[role="tabpanel"]').getBoundingClientRect().bottom + 1),
+        "Preview report reveals the text without manual scrolling");
+    for (const content of [report, settings.getByRole("heading", { name: "Settings" })]) {
+        const text = await content.boundingBox();
+        await page.mouse.move(text.x + 5, text.y + 10);
+        await page.mouse.down();
+        await page.mouse.move(parent.x + 4, text.y + 10, { steps: 8 });
+        await page.mouse.up();
+        assert.ok(await report.isVisible(), "Releasing a selection outside Settings keeps the report open");
+    }
+    await page.locator(".vc-sw-shade").click({ position: { x: 16, y: 16 }, timeout: 1500 });
+    assert.equal(await settings.count(), 0, "Backdrop closes only Settings");
+    await page.evaluate(() => window.failStartup());
+    await gear.click();
+    assert.match(await panel.innerText(), /Stream controls paused[\s\S]*getWindow/);
+    assert.doesNotMatch(await panel.innerText(), /Loading settings/);
+    await click("Check again");
+    assert.equal(await settings.getByRole("switch").count(), 3);
+    await close.click();
     await gear.press("Enter");
     await page.keyboard.press("Tab");
-    assert.equal(await menu.count(), 0);
-    assert.ok(await page.getByLabel("Close Stream Manager").evaluate(el => el === document.activeElement));
+    assert.ok(await settings.getByRole("switch").first().evaluate(n => n === document.activeElement));
+    await settings.getByRole("switch").last().press("Tab");
+    assert.ok(await close.evaluate(el => el === document.activeElement));
+    await page.keyboard.press("Shift+Tab");
+    assert.ok(await settings.getByRole("switch").last().evaluate(n => n === document.activeElement));
     await page.setViewportSize({ width: 850, height: 250 });
-    await gear.click();
-    assert.ok(await menu.evaluate(n => n.scrollHeight > n.clientHeight));
-    await menu.click({ position: { x: 3, y: 3 } });
-    assert.ok(await menu.isVisible(), "Pressing the padding must leave the scrollable menu open");
-    await page.keyboard.press("ArrowUp");
-    assert.equal(await page.evaluate(() => document.activeElement.textContent), "Advanced");
-    assert.ok(await menu.evaluate(n => n.scrollTop > 0));
-    await page.keyboard.press("Escape");
+    assert.ok(await tabs.evaluate(n => n.scrollHeight > n.clientHeight));
+    await tabs.getByRole("tab", { name: "General" }).press("ArrowUp");
+    assert.ok(await tabs.evaluate(n => n.scrollTop > 0));
+    await close.click();
+    for (const width of [740, 420, 352]) {
+        await page.setViewportSize({ width, height: 550 });
+        await gear.click();
+        for (const tab of await tabs.getByRole("tab").all()) {
+            await tab.click({ timeout: 1500 });
+            assert.ok(await panel.getByRole("heading").first().isVisible());
+            assert.ok(await settings.evaluate(n => [n, ...n.querySelectorAll("[role=tabpanel], [role=tablist]")].every(
+                x => x.scrollWidth <= x.clientWidth + 1)), "No horizontal overflow at " + width + " in " + await tab.innerText());
+        }
+        await close.click({ timeout: 1500 });
+    }
     await page.setViewportSize({ width: 1280, height: 720 });
-    await gear.click();
-    await page.getByRole("menuitem", { name: "General" }).click();
-    assert.ok(await page.getByRole("heading", { name: "General" }).isVisible());
-    await click("Streams");
     await click("Layouts");
     const focusText = () => page.evaluate(() => document.activeElement.textContent);
     const inside = () => page.getByRole("dialog").evaluate(root => root.contains(document.activeElement));
@@ -260,6 +318,36 @@ function snapshot(element) {
     return clone.outerHTML;
 }
 
+test("idle monitor map fits the panel and leaves the layout actions reachable", async t => {
+    const c = await call(t, { shares: [] });
+    const browser = await chromium.launch({ args: ["--mute-audio"] });
+    t.after(() => browser.close());
+    const page = await browser.newPage();
+    const html = snapshot(c.doc.querySelector("#vc-stream-windows-manager"));
+    await page.setContent(base + "<style>" + css + "</style><main>" + html + "</main>");
+    const map = page.getByRole("group", { name: "Monitor map" });
+    assert.equal(await map.getByRole("button").count(), 0);
+    for (const [width, light] of [[931, false], [600, true], [380, false], [320, true], [300, false]]) {
+        await page.locator("main").evaluate((node, [w, light]) => {
+            node.style.width = w + "px";
+            document.body.classList.toggle("theme-light", light);
+        }, [width, light]);
+        const visible = await map.locator(".vc-sw-monitor").evaluateAll(nodes => nodes.map(node => {
+            const label = node.querySelector(".vc-sw-caption").getBoundingClientRect();
+            const screen = node.querySelector(".vc-sw-screen").getBoundingClientRect();
+            const size = node.querySelector("small").getBoundingClientRect();
+            return label.bottom < screen.top && screen.bottom < size.top && screen.width >= 84 &&
+                Math.abs(screen.width / screen.height - 16 / 9) < .02;
+        }));
+        assert.deepEqual(visible, [true, true, true], "Idle displays at " + width);
+        const rows = await map.locator(".vc-sw-screen").evaluateAll(nodes => nodes.map(node => node.getBoundingClientRect().top));
+        assert.equal(new Set(rows).size, 1, "Keep three displays in physical order across one row at " + width);
+        assert.ok(await page.locator("section").evaluate(n => n.scrollWidth <= n.clientWidth + 1));
+        for (const name of ["Design a layout", "Find displays"])
+            await page.getByRole("button", { name, exact: true }).click({ trial: true, timeout: 1500 });
+    }
+});
+
 for (const state of ["camera only", "volume disabled", "connection unavailable"]) {
     test("wide video rows keep display and window controls together without sliders · " + state, async t => {
         const camera = state === "camera only";
@@ -367,6 +455,8 @@ test("launcher and settings icons stay legible in light and dark forced colors",
     t.after(() => browser.close());
     c.click("Settings");
     const manager = snapshot(c.doc.querySelector("#vc-stream-windows-manager"));
+    c.click("Close Settings");
+    const closed = snapshot(c.doc.querySelector("#vc-stream-windows-manager"));
     for (const colorScheme of ["light", "dark"]) {
         const page = await browser.newPage({ colorScheme, forcedColors: "active" });
         for (const layer of layers) {
@@ -377,16 +467,20 @@ test("launcher and settings icons stay legible in light and dark forced colors",
                     getComputedStyle(shape).fill === button.color && button.backgroundColor !== button.color);
             }), colorScheme + " launcher inherits system foreground");
         }
-        await page.setContent(base + "<style>" + css + "</style>" + manager);
+        await page.setContent(base + "<style>" + css + "</style>" + closed);
         const settings = page.getByRole("button", { name: "Settings", exact: true });
         await settings.focus();
         assert.ok(await settings.evaluate(node => {
             const gear = getComputedStyle(node);
             const icon = getComputedStyle(node.querySelector("svg"));
-            const menu = getComputedStyle(document.querySelector('[role="menu"]'));
-            return icon.fill === "none" && icon.stroke !== gear.backgroundColor && gear.outlineStyle !== "none" &&
-                [...document.querySelectorAll('[role="menuitem"]')].every(item => getComputedStyle(item).color !== menu.backgroundColor);
-        }), colorScheme + " Settings gear, focus ring and menu stay visible");
+            return icon.fill === "none" && icon.stroke !== gear.backgroundColor && gear.outlineStyle !== "none";
+        }), colorScheme + " Settings gear and focus ring stay visible");
+        await page.setContent(base + "<style>" + css + "</style>" + manager);
+        assert.ok(await page.getByRole("tablist").evaluate(list => {
+            const bg = getComputedStyle(list.closest('[role="dialog"]')).backgroundColor;
+            return [...list.children].every(tab => getComputedStyle(tab).color !== bg)
+                && getComputedStyle(list.querySelector('[aria-selected="true"]')).textDecorationLine.includes("underline");
+        }), colorScheme + " Selected category is clear in high contrast");
         await page.close();
     }
 });
@@ -404,6 +498,27 @@ test("manager fits the panel and floating controls leave unused video clickable"
         const html = snapshot(c.doc.querySelector("#vc-stream-windows-manager"));
         await page.setContent(base + "<style>" + css + "</style><main style='width:" + width + "px;padding:20px'>" + html + "</main>");
     };
+    await manager(979);
+    const dimensions = await page.locator("#vc-stream-windows-manager").evaluate(root =>
+        ["header", ".vc-sw-map", ".vc-sw-sources", ".vc-sw-tools"].map(selector => {
+            const box = root.querySelector(selector).getBoundingClientRect();
+            return [Math.round(box.width), Math.round(box.height)];
+        }));
+    assert.deepEqual(dimensions, [[931, 68], [931, 230], [907, 203], [931, 78]], "Studio desktop geometry");
+    const display = page.locator(".vc-sw-display").first();
+    assert.equal((await display.boundingBox()).width, 163);
+    assert.equal(await display.evaluate(n => n.selectedOptions[0].textContent), "Display 1");
+    c.click("Layouts");
+    // Match the preview's empty destination, without the extra covered-window warning.
+    c.input(c.doc.querySelector('[aria-label="Layout display"]'), "1");
+    await manager(979);
+    const layout = await page.locator("section").evaluate(sheet => {
+        const box = sheet.getBoundingClientRect(), root = sheet.parentElement.getBoundingClientRect();
+        const cards = sheet.querySelector(".vc-sw-pairs").getBoundingClientRect();
+        return [box.width, box.height, box.y - root.y, cards.width, cards.height, cards.y - box.y].map(Math.round);
+    });
+    assert.deepEqual(layout, [680, 447, 74, 640, 265, 118], "Studio layout sheet and two preset cards");
+    c.click("Back to streams");
     const fullyVisible = selector => page.locator(selector).evaluateAll(nodes => {
         const { top, bottom } = document.querySelector("section").getBoundingClientRect();
         return nodes.filter(n => {
@@ -502,7 +617,8 @@ test("manager fits the panel and floating controls leave unused video clickable"
     assert.equal(await page.locator("nav button:visible").count(), 2);
     assert.ok(await page.getByRole("heading", { name: "Audio", exact: true }).isVisible());
     assert.equal(await fullyVisible('[aria-label^="Volume units for "]'), 2);
-    assert.equal(await page.locator("section input[type=range]").count(), 0);
+    assert.equal(await page.locator("[role=tabpanel] input[type=range]").count(), 0);
+    c.click("Close Settings");
 
     c.click("Layouts");
     for (const width of [900, 544, 360]) {
@@ -512,6 +628,7 @@ test("manager fits the panel and floating controls leave unused video clickable"
         assert.deepEqual(clipped, [], "Built-in layouts fit " + width);
     }
     c.click("Design layout");
+    c.click("Templates and slots");
     for (const [i, select] of [...c.doc.querySelectorAll(".vc-sw-displays select")].entries())
         c.input(select, i === 0 ? "Four-grid" : "Single");
     c.click([...c.doc.querySelectorAll(".vc-sw-preview button")].at(-1));
@@ -523,6 +640,13 @@ test("manager fits the panel and floating controls leave unused video clickable"
         assert.equal(await fullyVisible(".vc-sw-assignment strong, [aria-label='Assign stream'], [aria-label='Slot display']"), 3);
     }
 
+    for (const [category, action] of [["Shortcuts", "Reset shortcuts"], ["Advanced", "Preview report"]]) {
+        c.settingsPage(category);
+        await manager(979);
+        const pane = page.getByRole("tabpanel");
+        assert.ok(await pane.getByRole("button", { name: action }).isVisible());
+        assert.ok(await pane.evaluate(n => n.scrollHeight <= n.clientHeight + 1), category + " actions fit a desktop panel");
+    }
     c.settingsPage("Appearance");
     await manager(544);
     assert.ok(await page.getByRole("heading", { name: "Appearance", exact: true }).isVisible());
@@ -623,28 +747,90 @@ test("an idle borderless drag handle leaves the video clickable and releases its
     assert.deepEqual(await hit(), ["1", "drag", "DIV"]);
 });
 
-// Opt in when updating the guide. This uses only the disconnected call fixture.
-if (process.env.STREAMWINDOWS_SCREENSHOTS === "1") test("refresh the manager screenshots", async t => {
+// Compare decoded pixels, not PNG compression. Never update a reference during a check.
+async function pixelDiff(page, expected, actual, tolerance = 0) {
+    return page.evaluate(async ({ sources, tolerance }) => {
+        const [a, b] = await Promise.all(sources.map(async source => {
+            const image = new Image();
+            image.src = "data:image/png;base64," + source;
+            await image.decode();
+            return image;
+        }));
+        const canvas = document.createElement("canvas");
+        canvas.width = Math.max(a.width, b.width);
+        canvas.height = Math.max(a.height, b.height);
+        const ctx = canvas.getContext("2d", { willReadFrequently: true });
+        const pixels = image => {
+            ctx.clearRect(0, 0, canvas.width, canvas.height);
+            ctx.drawImage(image, 0, 0);
+            return ctx.getImageData(0, 0, canvas.width, canvas.height);
+        };
+        const before = pixels(a).data, after = pixels(b);
+        let changed = 0;
+        for (let i = 0; i < before.length; i += 4) {
+            if (Math.abs(before[i] - after.data[i]) <= tolerance &&
+                Math.abs(before[i + 1] - after.data[i + 1]) <= tolerance &&
+                Math.abs(before[i + 2] - after.data[i + 2]) <= tolerance && before[i + 3] === after.data[i + 3]) continue;
+            after.data.set([255, 0, 112, 255], i);
+            changed++;
+        }
+        if (!changed && a.width === b.width && a.height === b.height) return null;
+        ctx.putImageData(after, 0, 0);
+        return { changed, sizes: [a.width, a.height, b.width, b.height], diff: canvas.toDataURL().split(",")[1] };
+    }, { sources: [expected.toString("base64"), actual.toString("base64")], tolerance });
+}
+
+test("visual comparison rejects one changed pixel and a resized frame", async t => {
+    const browser = await chromium.launch();
+    t.after(() => browser.close());
+    const page = await browser.newPage({ viewport: { width: 3, height: 2 } });
+    const reference = await page.screenshot();
+    assert.equal(await pixelDiff(page, reference, reference), null);
+    await page.setContent('<div style="position:absolute;inset:0;width:1px;height:1px;background:black"></div>');
+    assert.equal((await pixelDiff(page, reference, await page.screenshot())).changed, 1);
+    await page.setViewportSize({ width: 4, height: 2 });
+    assert.deepEqual((await pixelDiff(page, reference, await page.screenshot())).sizes, [3, 2, 4, 2]);
+});
+
+test("Studio and Cinema design references · disconnected manager and fictional call", async t => {
     const browser = await chromium.launch({ args: ["--mute-audio"] });
     t.after(() => browser.close());
     const page = await browser.newPage({ viewport: { width: 1050, height: 1250 }, reducedMotion: "reduce" });
     await page.route("**/*", route => route.abort());
-    const c = await call(t, { shares: ["11", "12"], cameras: ["11"], audio: "discord" });
-    // Only the documentation uses matching displays. Keep the shared mixed-DPI fixture intact.
+    const changes = [], checked = [];
+    const c = await call(t, { shares: [], audio: "discord" });
+    // Match the original offline preview. Keep the shared mixed-DPI fixture intact.
     for (const [i, x] of [0, -1920, 1920].entries())
         Object.assign(c.displays[i], display(c.displays[i].id, x, 0, [1920, 1080], 1));
     c.click("Find displays");
     await c.advance();
     c.settings({ audio: true, borderless: false });
-    const capture = async name => {
+    c.click("Layouts");
+    c.click("Streams");
+    async function compare(name, actual, tolerance = 0) {
+        checked.push(name + ".png");
+        const reference = new URL("./design/" + name + ".png", import.meta.url);
+        const expected = existsSync(reference) && readFileSync(reference);
+        if (expected && expected.equals(actual)) return;
+        const delta = expected && await pixelDiff(page, expected, actual, tolerance);
+        if (expected && !delta) return;
+        const results = new URL("../dist/design-diffs/", import.meta.url);
+        mkdirSync(results, { recursive: true });
+        writeFileSync(new URL(name + "-actual.png", results), actual);
+        if (delta) writeFileSync(new URL(name + "-diff.png", results), Buffer.from(delta.diff, "base64"));
+        changes.push(name + (delta ? " · " + delta.changed + " pixels, dimensions " + delta.sizes : " · missing reference"));
+    }
+    const capture = async (name, { light = false, width = 931 } = {}) => {
         const html = snapshot(c.doc.querySelector("#vc-stream-windows-manager"))
-            .replaceAll("Stream 11", "Alex").replaceAll("Camera 11", name === "layouts" ? "Alex’s camera" : "Alex")
-            .replaceAll("Stream 12", "Sam");
+            .replaceAll("Stream 11", "Alex").replaceAll("Camera 11", name === "layouts" ? "Alex’s camera" : name === "editor" ? "Camera" : "Alex")
+            .replaceAll("Stream 12", "Sam").replace(/StreamWindows \d+\.\d+\.\d+/, "StreamWindows 1.3.1");
         await page.setContent(base + "<style>" + css + `
             body { background:#202127; color:#f2f3f5; color-scheme:dark; --text-muted:#babcca; }
-            main { width:979px; padding:24px; }
-        </style><main>${html}</main>`);
-        const clipped = await page.locator("section").evaluate(n => n.scrollWidth > n.clientWidth || n.scrollHeight > n.clientHeight);
+            main { width:${width + 48}px; padding:24px; }
+        </style><main class="${light ? "theme-light" : ""}">${html}</main>`);
+        const manager = page.locator("#vc-stream-windows-manager");
+        const visiblePane = manager.locator(".vc-sw-preferences, section:not([inert])").first();
+        const clipped = await visiblePane.evaluate(n => n.scrollWidth > n.clientWidth || n.scrollHeight > n.clientHeight);
         assert.equal(clipped, false, name);
         if (name === "streams") {
             const sizes = await page.locator(".vc-sw-monitor small").allTextContents();
@@ -652,9 +838,40 @@ if (process.env.STREAMWINDOWS_SCREENSHOTS === "1") test("refresh the manager scr
             const stats = await page.locator(".vc-sw-stats").allTextContents();
             assert.ok(stats.length === 3 && stats.every(value => value.endsWith(" FPS")));
         }
-        const path = fileURLToPath(new URL("../docs/" + name + ".png", import.meta.url));
-        await page.locator("main").screenshot({ path, animations: "disabled" });
+        // Measurements taken from Studio + Cinema at 1 CSS pixel per pixel, before its gallery zoom.
+        const sheet = name.startsWith("settings-") ? ".vc-sw-settings" : "section";
+        const size = {
+            streams: [931, 596], builtins: [680, 447], editor: [680, 490],
+            "settings-general": [760, 446], "settings-appearance": [760, 446],
+            "settings-windows": [760, 450], "settings-automation": [760, 450],
+            "settings-audio": [760, 446], "settings-shortcuts": [760, 515], "settings-advanced": [760, 446]
+        }[name];
+        if (size) {
+            const box = await (name === "streams" ? manager : manager.locator(sheet)).boundingBox();
+            assert.deepEqual([box.width, Math.round(box.height)], size, name + " original preview size");
+        }
+        if (name === "settings-general") {
+            // Independent crop from the original design. Exclude the demo-only footer and live call backdrop.
+            // The native checkbox and SVG edges can differ by up to five RGB levels from the prototype.
+            const clip = { x: 24 + 100, y: 24 + 92, width: 730, height: 380 };
+            await compare("preview-general", await page.screenshot({ clip }), 5);
+        }
+        await compare(name, await manager.screenshot({ animations: "disabled", scale: "css" }));
+        if (process.env.STREAMWINDOWS_SCREENSHOTS === "1" && ["audio", "streams", "builtins", "layouts"].includes(name)) {
+            const path = fileURLToPath(new URL("../docs/" + name + ".png", import.meta.url));
+            await page.locator("main").screenshot({ path, animations: "disabled" });
+        }
     };
+    await capture("idle");
+    await capture("idle-light", { light: true });
+    await capture("idle-compact", { width: 380 });
+    c.state.cameras = ["11"];
+    c.change();
+    await c.advance(1200);
+    await capture("camera");
+    c.watch("11");
+    c.watch("12");
+    await c.advance(1200);
     for (const id of ["11", "12"]) {
         c.click("Pop out", c.card(share(id)));
         await c.advance(1200);
@@ -663,6 +880,9 @@ if (process.env.STREAMWINDOWS_SCREENSHOTS === "1") test("refresh the manager scr
     c.input(c.card(share("12")).querySelector("select"), "1");
     c.input(c.card(share("12")).querySelector("input[type=range]"), "70");
     c.input(c.card("11").querySelector("select"), "2");
+    await c.advance(1400);
+    for (const [i, id] of [share("11"), share("12"), "11"].entries())
+        c.pop(id).setBounds(c.displays[i].workArea);
     await c.advance(1400);
     // Feed the same playback counters as a real call, with no recorded media.
     for (const [id, fps] of [[share("11"), 60], [share("12"), 30], ["11", 24]]) {
@@ -680,7 +900,7 @@ if (process.env.STREAMWINDOWS_SCREENSHOTS === "1") test("refresh the manager scr
     for (const canvas of c.doc.querySelectorAll(".vc-sw-feed canvas")) canvas.getContext = () => null;
     await c.advance(6000);
     for (const [i, node] of [...c.doc.querySelectorAll(".vc-sw-level input")].entries())
-        c.input(node, String(i ? 85 : 45));
+        c.input(node, String(i ? 70 : 100));
     await c.advance(400);
     c.doc.defaultView.HTMLCanvasElement.prototype.getContext = () => null;
     c.click("Layouts");
@@ -688,12 +908,35 @@ if (process.env.STREAMWINDOWS_SCREENSHOTS === "1") test("refresh the manager scr
     c.click("Streams");
     await c.advance(2400);
     await capture("streams");
+    await capture("streams-light", { light: true });
+    await capture("streams-compact", { width: 544 });
+    c.settings({ button: true, pinNew: false, profiles: true, borderless: true, compactBar: true, floating: true });
+    for (const tab of ["General", "Appearance", "Windows", "Automation", "Audio", "Shortcuts", "Advanced"]) {
+        c.settingsPage(tab);
+        await capture("settings-" + tab.toLowerCase());
+        if (tab === "General") {
+            await capture("settings-light", { light: true });
+            await capture("settings-compact", { width: 340 });
+        }
+    }
+    c.click("Close Settings");
+    c.input(c.card(share("11")).querySelector("input[type=range]"), "45");
+    await c.advance(400);
     c.click("Save level", c.card(share("11")));
     c.settingsPage("Audio");
     await capture("audio");
+    c.click("Close Settings");
     c.click("Layouts");
     c.click("Design layout");
     const find = label => c.doc.querySelector('[aria-label="' + label + '"]');
+    await capture("editor");
+    for (const width of [740, 640, 360, 320]) {
+        await page.locator("main").evaluate((main, width) => main.style.width = width + "px", width + 48);
+        assert.ok(await page.locator(".vc-sw-percentages, .vc-sw-slot-row, section").evaluateAll(nodes =>
+            nodes.every(n => n.scrollWidth <= n.clientWidth + 1)), "Editor width at " + width);
+    }
+    c.click("Templates and slots");
+    c.input(find("Template for display 3"), "Clear display");
     c.input(find("Design name"), "Game night");
     c.input(find("Template for display 1"), "Single");
     c.input(find("Template for display 2"), "Vertical stack");
@@ -702,4 +945,7 @@ if (process.env.STREAMWINDOWS_SCREENSHOTS === "1") test("refresh the manager scr
         c.input(find("Assign stream"), owner);
     }
     await capture("layouts");
+    assert.deepEqual(changes, [], "Manager design changed. Review the rendered images in dist/design-diffs.");
+    assert.deepEqual(checked.sort(), readdirSync(new URL("./design/", import.meta.url)).filter(n => n.endsWith(".png")).sort(),
+        "Every approved PNG must have a corresponding check");
 });

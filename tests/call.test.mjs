@@ -207,7 +207,7 @@ test("simulated call · changing tabs clears the previous move confirmation", as
     assert.match(layoutStatus(c), /Moved stream/);
     c.settingsPage("Audio");
     assert.doesNotMatch(layoutStatus(c), /Moved stream/);
-    c.click("Streams");
+    c.click("Close Settings");
     assert.doesNotMatch(layoutStatus(c), /Moved stream/);
 });
 
@@ -233,6 +233,15 @@ test("simulated call · map previews use only the single playing popout and clea
     video.nextSibling.remove();
     await c.advance(700);
     assert.equal(canvas.hidden, false);
+    c.click("Settings");
+    const covered = draws.length;
+    await c.advance(1200);
+    assert.equal(draws.length, covered, "Settings suspends hidden video previews");
+    assert.equal(canvas.hidden, true);
+    c.click("Close Settings");
+    await c.advance(500);
+    assert.equal(manager(c).querySelector(".vc-sw-feed canvas"), canvas);
+    assert.ok(draws.length > covered);
     const total = draws.length;
     assert.ok(total >= 2 && draws.every(source => source === video));
     // The new layout previews use a separate canvas. Only watch the map's canvas.
@@ -656,6 +665,7 @@ for (const floating of [false, true]) test("simulated call · launchers and dela
     assert.ok(c.key("KeyM"));
     c.settingsPage("General");
     c.click(c.doc.querySelector('[aria-label="Show Stream Manager button"]'));
+    c.click("Close Settings");
     c.close();
     await c.advance();
     counts(c, { inlineButtons: 0, button: false });
@@ -1491,6 +1501,7 @@ async function sideBySide(t, { right = false, frame = false } = {}) {
     await c.advance(1100);
     c.click("Layouts");
     c.click("Design layout");
+    c.click("Templates and slots");
     c.input(manager(c).querySelector('[aria-label="Design name"]'), "Two");
     c.input(manager(c).querySelector('[aria-label="Template for display 1"]'), "Side by side");
     c.click("Save layout");
@@ -2811,6 +2822,7 @@ for (const count of [2, 3]) test("simulated call · manual Tile windows waits fo
 function saveTemplate(c, mode) {
     c.click("Layouts");
     c.click("Design layout");
+    if (manager(c).querySelector(".vc-sw-percentages")) c.click("Templates and slots");
     c.input(manager(c).querySelector('[aria-label="Design name"]'), "Test");
     c.input(manager(c).querySelector('[aria-label="Template for display 1"]'), mode);
     c.click("Save layout");
@@ -4423,7 +4435,7 @@ for (const audio of ["discord", "percent", "gain"]) test("simulated call · audi
     assert.equal(bar(c.pop(camera)).querySelector("input"), null);
     c.settingsPage("Audio");
     assert.equal(manager(c).querySelector('[aria-label="Volume units for Stream 11"]').selectedOptions[0].textContent, native ? "Auto · Discord" : "Auto · Connection");
-    c.click("Streams");
+    c.click("Close Settings");
     assert.equal(c.doc.querySelectorAll(".vc-sw-level").length, 3);
     for (const where of ["card", "floating"]) {
         for (const [value, amplitude] of levels) {
@@ -4460,7 +4472,7 @@ for (const audio of ["discord", "percent", "gain"]) test("simulated call · audi
     assert.equal(other.raw, raw);
     c.settingsPage("Audio");
     c.click("Refresh audio");
-    c.click("Streams");
+    c.click("Close Settings");
     both(c, 70);
     c.click("Solo", c.card(screen));
     assert.equal(peer.raw, 0);
@@ -4614,6 +4626,65 @@ test("simulated call · one main action, separate camera controls and current di
     assert.ok(!c.pop(camera));
 });
 
+test("simulated call · idle monitor map shows available work areas and follows a camera into and out of the call", async t => {
+    const c = await call(t, { shares: [] });
+    c.state.channel = null;
+    c.change();
+    await c.advance();
+    const map = () => manager(c).querySelector('[role="group"][aria-label="Monitor map"]');
+    const screens = () => [...map().querySelectorAll(".vc-sw-monitor")].map(node =>
+        [node.querySelector(".vc-sw-caption").textContent, node.querySelector("small").textContent]);
+    const idle = () => {
+        assert.ok(map(), "Show detected displays before a call");
+        assert.equal(map().querySelector("button, [tabindex], canvas, .vc-sw-feed"), null);
+        assert.doesNotMatch(map().textContent, /Open here|Move here/);
+        assert.equal(c.windows.size, 0);
+        assert.equal(c.states.size, 0);
+    };
+    idle();
+    assert.deepEqual(screens(), [
+        ["Display 2", "1365 × 769"], ["Display 1", "1921 × 1081"], ["Display 3", "1601 × 901"]
+    ]);
+    c.displays.splice(1, 2, display(41, -720, 0, [1080, 1920], 1.5));
+    c.click("Find displays");
+    await c.advance();
+    idle();
+    const refreshed = [["Display 2", "720 × 1280"], ["Display 1", "1921 × 1081"]];
+    assert.deepEqual(screens(), refreshed);
+    c.state.channel = "7";
+    c.state.cameras = [camera];
+    c.change();
+    await c.advance();
+    assert.deepEqual(screens(), refreshed);
+    assert.equal(targets(c).length, 2);
+    assert.match(displayButton(c, 2).getAttribute("aria-label"), /Pop out Camera/);
+    c.state.cameras = [];
+    c.state.channel = null;
+    c.change();
+    await c.advance();
+    idle();
+    assert.deepEqual(screens(), refreshed);
+    c.displays.pop();
+    await c.advance(3000);
+    assert.deepEqual(screens(), [refreshed[1]], "Unplugging a display refreshes the idle map");
+});
+
+test("simulated call · idle monitor map falls back to Discord's screen when display access is denied", async t => {
+    const c = await call(t, { shares: [], helper: false });
+    c.click("Find displays");
+    await c.advance();
+    assert.match(manager(c).querySelector("footer").textContent, /Only screens currently in use/);
+    assert.equal(manager(c).querySelectorAll(".vc-sw-monitor").length, 1);
+    assert.equal(targets(c).length, 0);
+    c.settingsPage("Windows");
+    const hint = manager(c).querySelector('[role="tabpanel"]').textContent;
+    assert.doesNotMatch(hint, /connected/);
+    assert.match(hint, /1 detected.*Drag a popout/);
+    c.click("Close Settings");
+    c.click("Design a layout");
+    assert.ok(manager(c).querySelector('[aria-label="Template for display 1"]'));
+});
+
 test("simulated call · pre-call design and single-video actions", async t => {
     const c = await call(t, { shares: [] });
     const pane = () => manager(c).querySelector("section");
@@ -4645,33 +4716,56 @@ test("simulated call · pre-call design and single-video actions", async t => {
     assert.ok(c.pop(screen));
 });
 
-test("simulated call · Settings menu supports keyboard selection and Escape leaves Stream Manager open", async t => {
-    const c = await call(t);
+test("simulated call · Settings dialog opens on General and restores focus and a dirty layout", async t => {
+    const c = await call(t, { shares: [] });
     const root = manager(c);
     const gear = root.querySelector('button[aria-label="Settings"]');
-    const menu = () => root.querySelector('[role="menu"]');
-    const focused = () => c.doc.activeElement;
-    assert.equal(gear?.getAttribute("aria-haspopup"), "menu");
+    const dialog = () => root.querySelector('[role="dialog"]');
+    const active = () => c.doc.activeElement;
+    assert.equal(gear.getAttribute("aria-haspopup"), "dialog");
+    c.click("Design a layout");
+    const name = root.querySelector('[aria-label="Design name"]');
+    c.input(name, "In progress");
     c.click(gear);
+    assert.equal(dialog().getAttribute("aria-modal"), "true");
+    assert.ok(name.closest("[inert]"));
     assert.equal(gear.getAttribute("aria-expanded"), "true");
-    assert.equal(focused().textContent, "General");
-    c.key("ArrowUp", focused());
-    assert.equal(focused().textContent, "Advanced");
-    c.key("Home", focused());
-    c.key("ArrowDown", focused());
-    assert.equal(focused().textContent, "Appearance");
-    c.click(focused());
-    assert.equal(menu(), null);
-    assert.equal(focused(), gear);
-    assert.equal(root.querySelector("section").getAttribute("aria-label"), "Appearance");
-    c.click(gear);
-    assert.equal(focused(), menu().querySelector('[aria-current="page"]'));
-    c.key("End", focused());
-    assert.equal(focused().textContent, "Advanced");
-    assert.ok(c.key("Escape", focused()));
+    assert.equal(active().textContent, "General");
+    const general = () => dialog().querySelector('[role="tabpanel"]');
+    assert.deepEqual([...general().querySelectorAll('[role="switch"]')].map(s => s.getAttribute("aria-label")),
+        ["Show Stream Manager button", "Pin new popouts", "Use streamer defaults"]);
+    const pin = general().querySelector('[aria-label="Pin new popouts"]');
+    const before = pin.checked;
+    c.click(pin);
+    c.key("ArrowUp", active());
+    assert.equal(active().textContent, "Advanced");
+    c.key("Home", active());
+    c.key("ArrowDown", active());
+    assert.equal(active().textContent, "Appearance");
+    assert.equal(active().getAttribute("aria-selected"), "true");
+    assert.ok(general().querySelector('[aria-label="Floating controls"]'));
+    c.key("End", active());
+    assert.equal(active().textContent, "Advanced");
+    assert.ok(c.key("Escape", active()));
+    assert.equal(dialog(), null);
     assert.equal(gear.getAttribute("aria-expanded"), "false");
-    assert.equal(focused(), gear);
-    assert.equal(manager(c), root);
+    assert.equal(active(), gear);
+    assert.equal(name.closest("[inert]"), null);
+    assert.equal(root.querySelector('[aria-label="Design name"]'), name);
+    assert.equal(name.value, "In progress");
+    c.click(gear);
+    assert.equal(general().querySelector('[aria-label="Pin new popouts"]').checked, !before);
+    c.close(); // Discord can ask the outer modal to close directly.
+    assert.equal(dialog(), null);
+    assert.equal(active(), gear);
+    assert.equal(name.value, "In progress");
+    c.close();
+    assert.match(root.textContent, /Discard your unsaved layout/);
+    c.click("Keep editing");
+    assert.equal(root.querySelector('[aria-label="Design name"]').value, "In progress");
+    c.click(gear);
+    c.stop();
+    assert.equal(manager(c), null, "Stopping with Settings over a draft closes both layers");
 });
 
 test("simulated call · compact navigation and labelled switches preserve dependent choices", async t => {
@@ -4679,13 +4773,13 @@ test("simulated call · compact navigation and labelled switches preserve depend
     c.settings({ borderless: false, compactBar: true, floating: false });
     const input = name => manager(c).querySelector('input[aria-label="' + name + '"]');
     const pages = ["General", "Appearance", "Windows", "Automation", "Audio", "Shortcuts", "Advanced"];
+    c.click("Settings");
+    const tabs = manager(c).querySelector('[role="tablist"]');
+    assert.deepEqual([...tabs.querySelectorAll('[role="tab"]')].map(o => o.textContent), pages);
     for (const name of pages) {
-        c.click("Settings");
-        const menu = manager(c).querySelector('[role="menu"]');
-        assert.deepEqual([...menu.querySelectorAll('[role="menuitem"]')].map(o => o.textContent), pages);
-        c.click(name, menu);
-        assert.equal(manager(c).querySelector("h2").textContent, name);
-        assert.ok(!menu.isConnected);
+        c.click(name, tabs);
+        assert.equal(manager(c).querySelector('[role="tabpanel"] h3').textContent, name);
+        assert.equal(tabs.querySelector('[aria-selected="true"]').textContent, name);
     }
     c.settingsPage("Appearance");
     assert.ok(input("Compact bar").disabled && input("Compact bar").checked);
@@ -4717,18 +4811,18 @@ test("simulated call · Streams has quick mixing and per-share saved levels, Set
     c.click("Restore mix");
     assert.ok(c.engine.live.get("11").raw > 0);
     c.settingsPage("Audio");
-    const pane = root.querySelector("section");
+    const pane = root.querySelector('[role="tabpanel"]');
     assert.equal(pane.querySelectorAll('input[type="range"]').length, 0);
     assert.equal(pane.querySelectorAll('select[aria-label^="Volume units"]').length, 2);
     assert.match(pane.textContent, /Saved levels/);
     c.click("Forget level");
-    c.click("Streams");
+    c.click("Close Settings");
     assert.match(c.card(screen).textContent, /Save level/);
     await popAll(c);
     assert.match(c.card(screen).textContent, /Set default.*Save level/);
     c.settingsPage("Audio");
     c.click(root.querySelector('[aria-label="Enable stream volume"]'));
-    c.click("Streams");
+    c.click("Close Settings");
     assert.equal(root.querySelectorAll(".vc-sw-level").length, 0);
     assert.doesNotMatch(root.querySelector("section").textContent, /Save level|Mute all streams/);
 });
@@ -4738,12 +4832,12 @@ for (const action of ["Solo", "Mute all streams"]) test("simulated call · Audio
     c.settings({ audio: true });
     c.click(action, action === "Solo" ? c.card(screen) : c.doc);
     c.settingsPage("Audio");
-    const text = () => manager(c).querySelector("section").textContent;
+    const text = () => manager(c).querySelector('[role="tabpanel"]').textContent;
     const units = () => manager(c).querySelector('select[aria-label^="Volume units"]');
     assert.match(text(), action === "Solo" ? /Solo · Stream 11/ : /Streams muted/);
     assert.match(text(), /Restore mix on Streams/);
     assert.ok(units().disabled);
-    c.click("Streams");
+    c.click("Close Settings");
     c.click("Restore mix");
     c.settingsPage("Audio");
     assert.doesNotMatch(text(), /Restore mix on Streams/);
@@ -4754,7 +4848,7 @@ test("simulated call · audio settings list only independent share connections b
     const c = await call(t, { shares: ["11", "12"], cameras: [camera], audio: "discord" });
     c.settings({ audio: true });
     c.settingsPage("Audio");
-    const pane = manager(c).querySelector("section");
+    const pane = manager(c).querySelector('[role="tabpanel"]');
     const levels = pane.querySelectorAll('select[aria-label^="Volume units"]');
     assert.equal(levels.length, 2);
     assert.match(pane.textContent, /voice.*unchanged/i);
@@ -4762,6 +4856,99 @@ test("simulated call · audio settings list only independent share connections b
     assert.ok(help && !help.open && (levels[1].compareDocumentPosition(help) & 4));
     assert.match(help.textContent, /Gain.*Percent/i);
     assert.doesNotMatch(pane.textContent, /Camera 11/);
+});
+
+test("simulated call · the design table edits a draft in percentages without moving the real windows", async t => {
+    const c = await call(t, { shares: ["11"], cameras: [camera] });
+    await popAll(c);
+    c.click("Find displays");
+    await c.advance(1100);
+    const original = [screen, camera].map(id => c.pop(id).getBounds());
+    c.click("Layouts");
+    c.click("Design layout");
+    const field = name => layoutField(c, name);
+    assert.equal(manager(c).querySelectorAll(".vc-sw-slot-row input[type=number]").length, 8);
+    c.input(field("Design name"), "Corner");
+    c.input(field("Slot 2 display"), "1");
+    const width = field("Slot 2 width percent");
+    width.focus();
+    c.input(width, "25");
+    c.key("Enter", width);
+    assert.equal(field("Slot 2 width percent").value, "25");
+    assert.equal(c.doc.activeElement, width, "Enter leaves the next field one Tab away");
+    const pin = field("Pin slot 2"), initial = pin.checked;
+    c.click(pin);
+    c.click("Templates and slots");
+    assert.equal(field("Design name").value, "Corner");
+    c.input(field("Selected slot"), "1");
+    assert.equal(field("Slot display").value, "1");
+    assert.equal(manager(c).querySelector('.vc-sw-assignment button[aria-pressed]').getAttribute("aria-pressed"), String(!initial));
+    c.click("Percentages");
+    assert.equal(field("Slot 2 width percent").value, "25");
+    c.click("Save layout");
+    assert.equal(c.report().layouts, 1);
+    assert.deepEqual([screen, camera].map(id => c.pop(id).getBounds()), original);
+});
+
+test("simulated call · the design table clamps tiny slots and discards only the editor", async t => {
+    const c = await call(t);
+    c.click("Pop out");
+    await c.advance(1500);
+    c.click("Layouts");
+    c.click("Design layout");
+    for (const dimension of ["width", "height"]) {
+        const field = layoutField(c, "Slot 1 " + dimension + " percent");
+        field.focus();
+        c.input(field, "0");
+        c.key("Enter", field);
+    }
+    c.click("Templates and slots");
+    const dimensions = manager(c).querySelectorAll(".vc-sw-dimensions input");
+    assert.deepEqual([...dimensions].slice(2).map(input => input.valueAsNumber), [180, 100]);
+    c.click("Percentages");
+    c.click("Close layout editor");
+    c.click("Discard and close");
+    assert.ok(manager(c)?.querySelector(".vc-sw-builtins"), "The editor's X returns to Layouts");
+    assert.equal(c.report().layouts, 0);
+});
+
+test("simulated call · percentage Escape returns to Layouts and protects an unfinished field", async t => {
+    const c = await call(t);
+    c.click("Pop out");
+    await c.advance(1500);
+    c.click("Layouts");
+    c.click("Design layout");
+    c.key("Escape", layoutField(c, "Design name"));
+    assert.ok(manager(c)?.querySelector(".vc-sw-builtins"));
+    c.click("Design layout");
+    const width = layoutField(c, "Slot 1 width percent");
+    width.focus();
+    c.input(width, "37");
+    c.key("Escape", width);
+    c.click("Keep editing");
+    assert.equal(layoutField(c, "Slot 1 width percent").value, "37");
+    c.key("Escape", layoutField(c, "Design name"));
+    c.click("Discard and close");
+    assert.ok(manager(c)?.querySelector(".vc-sw-builtins"));
+});
+
+test("simulated call · percentage previews focus and reveal even the already selected slot", async t => {
+    const c = await call(t, { shares: ["11", "12"] });
+    await popAll(c);
+    c.click("Layouts");
+    c.click("Design layout");
+    const revealed = [];
+    c.doc.defaultView.HTMLElement.prototype.scrollIntoView = function () { revealed.push(this); };
+    for (const i of [0, 1]) {
+        const previews = manager(c).querySelectorAll(".vc-sw-preview button");
+        c.click([...previews].find(button => button.ariaLabel.startsWith("Slot " + (i + 1) + " ·")));
+        const selected = layoutField(c, "Selected slot");
+        assert.equal(selected.value, String(i));
+        assert.ok(revealed.at(-1) === selected.closest(".vc-sw-assignment"), "Reveal slot " + i);
+        assert.ok(c.doc.activeElement === selected, "Focus slot " + i);
+        c.click("Percentages");
+        assert.ok(c.doc.activeElement === layoutField(c, "Design name"), "Focus the percentage editor");
+    }
 });
 
 test("simulated call · a scroll promise is never treated as layout editor cleanup", async t => {

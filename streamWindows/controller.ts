@@ -873,7 +873,7 @@ const model = {
         };
     },
     borderlessCSS, fullscreenCSS: bar + " { display: none !important; }", grip, monitors, currentDisplay, detectDisplays, moveToDisplay, changeLevel, mute, saveLevel, mixMode,
-    sendToDisplay, endFocus,
+    sendToDisplay, activeDisplayList, endFocus,
     focusMode(tile: Tile) { discardUndo(); focusMode(tile); },
     get focused() { return focusView?.key; },
     get solo() { return temporary?.solo; },
