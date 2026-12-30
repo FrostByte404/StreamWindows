@@ -2884,6 +2884,60 @@ test("a stale native snapshot does not confer ownership of an external fullscree
     f.plugin.stop();assert.equal(active,true);
 });
 
+test("a failed first profile read preserves unmigrated settings only for the original account", async () => {
+    const db = new Map();
+    const f = fixture(false, db, "Win32", ctx => {
+        ctx.plugin.settings.store.remember = true;
+        ctx.DataStore.get = async key => {
+            if (key === "StreamWindows:accountOptions") return false;
+            throw Error("Profile unavailable");
+        };
+    });
+    await settled();
+    f.flush();
+    const model = inside(f, "model");
+    assert.equal(model.config.remember, true);
+    f.ctx.UserStore.getCurrentUser = () => ({ id: "second" });
+    inside(f, "reconcile()");
+    await settled();
+    f.flush();
+    assert.equal(model.config.remember, false);
+    assert.equal(db.size, 0);
+    f.plugin.stop();
+});
+
+test("position history writes once after a drag and saves the final move on close", async () => {
+    const f = fixture();
+    await settled();
+    f.plugin.settings.store.remember = true;
+    f.press("KeyP");
+    f.flush();
+    await settled();
+    const win = f.windows.get(handle("11"));
+    const update = f.ctx.DataStore.update;
+    const writes = [];
+    f.ctx.DataStore.update = (key, fn) => {
+        if (key === "StreamWindows:v1:self") writes.push(key);
+        return update(key, fn);
+    };
+    const tick = () => { for (const poll of f.intervals.values()) poll(); };
+    for (let i = 0; i < 8; i++) {
+        win.moveTo(100 + i * 20, 120);
+        tick();
+    }
+    const moving = writes.length;
+    tick();
+    tick();
+    assert.equal(moving, 0);
+    assert.equal(writes.length, 1);
+    win.moveTo(320, 120);
+    inside(f, "model").run("return", inside(f, "watched()[0]"));
+    f.flush();
+    await settled();
+    assert.equal(f.db.get("StreamWindows:v1:self")[handle("11")].left, 320);
+    f.plugin.stop();
+});
+
 test("legacy behavior migrates once and stays isolated after switching accounts",async()=>{
     const db=new Map();
     const f=fixture(false,db,"Win32",ctx=>{ctx.plugin.settings.store.autoTile=true;});

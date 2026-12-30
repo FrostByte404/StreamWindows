@@ -130,11 +130,19 @@ export function loadProfile() {
     const hasLegacy = behaviorKeys.some(key => legacy[key] !== behaviorDefaults[key]);
     if (hasLegacy) applyBehavior(behaviorDefaults);
     if (!id) return;
-    Promise.all([DataStore.get<Profile>("StreamWindows:manager:" + id),
-        DataStore.get<boolean>(migrationKey)]).then(([data, marker]) => {
+    Promise.allSettled([DataStore.get<Profile>("StreamWindows:manager:" + id),
+        DataStore.get<boolean>(migrationKey)]).then(([saved, migration]) => {
         if (version !== generation || !enabled) return;
+        if (migration.status === "rejected") throw migration.reason;
+        migrated = migrated || !!migration.value;
+        if (saved.status === "rejected") {
+            // Only a confirmed first migration can reuse the legacy global
+            // options. Never mirror another signed-in account after a failure.
+            if (signedOut && !migrated && hasLegacy) applyBehavior(legacy);
+            throw saved.reason;
+        }
+        const data = saved.value;
         if (data) profile = readProfile(data);
-        migrated = migrated || !!marker;
         const importing = !data?.behavior && !migrated && hasLegacy;
         if (data?.behavior) applyBehavior(profile.behavior);
         else if (importing) applyBehavior(legacy);

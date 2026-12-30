@@ -44,9 +44,12 @@ function unchangedOpening(w: Window, before: Area, moveOnly = false) {
 
 // Chromium can publish its real frame after the first native snapshot.
 // Pair it with a fresh sample before deriving the invisible resize margins.
-function refreshingFrame(w: Window) {
+function refreshingFrame(w: Window, openingOnly = false) {
     const state = nativeWindows.get(w);
     if (!state?.supportsStreamWindowSplit || !state.area) return false;
+    // An established window may be mid-resize when Apply captures Undo.
+    // Only delay an explicit layout for a provisional opening measurement.
+    if (openingOnly && !provisional(state.observed)) return false;
     const now = rendererBounds(w);
     const placeholder = provisional(now) && !sameArea(now, state.area);
     if (!placeholder && sameArea(now, state.observed)) return false;
@@ -84,14 +87,24 @@ function watchWindow(tile: Tile, w: Window) {
         } else apply();
     }
     const remember = settings.store.remember && !settings.store.autoTile && !friend;
-    let last = bounds(w), written = false;
+    let last = bounds(w), candidate: Area | undefined, written = false;
     type Layout = Record<string, Area>;
     const save = (force = false) => {
         if (!remember || !historyReady || displayOpenings.has(tile.key) || w.closed || settings.store.autoTile || !movable(w)
             || displaced.has(w) || delayedWindows.has(w) || focusView?.originals.has(w)) return;
         const area = bounds(w);
         if (!valid(area) || area.left <= -30000 || area.top <= -30000) return;
-        if ((!force || written) && sameArea(area, last)) return;
+        if ((!force || written) && sameArea(area, last)) {
+            candidate = undefined;
+            return;
+        }
+        // Moving and resizing can change every poll. Persist the first stable
+        // rectangle, or the exact last one if the window closes mid-gesture.
+        if (!force && (!candidate || !sameArea(candidate, area))) {
+            candidate = area;
+            return;
+        }
+        candidate = undefined;
         written = true;
         last = area;
         DataStore.update<Layout>(db, old => {
@@ -683,7 +696,7 @@ export function afterFirstMeasurement(tiles: Tile[], arrange: (ready: Tile[], pa
         }
         if (opening && Date.now() < openDeadline) later(() => check(remaining), 100);
         else if (remaining && (ready.length < observed.size || awaitingFirstMeasurement()
-            || (frameRetries-- > 0 && ready.some(tile => refreshingFrame(observed.get(tile)!.w)))))
+            || (frameRetries-- > 0 && ready.some(tile => refreshingFrame(observed.get(tile)!.w, mode === "layout")))))
             later(() => check(remaining - 1), 100);
         // Never move an unmounted document. A single-slot Apply must fail,
         // but a manual grid can still arrange the other ready windows.
