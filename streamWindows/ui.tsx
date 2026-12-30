@@ -361,7 +361,7 @@ function Thumbnail({ model, w, camera, cool, inline }: Props & { w?: Window; cam
         const page = target?.closest("section");
         if (!target || !owner || !key || (w && !doc) || target.closest(".vc-sw-underlay")) return;
         let stop: (() => void) | undefined;
-        let visible = !owner.IntersectionObserver;
+        let active = true, visible = !owner.IntersectionObserver;
         let previous: PreviewFrame | undefined;
         let settleAt = Infinity;
         const clear = () => {
@@ -407,14 +407,16 @@ function Thumbnail({ model, w, camera, cool, inline }: Props & { w?: Window; cam
                 clear();
             }
         };
-        const observer = owner.IntersectionObserver && new owner.IntersectionObserver(([entry]) => {
-            visible = entry.isIntersecting;
+        const observer = owner.IntersectionObserver && new owner.IntersectionObserver(entries => {
+            if (!active) return;
+            visible = entries[entries.length - 1].isIntersecting;
             update();
         });
         if (target.parentElement) observer?.observe(target.parentElement);
         owner.document.addEventListener("visibilitychange", update);
         update();
         return () => {
+            active = false;
             owner.document.removeEventListener("visibilitychange", update);
             observer?.disconnect();
             stop?.();

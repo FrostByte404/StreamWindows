@@ -100,13 +100,20 @@ export function detach(event: IpcMainInvokeEvent) {
 
 // The opener also covers popouts that predate enabling the plugin.
 function ownedKey(parent: WebContents, win: BrowserWindow) {
-    if (win.isDestroyed() || parent.isDestroyed()) return;
-    const wc = win.webContents;
-    if (wc === parent || wc.isDestroyed() || wc.session !== parent.session) return;
-    const known = children.get(win);
-    if (known ? known.parent !== parent : wc.opener !== parent.mainFrame) return;
-    if (wc.mainFrame.origin !== parent.mainFrame.origin) return;
-    return known?.key ?? wc.mainFrame.name;
+    try {
+        if (win.isDestroyed() || parent.isDestroyed()) return;
+        const wc = win.webContents;
+        if (wc === parent || wc.isDestroyed() || wc.session !== parent.session) return;
+        const known = children.get(win);
+        if (known ? known.parent !== parent : wc.opener !== parent.mainFrame) return;
+        const frame = wc.mainFrame;
+        if (frame.origin !== parent.mainFrame.origin) return;
+        return known?.key ?? frame.name;
+    } catch {
+        // Electron can dispose a frame between the liveness and origin checks.
+        // A window whose ownership cannot be verified is never a target.
+        return;
+    }
 }
 
 function match(parent: WebContents, keys: string[]) {
@@ -285,6 +292,10 @@ function watchCamera(parent: WebContents, key: string, camera: BrowserWindow, st
             // A failed return is still our pin until the next native snapshot.
             // After the final attempt expose the real flag so Unpin still works.
             state.borrowed = !final && !camera.isDestroyed() && camera.isAlwaysOnTop();
+        } catch {
+            // A closing camera can reject a level change. Leave a borrowed
+            // pin eligible for the final retry without blocking teardown.
+            if (final) state.borrowed = false;
         } finally { changingPin = false; }
     }
     function needsPin() {
@@ -538,6 +549,7 @@ function windowArea(rect: Electron.Rectangle, border: number) {
 export function snapshot(event: IpcMainInvokeEvent, keys: string[], cameras: string[] = []) {
     const windows: DesktopWindow[] = [];
     const parent = parentOf(event);
+    if (!Array.isArray(keys)) throw Error("Invalid window keys.");
     observe(parent);
     const matches = keys.length ? match(parent, keys) : new Map<string, BrowserWindow | null>();
     // With edge snapping off, a drag can retire the last layout watcher.

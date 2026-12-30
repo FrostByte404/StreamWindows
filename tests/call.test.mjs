@@ -5275,6 +5275,86 @@ for (const via of ["backdrop", "close button", "Escape", "discard"]) test("simul
     assert.equal(manager(c), null);
 });
 
+for (const reason of ["account switch", "shutdown"]) test("audit131 · delayed modal exit on " + reason, async t => {
+    const c = await call(t);
+    c.state.modalExitDelay = 1000;
+    c.click("Layouts");
+    const old = manager(c);
+    if (reason === "account switch") {
+        t.mock.method(c.user, "getCurrentUser", () => ({ id: "second" }));
+        c.change();
+        await c.advance(200);
+    } else c.stop();
+    const gone = !old.isConnected;
+    await c.advance(1100);
+    assert.ok(gone, "The old account's manager must not wait for Discord's exit animation");
+});
+
+test("audit131 · a discarded idle manager releases the polling timer", async t => {
+    const c = await call(t, { shares: [] });
+    manager(c).removeAttribute("id");
+    await c.advance(4500);
+    const reads = t.mock.method(c.desk.helper, "snapshot");
+    await c.advance(4000);
+    assert.equal(reads.mock.callCount(), 0);
+    assert.ok(c.key("KeyM"));
+    assert.ok(manager(c));
+});
+
+test("audit131 · losing a popout frame during focus isolates just that window", async t => {
+    const { c, stream, cam } = await cameraPair(t);
+    cam.dragTo(240, 160);
+    const key = stream.webContents.mainFrame.name;
+    Object.defineProperty(cam.webContents.mainFrame, "origin", { get() { throw Error("Frame disposed"); } });
+    assert.doesNotThrow(() => stream.emit("focus"));
+    stream.dragTo(320, 180);
+    assert.equal(cam.getBounds().x, 240);
+    const next = await c.desk.helper.snapshot([key]);
+    assert.equal(next.windows.length, 1);
+    assert.equal(next.windows[0].id, stream.id);
+    c.click("Pin", c.card(screen));
+    await c.advance(800);
+    assert.ok(stream.pinned);
+});
+
+test("audit131 · malformed desktop lookups leave camera management intact", async t => {
+    const { c, stream, cam } = await cameraPair(t);
+    cam.dragTo(240, 160);
+    await assert.rejects(c.desk.helper.snapshot({}), /Invalid/);
+    stream.dragTo(320, 180);
+    assert.equal(cam.getBounds().x, 320);
+});
+
+test("audit131 · a failed borrowed-pin return cannot interrupt native cleanup", async t => {
+    const { c, cam } = await cameraPair(t);
+    cam.dragTo(240, 160);
+    c.click("Pin", c.card(screen));
+    await c.advance(800);
+    assert.equal(cam.pinned, true);
+    const unpin = t.mock.method(cam, "setAlwaysOnTop", () => { throw Error("Window closing"); });
+    c.stop();
+    await c.advance(0);
+    assert.ok(unpin.mock.callCount());
+    assert.deepEqual(cam.eventNames(), []);
+    assert.equal(c.desk.parent.listenerCount("did-create-window"), 0);
+});
+
+test("audit131 · queued intersections cannot restart a detached preview clock", async t => {
+    const c = await call(t, { cameras: [camera] });
+    const late = [];
+    c.doc.defaultView.IntersectionObserver = class {
+        constructor(callback) { late.push(callback); }
+        observe() {}
+        disconnect() {}
+    };
+    c.click("Layouts");
+    assert.ok(late.length);
+    c.close();
+    for (const callback of late) callback([{ isIntersecting: true }]);
+    await c.advance(500);
+    // The call harness checks for orphaned timers after plugin.stop().
+});
+
 test("simulated call · compact navigation and labelled switches preserve dependent choices", async t => {
     const c = await call(t);
     c.settings({ borderless: false, compactBar: true, floating: false });

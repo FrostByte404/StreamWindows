@@ -636,8 +636,8 @@ function refreshState() {
     if (!account) return resetPulse();
     const tiles = watched();
     const now = Date.now();
-    if (managerKey && priorityRequested && now - managerOpened >= 1000 && typeof document !== "undefined" &&
-        !document.getElementById("vc-stream-windows-manager")) managerPriority(false);
+    if (managerKey && now - managerOpened >= 1000 && typeof document !== "undefined" &&
+        !document.getElementById("vc-stream-windows-manager")) closeManager();
     // After a long sleep, give previously live streams one recovery window.
     // Already interrupted shares retain their original timeout.
     if (lastPulse && now - lastPulse > 30000) {
@@ -696,6 +696,7 @@ function isProfileOption(key: Setting): key is keyof typeof options {
 
 let managerOpened = 0;
 let managerSession = 0;
+let activeDialog: ManagerDialog | undefined;
 
 let priorityRequested = false;
 function managerPriority(open: boolean) {
@@ -707,7 +708,11 @@ function closeManager() {
     managerPriority(false);
     const key = managerKey;
     setManagerKey();
-    if (key) closeModal(key);
+    activeDialog?.dismiss?.();
+    activeDialog = undefined;
+    if (key) {
+        try { closeModal(key); } catch { trace("Cleared a stale manager"); }
+    }
     resetPulse();
 }
 
@@ -743,9 +748,7 @@ function recoverLayers() {
     }, 250);
 }
 function showManager() {
-    if (managerKey) {
-        try { closeManager(); } catch { trace("Cleared a stale manager"); }
-    }
+    if (managerKey) closeManager();
     if (!IS_DISCORD_DESKTOP) return notify("Use StreamWindows in desktop Discord.");
     clearStatus();
     visibleTiles = watched();
@@ -757,7 +760,6 @@ function showManager() {
         close() {
             if (session !== managerSession || !managerKey) return;
             closeManager();
-            dialog.dismiss?.();
         }
     };
     const requestClose = () => (dialog.confirm ?? dialog.close)();
@@ -767,12 +769,14 @@ function showManager() {
         onCloseRequest: requestClose,
         onCloseCallback() {
             if (managerSession !== session) return;
+            activeDialog = undefined;
             managerPriority(false);
             setManagerKey();
             resetPulse();
             recoverLayers();
         }
     });
+    activeDialog = dialog;
     setManagerKey(key);
     managerPriority(true);
     managerOpened = Date.now();
