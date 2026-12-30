@@ -794,9 +794,10 @@ function callView(ctx) {
 }
 
 function selectSetting(manager, name) {
-    const select = manager().find(el => el.type === "select" && el.props["aria-label"] === "Settings");
-    assert.ok(select, "Missing Settings menu");
-    select.props.onChange({ currentTarget: { value: name } });
+    manager().find(el => el.type === "button" && el.props["aria-label"] === "Settings").props.onClick();
+    const item = manager().find(el => el.props.role === "menuitem" && el.props.children.includes(name));
+    assert.ok(item, "Missing Settings page " + name);
+    item.props.onClick();
 }
 
 function renderHarness(f) {

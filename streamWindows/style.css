@@ -7,6 +7,7 @@
     --sw-accent: #b7b3ff;
     --sw-muted: #b2b5c8;
     --sw-mint: #70e0be;
+    position: relative;
     box-sizing: border-box;
     pointer-events: auto;
     width: min(931px, 100vw - 32px);
@@ -73,22 +74,37 @@
     & .vc-sw-utilities, & .vc-sw-settings { display: flex; align-items: center; }
     & .vc-sw-utilities { justify-self: end; gap: 10px; }
     & .vc-sw-utilities::before { content: ""; height: 18px; width: 1px; background: var(--sw-border); }
-    & .vc-sw-settings { position: relative; order: -1; color: var(--sw-muted); }
-    & .vc-sw-settings svg { position: absolute; left: 7px; pointer-events: none; }
-    & .vc-sw-settings select {
-        width: 32px;
-        cursor: pointer;
-        appearance: none;
-        color: transparent;
-        border-color: transparent;
-        background: transparent;
+    & .vc-sw-settings { order: -1; flex-direction: column; align-items: flex-end; }
+    /* Align with the gear, but limit scrolling to the space inside the dialog. */
+    & .vc-sw-settings [role="menu"] {
+        position: absolute;
+        z-index: 3;
+        margin-top: 39px;
+        width: min(188px, 100% - 76px);
+        max-height: calc(100% - 68px);
+        overflow: auto;
+        overscroll-behavior: contain;
+        padding: 6px;
+        border: 1px solid var(--sw-border);
+        border-radius: 12px;
+        background: var(--sw-panel);
+        box-shadow: 0 10px 26px #08091440;
     }
-    & .vc-sw-settings option { color: CanvasText; background: Canvas; }
-    & .vc-sw-settings:is(:hover, :focus-within, :has(option:checked:enabled)) {
+    & .vc-sw-settings [role="menuitem"] {
+        display: flex;
+        align-items: center;
+        width: 100%;
+        gap: 10px;
+        padding: 6px 10px;
+        border-color: transparent;
+        background: none;
+        color: var(--sw-muted);
+    }
+    & .vc-sw-settings button:is([aria-current], [aria-expanded="true"], :focus-visible, :hover):enabled {
         color: var(--sw-accent);
         background: var(--sw-selected);
-        border-radius: 8px;
     }
+    & .vc-sw-settings [role="menuitem"]:focus-visible { outline-offset: -2px; }
     & section {
         position: relative;
         min-width: 0;
@@ -467,12 +483,12 @@
     #vc-stream-windows-manager {
         & nav { grid-template-columns: repeat(2, 146px); }
         & nav button { font-size: 15px; min-height: 40px; }
-        /* An in-call row has fewer buttons. Keep its audio column aligned
-           with the tracks in the popped-out rows. */
-        & .vc-sw-sources:has(.vc-sw-level) .vc-sw-row {
+        & .vc-sw-video .vc-sw-row {
             display: grid;
             grid-template-columns: minmax(0, 4fr) minmax(244px, 5fr) clamp(104px, 100cqw - 745px, 158px) 32px 32px 66px 28px;
         }
+        /* Keep the display and actions aligned even when audio is turned off. */
+        & .vc-sw-display { grid-column: 3; }
         & .vc-sw-display + button:not(.vc-sw-icon) { grid-column: 4 / 7; justify-self: end; }
         & .vc-sw-video .vc-sw-more[open] { grid-column: 1 / -1; }
     }
@@ -519,8 +535,8 @@
 
 @media (forced-colors: active) {
     #vc-stream-windows-manager {
-        & .vc-sw-settings select { forced-color-adjust: none; }
-        & .vc-sw-settings select:focus-visible { outline-color: Highlight; }
+        & .vc-sw-settings button:focus-visible { outline-color: Highlight; }
+        & .vc-sw-settings [aria-current] { text-decoration: underline; }
         & input[role="switch"] { appearance: auto; }
         & input[role="switch"]::before { display: none; }
         & button[aria-pressed="true"] { outline: 2px solid Highlight; outline-offset: -3px; }

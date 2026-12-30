@@ -90,6 +90,13 @@ function Volume({ model, tile, value }: StreamProps & { value?: number; }) {
 }
 
 const symbols = {
+    General: "M3 6h5M12 6h9M3 18h10m4 0h4M3 12h10m4 0h4M8 4v4h4V4zm5 6v4h4v-4zm0 6v4h4v-4z",
+    Appearance: "M12 2a10 10 0 1 0 0 20q4 0 2-4-2-3 2-3h2q4 0 4-4c0-5-5-9-10-9Zm-6 9h.4M9 7h.4M14 6.5h.4M18 10h.4",
+    Windows: "M7 3h14v13M3 8h14v13H3zM3 12h14",
+    Automation: "M14 2 3 14h8l-1 8 11-13h-8Z",
+    Audio: "M3 10v4m4.5-8v12M12 3v18m4.5-14v10M21 9v6",
+    Shortcuts: "M4 5h16q2 0 2 2v10q0 2-2 2H4q-2 0-2-2V7q0-2 2-2Zm2 4h.1m3.9 0h.1m3.9 0h.1m3.9 0h.1M6 12h.1m4 0h.1m4 0h.1m4 0h.1M8 15h8",
+    Advanced: "m4 6 6 6-6 6m9-1h7",
     home: "M3 10 12 3l9 7v10H3zM9 20v-7h6v7",
     return: "M9 4 3 10l6 6M3 10h12a5 5 0 0 1 0 10h-4",
     open: "M14 3h7v7M21 3 10 14M10 5H4v15h15v-6",
@@ -1064,6 +1071,57 @@ const icons = {
     Layouts: "M3 4h18v16H3z M13 4v16 M13 12h8"
 };
 
+function SettingsMenu({ page, select }: { page: Page; select(page: Page): void; }) {
+    const gear = React.useRef<HTMLButtonElement>(null);
+    const [initial, open] = useState<typeof settingsPages[number] | null>(null);
+    const active = settingsPages.find(name => name === page);
+    function close() {
+        open(null);
+        gear.current?.focus({ preventScroll: true });
+    }
+    return <div className="vc-sw-settings"
+        onBlur={e => {
+            // A popout can take focus while the item is still active in Discord.
+            if (e.currentTarget.ownerDocument.activeElement === e.target) return;
+            if (!e.relatedTarget?.nodeType || !e.currentTarget.contains(e.relatedTarget)) open(null);
+        }}
+        onKeyDown={e => {
+            if (e.altKey || e.ctrlKey || e.metaKey || e.nativeEvent.isComposing) return;
+            if (e.key === "Tab") {
+                if (initial) close();
+                return;
+            }
+            const next = e.key === "ArrowDown", previous = e.key === "ArrowUp";
+            if (!initial && !next && !previous) return;
+            if (!next && !previous && !["Escape", "Home", "End"].includes(e.key)) return;
+            e.preventDefault();
+            e.stopPropagation();
+            if (e.key === "Escape") return close();
+            if (!initial) return open(previous ? "Advanced" : "General");
+            const items = [...e.currentTarget.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')];
+            const index = items.findIndex(item => item === e.target);
+            const target = e.key === "Home" ? 0 : e.key === "End" || (previous && index < 0) ? items.length - 1
+                : (index + (next ? 1 : -1) + items.length) % items.length;
+            items[target]?.focus();
+        }}>
+        <button ref={gear} type="button" className="vc-sw-icon" aria-label="Settings" title="Settings"
+            aria-haspopup="menu" aria-expanded={!!initial} aria-current={active ? "true" : undefined}
+            onClick={() => open(initial ? null : active ?? "General")}>
+            <svg aria-hidden="true" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinejoin="round">
+                <path d="M9.2 4.3 10 2h4l.8 2.3 2.4 1.4 2.4-.4 2 3.4-1.5 2v2.6l1.5 2-2 3.4-2.4-.4-2.4 1.4L14 22h-4l-.8-2.3-2.4-1.4-2.4.4-2-3.4 1.5-2v-2.6l-1.5-2 2-3.4 2.4.4Z" />
+                <circle cx="12" cy="12" r="3.4" />
+            </svg>
+        </button>
+        {initial && <div role="menu" tabIndex={-1} aria-label="Settings pages">
+            {settingsPages.map(name => <button key={name} type="button" role="menuitem" tabIndex={-1}
+                autoFocus={name === initial} aria-current={name === active ? "page" : undefined}
+                onClick={() => { close(); select(name); }}>
+                <Icon icon={name} />{name}
+            </button>)}
+        </div>}
+    </div>;
+}
+
 type ManagerProps = Props & {
     modalProps: RenderModalProps;
     dialog: { confirm?: () => void; close(): void; };
@@ -1143,17 +1201,7 @@ export function Manager({ model, modalProps, dialog }: ManagerProps) {
                     ))}
                 </nav>
                 <div className="vc-sw-utilities">
-                    <label className="vc-sw-settings">
-                        <svg aria-hidden="true" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinejoin="round">
-                            <path d="M9.2 4.3 10 2h4l.8 2.3 2.4 1.4 2.4-.4 2 3.4-1.5 2v2.6l1.5 2-2 3.4-2.4-.4-2.4 1.4L14 22h-4l-.8-2.3-2.4-1.4-2.4.4-2-3.4 1.5-2v-2.6l-1.5-2 2-3.4 2.4.4Z" />
-                            <circle cx="12" cy="12" r="3.4" />
-                        </svg>
-                        <select aria-label="Settings" title="Settings" value={settingsPages.find(p => p === page) ?? ""}
-                            onChange={e => select(e.currentTarget.value as Page)}>
-                            <option value="" disabled>Settings</option>
-                            {settingsPages.map(name => <option key={name}>{name}</option>)}
-                        </select>
-                    </label>
+                    <SettingsMenu page={page} select={select} />
                     <IconButton icon="close" label="Close Stream Manager" onClick={() => modalProps.onClose()} />
                 </div>
             </header>

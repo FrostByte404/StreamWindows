@@ -3,7 +3,7 @@
 // code or a free-standing BrowserWindow ID from the renderer.
 import { BrowserWindow, type IpcMainInvokeEvent, screen, systemPreferences, type WebContents } from "electron";
 
-import { type Area, type CameraCorner, cameraCorners, grid, maxGridCount, type Split, template, valid } from "./layout";
+import { type Area, type CameraCorner, cameraCorners, grid, maxGridCount, snapArea, type Split, template, valid } from "./layout";
 import type { DesktopWindow } from "./windowState";
 
 const prefix = "DISCORD_CALL_TILE_POPOUT_";
@@ -659,9 +659,55 @@ function splitBorder(win: BrowserWindow, rect: Electron.Rectangle, resizeFrame: 
         Math.abs(content.width - rect.width) <= 2 && Math.abs(content.height - rect.height) <= 2 ? 1 : 0;
 }
 
+// DWM paints outside the frameless client. Scaled Windows resize frames
+// need up to three DIP on the sides and bottom. The top is already flush.
+function snapBorder(scale: number) {
+    return scale > 1 ? 3 : 1;
+}
+
+// Renderer moveTo includes invisible margins. Even Electron setPosition
+// writes the rounded size back to the window, so preserve the request.
+export function alignStreamWindowEdges(event: IpcMainInvokeEvent, key: string, id: number, display: number,
+    peers: { key: string; frame: boolean; }[]) {
+    const win = target(event, key, id);
+    const camera = cameraSnaps.get(event.sender)?.cameras.get(win);
+    if (!available(win) || win.isMaximized() || camera?.stream || !Array.isArray(peers)) return false;
+    if (camera?.gesture) return null;
+    const rect = win.getBounds(), current = screen.getDisplayMatching(rect);
+    if (current.id !== display || splitBorder(win, rect, true) !== 1) return false;
+    const others: Area[] = [];
+    const frames = new Map(peers.map(p => [p?.key, p?.frame === true]));
+    for (const [name, peer] of match(event.sender, [...frames.keys()])) {
+        if (!peer || peer === win || !available(peer)) continue;
+        const bounds = peer.getBounds();
+        const border = splitBorder(peer, bounds, frames.get(name) === true);
+        others.push(windowArea(bounds, border === 1 ? snapBorder(screen.getDisplayMatching(bounds).scaleFactor) : border));
+    }
+    const fractional = !Number.isInteger(current.scaleFactor);
+    const last = roundedMoves.get(win);
+    const reuse = fractional && last?.scale === current.scaleFactor &&
+        Math.abs(rect.width - last.actual.width) <= 1 && Math.abs(rect.height - last.actual.height) <= 1;
+    // getBounds rounds both edges outwards. The content height is a second
+    // upper bound because there's no extra resize border along the top.
+    const width = reuse ? last.requested.width : fractional ? rect.width - 1 : rect.width;
+    const height = reuse ? last.requested.height : fractional ? Math.min(rect.height - 1, win.getContentBounds().height) : rect.height;
+    const border = snapBorder(current.scaleFactor);
+    const painted = windowArea({ ...rect, width, height }, border);
+    const work = windowArea(current.workArea, 0);
+    // The display origin and width can each round out by one DIP. The
+    // desktop origin itself is exact, including a left screen ending at 0.
+    if (fractional && work.left + work.width !== 0) work.width -= 2;
+    const next = snapArea(painted, work, others);
+    if (next.left === painted.left && next.top === painted.top) return false;
+    const requested = { x: next.left + border, y: next.top, width, height };
+    win.setBounds(requested);
+    if (fractional) roundedMoves.set(win, { requested, actual: win.getBounds(), scale: current.scaleFactor });
+    return true;
+}
+
 // Fractional DPI can add a pixel to the reported size on every round trip.
 // Reuse the requested size only while that exact arrival is still on screen.
-const roundedMoves = new WeakMap<BrowserWindow, { requested: Electron.Rectangle; actual: Electron.Rectangle; }>();
+const roundedMoves = new WeakMap<BrowserWindow, { requested: Electron.Rectangle; actual: Electron.Rectangle; scale: number; }>();
 const pendingMoves = new Map<BrowserWindow, { parent: WebContents; cancel(): void; }>();
 
 function sameBounds(a: Electron.Rectangle, b: Electron.Rectangle) {
@@ -897,7 +943,7 @@ export async function move(event: IpcMainInvokeEvent, key: string, id: number, d
     if (!placed) return false;
     const applied = win.getBounds();
     if (!Number.isInteger(destination.scaleFactor) && matchesBounds(applied, requested) && !sameBounds(applied, requested))
-        roundedMoves.set(win, { requested, actual: applied });
+        roundedMoves.set(win, { requested, actual: applied, scale: destination.scaleFactor });
     const current = await waitForMove(win, event.sender);
     if (!current) return current;
     if (win.isDestroyed() || win.isMinimized() || win.isFullScreen()) return false;

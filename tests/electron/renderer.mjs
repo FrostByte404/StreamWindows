@@ -1,5 +1,6 @@
-import { monitors, positions, putSlot, scanDesktop } from "../../streamWindows/displays";
+import { adjust, monitors, positions, putSlot, scanDesktop } from "../../streamWindows/displays";
 import { template } from "../../streamWindows/layout";
+import { profile } from "../../streamWindows/profiles";
 import { clearTimers, disableRuntime, startRuntime } from "../../streamWindows/runtime";
 import { bounds, tracked } from "../../streamWindows/windowState";
 
@@ -9,9 +10,10 @@ const tiles = ["share", "camera"].map(kind => ({ key: "DISCORD_CALL_TILE_POPOUT_
 const keys = tiles.map(t => t.key);
 const windows = [];
 const noop = () => {};
+const callbacks = { reconcile: noop, refreshWindows: noop, syncWindows: noop, renderLayers: noop, updatePolling: noop };
 
 export async function open() {
-    startRuntime({ reconcile: noop, refreshWindows: noop, syncWindows: noop, renderLayers: noop, updatePolling: noop });
+    startRuntime(callbacks);
     await api.snapshot([]);
     window.popouts = new Map();
     for (const tile of tiles) {
@@ -70,7 +72,22 @@ export async function afterShrink() {
 }
 
 export async function enableSnapping() {
+    // This phase also runs after the shutdown and pin restoration checks.
+    startRuntime(callbacks);
     await api.snapshot(keys, [keys[1]]);
+}
+
+export async function standaloneCamera(before) {
+    const camera = windows[1];
+    tracked.delete(keys[0]);
+    profile.options.snap = true;
+    if (!await scanDesktop(true)) throw Error("Missing camera measurement");
+    const area = bounds(camera);
+    if (before) return void positions.set(camera, { last: area });
+    // Two matching polls after release trigger the same adjustment as a drag.
+    const areas = new Map([[camera, area]]);
+    adjust(camera, areas);
+    adjust(camera, areas);
 }
 
 export async function stop() {

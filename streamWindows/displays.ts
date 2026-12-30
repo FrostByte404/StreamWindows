@@ -267,6 +267,15 @@ function needsNativeFrame({ area, observed, supportsStreamWindowSplit }: WindowM
     return area && (supportsStreamWindowSplit || observed.width > area.width || observed.height > area.height);
 }
 
+// Only a resize frame has symmetric invisible margins. Undo an existing
+// split's paint correction before comparing Chromium and Electron.
+function resizeFrame({ area, observed, splitBorder = 0 }: WindowMeasurement) {
+    if (!area) return false;
+    const dx = area.left + splitBorder - observed.left;
+    const extra = observed.width - area.width + 2 * splitBorder;
+    return dx > 0 && dx <= 16 && Math.abs(extra - 2 * dx) <= 2;
+}
+
 // Only an in-memory Undo slot can carry the helper's single-use token.
 // A portable preset or a slot rescaled for a different monitor never gets one.
 const undoTokens = new WeakMap<Area, number>();
@@ -521,16 +530,7 @@ export function placeTile(w: Window, cell: Area, screen: Area, request?: LayoutR
     if (split && id != null && state?.area && needsNativeFrame(state)) {
         const shape = gridCell && gridCell.count <= maxGridCount ? gridCell : templateSplit(screen, cell, !!api.dockCamera);
         if (shape) {
-            // A transparent or thin-frame popout has no extra painted edge.
-            // A resize frame gives Chromium symmetric invisible side margins.
-            // Comparing just the widths mistakes stale outer sizes for a frame.
-            // Undo the previous cell's paint correction before comparing
-            // against Chromium, including a one-DIP resize margin.
-            const border = state.splitBorder ?? 0;
-            const dx = state.area.left + border - state.observed.left;
-            const extra = state.observed.width - state.area.width + 2 * border;
-            const resizeFrame = dx > 0 && dx <= 16 && Math.abs(extra - 2 * dx) <= 2;
-            return commitNative(state.id, () => split(state.key, state.id, id, shape, resizeFrame));
+            return commitNative(state.id, () => split(state.key, state.id, id, shape, resizeFrame(state)));
         }
     }
     if (!send()) {
@@ -786,6 +786,15 @@ export function adjust(w: Window, areas: Map<Window, Area>) {
             return;
         }
     }
+    // A fresh baseline or a settled drag can precede the desktop snapshot.
+    // Don't mix Chromium's invisible margins with Electron's measured size,
+    // or run aspect correction before a new camera attachment is known.
+    if ((!prev || (prev.before && same(prev.last))) && profile.options.snap && state?.area
+        && (tracked.get(state.key)?.tile.camera || desktop()?.alignStreamWindowEdges)
+        && !sameArea(state.observed, rendererBounds(w))) {
+        void scanDesktop(true);
+        return;
+    }
     if (!prev || (a.width >= s.width && a.height >= s.height)) {
         positions.set(w, { last: a, settleUntil: now + 600 });
         return;
@@ -802,15 +811,14 @@ export function adjust(w: Window, areas: Map<Window, Area>) {
     }
     const old = prev.before;
     if (!old) return;
-    // A camera can settle before the snapshot reporting its new parent.
-    // Never run aspect correction against that older measurement.
-    if (profile.options.snap && state?.area && tracked.get(state.key)?.tile.camera && !sameArea(state.observed, rendererBounds(w))) {
-        void scanDesktop(true);
-        return;
-    }
     prev.before = undefined;
     let target = a;
-    if (profile.options.aspect && (old.width !== a.width || old.height !== a.height)) {
+    // Windows rounds the two edges independently at fractional DPI. A
+    // one-DIP change during a move must not trigger a renderer resize.
+    const roundedDrag = profile.options.snap && (old.left !== a.left || old.top !== a.top)
+        && !Number.isInteger(displayScales.get(s) ?? w.devicePixelRatio)
+        && Math.abs(old.width - a.width) <= 1 && Math.abs(old.height - a.height) <= 1;
+    if (profile.options.aspect && !roundedDrag && (old.width !== a.width || old.height !== a.height)) {
         // Read geometry only. Discord owns the video and its playback.
         const video = w.document.querySelector("video");
         const ratio = video?.videoWidth && video.videoHeight ? video.videoWidth / video.videoHeight : 16 / 9;
@@ -827,8 +835,24 @@ export function adjust(w: Window, areas: Map<Window, Area>) {
         }
     }
     if (profile.options.snap) {
-        const peers = [...areas].filter(([other]) => other !== w).map(([, area]) => area);
-        target = snapArea(target, s, peers);
+        const peers = [...areas].filter(([other]) => other !== w);
+        const align = desktop()?.alignStreamWindowEdges, display = state?.display;
+        // A position-only snap must not feed Chromium's invisible margins
+        // back into resizeTo/moveTo. Keep real resizes on the aspect path.
+        if (align && display != null && state?.supportsStreamWindowSplit && resizeFrame(state)
+            && target.width === a.width && target.height === a.height) {
+            const frames = peers.flatMap(([other]) => {
+                const peer = nativeWindows.get(other);
+                return peer ? [{ key: peer.key, frame: resizeFrame(peer) }] : [];
+            });
+            void align(state.key, state.id, display, frames).then(moved => {
+                if (positions.get(w) !== prev) return;
+                if (moved) positions.set(w, { last: a, settleUntil: now + 600 });
+                else if (moved === null) prev.before = old; // Still dragging. Recheck on the next poll.
+            }, () => trace("Edge snap unavailable"));
+            return;
+        }
+        target = snapArea(target, s, peers.map(([, area]) => area));
     }
     if (!same(target)) place(w, target);
 }

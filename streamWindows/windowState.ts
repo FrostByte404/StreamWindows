@@ -92,6 +92,7 @@ type Desktop = {
     snapshot(keys: string[], cameras?: string[]): Promise<{ displays: (Area & { id: number; scaleFactor?: number; })[]; windows: DesktopWindow[]; }>;
     // A rollback or manual gesture returns null. Only an ordinary miss can use moveTo.
     move(key: string, id: number, display: number): Promise<boolean | null>;
+    alignStreamWindowEdges?(key: string, id: number, display: number, peers: { key: string; frame: boolean; }[]): Promise<boolean | null>;
     split?(key: string, id: number, display: number, cell: Split, resizeFrame?: boolean): Promise<boolean>;
     rememberBounds?(key: string, id: number): Promise<{ token: number; display: number; area: Area; raw?: Area; } | undefined>;
     restoreBounds?(key: string, id: number, display: number, token: number): Promise<boolean>;

@@ -2614,6 +2614,114 @@ function useFramelessBounds(c, mode) {
 
 // DWM paints a one-pixel border outside the frameless client on three sides.
 const painted = ({ x, y, width, height }) => ({ x: x - 1, y, width: width + 2, height: height + 1 });
+test("simulated call · standalone camera corner snaps keep the same size and painted border on one display", async t => {
+    const c = await call(t, { shares: [], cameras: [camera] });
+    const home = display(70, 0, 0, [2560, 1392], 1);
+    c.displays.splice(0, c.displays.length, home, display(71, 2560, 0, [2560, 1392], 1));
+    c.state.destination = home;
+    c.settings({ snap: true, aspect: false, autoTile: false, borderless: true, compactBar: true });
+    c.click("Pop out");
+    await c.advance(1800);
+    const win = c.pop(camera);
+    framelessWindow(win, "electron44");
+    win.getContentBounds = win.getBounds;
+    win.setBounds({ x: 80, y: 80, width: 480, height: 270 });
+    await c.advance(3000);
+    for (const [x, y] of [[2075, 1117], [5, 5], [2080, 0], [0, 1122], [2075, 1117]]) {
+        win.dragTo(x, y);
+        await c.advance(3000);
+        assert.deepEqual(painted(win.getBounds()), {
+            x: x > 12 ? 2560 - 482 : 0, y: y > 12 ? 1392 - 271 : 0, width: 482, height: 271
+        });
+        assert.equal(win.resizes.length, 0, "A drag should never request a renderer resize");
+    }
+    win.dragTo(2066, 1108);
+    await c.advance(3000);
+    assert.deepEqual(win.getBounds(), { x: 2066, y: 1108, width: 480, height: 270 });
+    // An ordinary drop in the middle must not suppress the next drag.
+    const snap = t.mock.method(c.desk.helper, "alignStreamWindowEdges");
+    win.dragTo(800, 300);
+    for (let i = 0; !snap.mock.callCount() && i < 30; i++) await c.advance(50);
+    win.dragTo(5, 5);
+    await c.advance(3000);
+    assert.equal(painted(win.getBounds()).x, 0);
+    c.settings({ snap: false });
+    win.dragTo(2075, 1117);
+    await c.advance(3000);
+    assert.deepEqual(win.getBounds(), { x: 2075, y: 1117, width: 480, height: 270 });
+});
+
+test("simulated call · borderless snaps beside a second window align the painted edges", async t => {
+    const c = await call(t, { cameras: [camera] });
+    Object.assign(c.displays[0], display(70, 0, 0, [2560, 1392], 1));
+    c.settings({ snap: true, aspect: false, autoTile: false });
+    await popAll(c);
+    useFramelessBounds(c, "electron44");
+    const stream = c.pop(screen), cam = c.pop(camera);
+    for (const win of [stream, cam]) win.getContentBounds = win.getBounds;
+    stream.setBounds({ x: 600, y: 120, width: 720, height: 480 });
+    cam.setBounds({ x: 100, y: 130, width: 260, height: 160 });
+    await c.advance(3000);
+    cam.dragTo(335, 215);
+    await c.advance(2500);
+    const beside = painted(cam.getBounds()), host = painted(stream.getBounds());
+    assert.equal(beside.x + beside.width, host.x);
+    cam.dragTo(680, 607);
+    await c.advance(2500);
+    assert.equal(cam.getBounds().y, host.y + host.height);
+});
+
+test("simulated call · borderless snaps ignore fractional rounding across repeated drags and respect a real resize", async t => {
+    const c = await call(t, { shares: [], cameras: [camera] });
+    const home = display(70, 0, 0, [2560, 1350], 1.5);
+    // Electron rounds the real 2560px desktop out to 1708 logical pixels.
+    home.workArea.width = 1708;
+    c.displays.splice(0, c.displays.length, home);
+    c.state.destination = home;
+    c.settings({ snap: true, aspect: false, autoTile: false });
+    c.click("Pop out");
+    await c.advance(1800);
+    const win = c.pop(camera);
+    framelessWindow(win, "electron44");
+    const write = win.setBounds;
+    // On Windows a 480 × 272 request can read back as 481 × 273 at 150%.
+    win.setBounds = r => write({ ...r, width: r.width + 1, height: r.height + 1 });
+    win.getContentBounds = () => {
+        const r = win.getBounds();
+        return { ...r, x: r.x + 1, width: r.width - 1, height: r.height - 1 };
+    };
+    for (const width of [480, 320]) {
+        win.setBounds({ x: 120, y: 90, width, height: 272 });
+        await c.advance(2500);
+        for (let i = 0; i < 10; i++) {
+            const right = i % 2;
+            write({ ...win.getBounds(), x: right ? 1708 - width - 9 : 6, y: right ? 620 : 6 });
+            await c.advance(2500);
+            const box = win.getBounds();
+            assert.equal(box.width, width + 1);
+            assert.equal(box.height, 273);
+            // DWM reports the trailing edge five physical pixels beyond
+            // the scaled client on this Windows frame.
+            const edge = Math.round((box.x + width) * 1.5) + 5;
+            assert.ok(right ? edge <= 2560 && edge >= 2557 : box.x >= 2 && box.x <= 3);
+            assert.ok(right ? box.y >= 624 && box.y <= 625 : box.y === 0);
+        }
+    }
+    const before = win.getBounds();
+    assert.equal(win.resizes.length, 0, "No renderer resize before enabling aspect correction");
+    c.settings({ aspect: true });
+    await c.advance(2500);
+    write({ ...before, x: 6, y: 6, height: before.height + 1 });
+    await c.advance(2500);
+    assert.equal(win.resizes.length, 0, "One DIP of rounding during a drag is not an aspect change");
+    assert.equal(win.getBounds().width, before.width);
+    c.settings({ aspect: false });
+    c.settings({ aspect: true });
+    write({ ...win.getBounds(), x: 500, y: 240 });
+    await c.advance(2500);
+    assert.equal(win.resizes.length, 0, "An immediate drag must not use the invisible margins as its baseline");
+});
+
 const threeCells = [[0, 0, 1280, 696], [1280, 0, 1280, 696], [0, 696, 2560, 696]];
 
 function delayFirstMeasurement(c, count, ms, target = screen) {
@@ -4537,19 +4645,49 @@ test("simulated call · pre-call design and single-video actions", async t => {
     assert.ok(c.pop(screen));
 });
 
+test("simulated call · Settings menu supports keyboard selection and Escape leaves Stream Manager open", async t => {
+    const c = await call(t);
+    const root = manager(c);
+    const gear = root.querySelector('button[aria-label="Settings"]');
+    const menu = () => root.querySelector('[role="menu"]');
+    const focused = () => c.doc.activeElement;
+    assert.equal(gear?.getAttribute("aria-haspopup"), "menu");
+    c.click(gear);
+    assert.equal(gear.getAttribute("aria-expanded"), "true");
+    assert.equal(focused().textContent, "General");
+    c.key("ArrowUp", focused());
+    assert.equal(focused().textContent, "Advanced");
+    c.key("Home", focused());
+    c.key("ArrowDown", focused());
+    assert.equal(focused().textContent, "Appearance");
+    c.click(focused());
+    assert.equal(menu(), null);
+    assert.equal(focused(), gear);
+    assert.equal(root.querySelector("section").getAttribute("aria-label"), "Appearance");
+    c.click(gear);
+    assert.equal(focused(), menu().querySelector('[aria-current="page"]'));
+    c.key("End", focused());
+    assert.equal(focused().textContent, "Advanced");
+    assert.ok(c.key("Escape", focused()));
+    assert.equal(gear.getAttribute("aria-expanded"), "false");
+    assert.equal(focused(), gear);
+    assert.equal(manager(c), root);
+});
+
 test("simulated call · compact navigation and labelled switches preserve dependent choices", async t => {
     const c = await call(t);
     c.settings({ borderless: false, compactBar: true, floating: false });
-    const settings = manager(c).querySelector('select[aria-label="Settings"]');
     const input = name => manager(c).querySelector('input[aria-label="' + name + '"]');
-    assert.deepEqual([...settings.options].slice(1).map(o => o.value),
-        ["General", "Appearance", "Windows", "Automation", "Audio", "Shortcuts", "Advanced"]);
-    for (const option of [...settings.options].slice(1)) {
-        c.input(settings, option.value);
-        assert.equal(manager(c).querySelector("h2").textContent, option.value);
-        assert.equal(settings.value, option.value);
+    const pages = ["General", "Appearance", "Windows", "Automation", "Audio", "Shortcuts", "Advanced"];
+    for (const name of pages) {
+        c.click("Settings");
+        const menu = manager(c).querySelector('[role="menu"]');
+        assert.deepEqual([...menu.querySelectorAll('[role="menuitem"]')].map(o => o.textContent), pages);
+        c.click(name, menu);
+        assert.equal(manager(c).querySelector("h2").textContent, name);
+        assert.ok(!menu.isConnected);
     }
-    c.input(settings, "Appearance");
+    c.settingsPage("Appearance");
     assert.ok(input("Compact bar").disabled && input("Compact bar").checked);
     assert.ok(input("Control opacity").disabled);
     c.click(input("Borderless fullscreen").closest("label").querySelector("strong"));
@@ -4567,8 +4705,7 @@ test("simulated call · Streams has quick mixing and per-share saved levels, Set
     c.settings({ audio: true });
     const root = manager(c);
     assert.deepEqual([...root.querySelectorAll("nav button")].map(b => b.getAttribute("aria-label")), ["Streams", "Layouts"]);
-    const settings = root.querySelector('select[aria-label="Settings"]');
-    assert.ok(settings.closest("label")?.querySelector("svg"));
+    assert.ok(root.querySelector('button[aria-label="Settings"] svg'));
     assert.equal(root.querySelectorAll(".vc-sw-level input").length, 2);
     assert.doesNotMatch(c.card(camera).textContent, /Save level|Solo/);
     const card = c.card(screen);
@@ -4579,7 +4716,7 @@ test("simulated call · Streams has quick mixing and per-share saved levels, Set
     assert.equal(c.engine.live.get("11").raw, 0);
     c.click("Restore mix");
     assert.ok(c.engine.live.get("11").raw > 0);
-    c.input(settings, "Audio");
+    c.settingsPage("Audio");
     const pane = root.querySelector("section");
     assert.equal(pane.querySelectorAll('input[type="range"]').length, 0);
     assert.equal(pane.querySelectorAll('select[aria-label^="Volume units"]').length, 2);
@@ -4589,7 +4726,7 @@ test("simulated call · Streams has quick mixing and per-share saved levels, Set
     assert.match(c.card(screen).textContent, /Save level/);
     await popAll(c);
     assert.match(c.card(screen).textContent, /Set default.*Save level/);
-    c.input(settings, "Audio");
+    c.settingsPage("Audio");
     c.click(root.querySelector('[aria-label="Enable stream volume"]'));
     c.click("Streams");
     assert.equal(root.querySelectorAll(".vc-sw-level").length, 0);

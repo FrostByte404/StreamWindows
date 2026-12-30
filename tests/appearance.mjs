@@ -42,7 +42,7 @@ test("layout editor survives native scrolling, slot changes and unmount", async 
             import { Manager } from "./ui";
             import * as layout from "./layout";
             const model = {
-                ...layout, ready: true, health: [], config: {}, visibleTiles: [], getWindow: () => null, clearStatus() {},
+                ...layout, ready: true, health: [], config: {}, setting: () => false, visibleTiles: [], getWindow: () => null, clearStatus() {},
                 windowActions: () => ({ windows: [], count: 0, canReturn: false }),
                 subscribe: () => () => {}, revision: () => 0, profile: { presets: [], friends: [] },
                 monitors: () => [{ left: 0, top: 0, width: 2560, height: 1392 }], currentDisplay: area => area
@@ -99,6 +99,41 @@ test("layout editor survives native scrolling, slot changes and unmount", async 
     assert.equal(await page.evaluate(() => document.activeElement.textContent), "Find displays");
     await page.keyboard.press("Tab");
     assert.equal(await page.evaluate(() => document.activeElement.textContent), "Streams");
+    const gear = page.getByRole("button", { name: "Settings", exact: true });
+    const menu = page.getByRole("menu");
+    await gear.press("ArrowDown");
+    await menu.waitFor({ timeout: 1500 });
+    await page.keyboard.press("End");
+    assert.equal(await page.evaluate(() => document.activeElement.textContent), "Advanced");
+    // Switching to another window fires focusout with no related target.
+    // The selected item stays active within this document until focus returns.
+    await page.evaluate(() => document.activeElement.dispatchEvent(new FocusEvent("focusout", { bubbles: true })));
+    assert.ok(await menu.isVisible());
+    assert.equal(await page.evaluate(() => document.activeElement.textContent), "Advanced");
+    await page.keyboard.press("Escape");
+    assert.equal(await menu.count(), 0);
+    assert.ok(await gear.evaluate(el => el === document.activeElement));
+    await gear.click();
+    await page.getByRole("heading", { name: "Stream Manager" }).click();
+    assert.equal(await menu.count(), 0, "Clicking outside closes just the menu");
+    await gear.press("Enter");
+    await page.keyboard.press("Tab");
+    assert.equal(await menu.count(), 0);
+    assert.ok(await page.getByLabel("Close Stream Manager").evaluate(el => el === document.activeElement));
+    await page.setViewportSize({ width: 850, height: 250 });
+    await gear.click();
+    assert.ok(await menu.evaluate(n => n.scrollHeight > n.clientHeight));
+    await menu.click({ position: { x: 3, y: 3 } });
+    assert.ok(await menu.isVisible(), "Pressing the padding must leave the scrollable menu open");
+    await page.keyboard.press("ArrowUp");
+    assert.equal(await page.evaluate(() => document.activeElement.textContent), "Advanced");
+    assert.ok(await menu.evaluate(n => n.scrollTop > 0));
+    await page.keyboard.press("Escape");
+    await page.setViewportSize({ width: 1280, height: 720 });
+    await gear.click();
+    await page.getByRole("menuitem", { name: "General" }).click();
+    assert.ok(await page.getByRole("heading", { name: "General" }).isVisible());
+    await click("Streams");
     await click("Layouts");
     const focusText = () => page.evaluate(() => document.activeElement.textContent);
     const inside = () => page.getByRole("dialog").evaluate(root => root.contains(document.activeElement));
@@ -225,6 +260,47 @@ function snapshot(element) {
     return clone.outerHTML;
 }
 
+for (const state of ["camera only", "volume disabled", "connection unavailable"]) {
+    test("wide video rows keep display and window controls together without sliders · " + state, async t => {
+        const camera = state === "camera only";
+        const c = await call(t, { shares: camera ? [] : ["11"], cameras: camera ? ["11"] : [] });
+        if (state === "connection unavailable") c.engine.live.delete("11");
+        c.settings({ audio: state !== "volume disabled" });
+        await c.advance(1000);
+        const browser = await chromium.launch({ args: ["--mute-audio"] });
+        t.after(() => browser.close());
+        const page = await browser.newPage();
+        const check = async action => {
+            const html = snapshot(c.doc.querySelector("#vc-stream-windows-manager"));
+            await page.setContent(base + "<style>" + css + "</style><main>" + html + "</main>");
+            const row = page.locator(".vc-sw-video");
+            assert.equal(await row.locator("input[type=range]").count(), 0);
+            if (camera) assert.ok(await row.getByText("Uses voice chat").isVisible());
+            if (state === "connection unavailable") assert.match(await row.innerText(), /Independent audio unavailable/);
+            assert.ok(await row.getByRole("button", { name: action, exact: true }).isVisible());
+            for (const width of [931, 856, 736, 544]) {
+                await page.locator("main").evaluate((n, w) => n.style.width = w + "px", width);
+                const { height, fits, centers } = await row.evaluate(card => {
+                    const rect = card.getBoundingClientRect();
+                    const controls = [...card.querySelectorAll("button, select, summary")].filter(n => n.checkVisibility()).map(n => n.getBoundingClientRect());
+                    return {
+                        height: rect.height,
+                        fits: controls.every(r => r.left >= rect.left && r.right <= rect.right),
+                        centers: controls.map(r => r.y + r.height / 2)
+                    };
+                });
+                assert.ok(fits, action + " controls overflow at " + width);
+                if (width >= 736) assert.ok(height <= 80 && Math.max(...centers) - Math.min(...centers) <= 1,
+                    action + " at " + width + "px has a " + height + "px card with centers " + centers);
+            }
+        };
+        await check("Pop out");
+        c.click("Pop out");
+        await c.advance(1000);
+        await check("Return");
+    });
+}
+
 test("manager owns its desktop width, header and active video background", async t => {
     const browser = await chromium.launch({ args: ["--mute-audio"] });
     t.after(() => browser.close());
@@ -289,6 +365,7 @@ test("launcher and settings icons stay legible in light and dark forced colors",
     layers.push(capture(c.pop(share("11")).doc));
     const browser = await chromium.launch({ args: ["--mute-audio"] });
     t.after(() => browser.close());
+    c.click("Settings");
     const manager = snapshot(c.doc.querySelector("#vc-stream-windows-manager"));
     for (const colorScheme of ["light", "dark"]) {
         const page = await browser.newPage({ colorScheme, forcedColors: "active" });
@@ -301,14 +378,15 @@ test("launcher and settings icons stay legible in light and dark forced colors",
             }), colorScheme + " launcher inherits system foreground");
         }
         await page.setContent(base + "<style>" + css + "</style>" + manager);
-        const settings = page.getByLabel("Settings", { exact: true });
+        const settings = page.getByRole("button", { name: "Settings", exact: true });
         await settings.focus();
         assert.ok(await settings.evaluate(node => {
-            const select = getComputedStyle(node);
-            const option = getComputedStyle(node.querySelector("option:enabled"));
-            return select.color === "rgba(0, 0, 0, 0)" && option.color !== option.backgroundColor &&
-                select.outlineStyle !== "none" && select.outlineColor !== select.color;
-        }), colorScheme + " Settings label must not cover the gear or hide menu and focus colors");
+            const gear = getComputedStyle(node);
+            const icon = getComputedStyle(node.querySelector("svg"));
+            const menu = getComputedStyle(document.querySelector('[role="menu"]'));
+            return icon.fill === "none" && icon.stroke !== gear.backgroundColor && gear.outlineStyle !== "none" &&
+                [...document.querySelectorAll('[role="menuitem"]')].every(item => getComputedStyle(item).color !== menu.backgroundColor);
+        }), colorScheme + " Settings gear, focus ring and menu stay visible");
         await page.close();
     }
 });
@@ -382,7 +460,7 @@ test("manager fits the panel and floating controls leave unused video clickable"
         await page.setViewportSize({ width, height: 768 });
         await manager(544);
         assert.deepEqual(await page.locator("nav button:visible").allTextContents(), ["Streams", "Layouts"]);
-        assert.equal(await page.locator(".vc-sw-settings svg:visible, .vc-sw-settings select:visible").count(), 2);
+        assert.ok(await page.getByRole("button", { name: "Settings" }).locator("svg").isVisible());
         assert.ok(await page.locator("nav").evaluate(n => n.scrollWidth === n.clientWidth));
         assert.ok(await page.locator("section").evaluate(n => n.scrollWidth <= n.clientWidth));
         assert.equal(await fullyVisible(".vc-sw-monitor"), 3);
@@ -392,9 +470,6 @@ test("manager fits the panel and floating controls leave unused video clickable"
             return tile.left >= section.left + 3 && tile.right <= section.right - 3;
         })), "Compact monitors leave room for keyboard focus rings");
         await checkLabels();
-        const menu = page.getByLabel("Settings");
-        await menu.press("End");
-        assert.equal(await menu.inputValue(), "Advanced");
     }
     await page.setViewportSize({ width: 1366, height: 768 });
     const checkAlignment = async width => {
@@ -425,7 +500,7 @@ test("manager fits the panel and floating controls leave unused video clickable"
     c.settingsPage("Audio");
     await manager(830);
     assert.equal(await page.locator("nav button:visible").count(), 2);
-    assert.equal(await page.getByLabel("Settings").inputValue(), "Audio");
+    assert.ok(await page.getByRole("heading", { name: "Audio", exact: true }).isVisible());
     assert.equal(await fullyVisible('[aria-label^="Volume units for "]'), 2);
     assert.equal(await page.locator("section input[type=range]").count(), 0);
 
@@ -450,7 +525,7 @@ test("manager fits the panel and floating controls leave unused video clickable"
 
     c.settingsPage("Appearance");
     await manager(544);
-    assert.equal(await page.getByLabel("Settings").inputValue(), "Appearance");
+    assert.ok(await page.getByRole("heading", { name: "Appearance", exact: true }).isVisible());
     const toggle = page.getByLabel("Borderless fullscreen");
     await page.getByText("Borderless fullscreen", { exact: true }).click();
     assert.ok(await toggle.isChecked());

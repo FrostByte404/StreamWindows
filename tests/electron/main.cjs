@@ -44,7 +44,7 @@ app.whenReady().then(async () => {
         }
         children.set(details.frameName, win);
     });
-    for (const method of ["snapshot", "move", "split", "pin", "manager", "detach"]) ipcMain.handle(method, (event, ...args) => {
+    for (const method of ["snapshot", "move", "alignStreamWindowEdges", "split", "pin", "manager", "detach"]) ipcMain.handle(method, (event, ...args) => {
         if (event.sender !== contents) throw Error("Unexpected IPC sender");
         return native[method](event, ...args);
     });
@@ -319,6 +319,10 @@ app.whenReady().then(async () => {
     await until(() => stream.isDestroyed(), "The share did not close");
     assert.ok(!camera.isDestroyed(), "Closing the share also closed the camera");
     assert.ok(camera.getParentWindow() === originalParent);
+    if (process.platform === "win32" && process.argv[2] === "frameless") {
+        for (const display of [home, ...others.filter(d => d.scaleFactor !== home.scaleFactor)])
+            await checkStandaloneCamera(contents, camera, display);
+    }
     await contents.executeJavaScript("probe.stop()");
     if (visible && process.argv[2] === "framed") {
         const event = { sender: contents, senderFrame: contents.mainFrame };
@@ -354,13 +358,49 @@ function area({ x, y, width, height }) {
     return { left: x, top: y, width, height };
 }
 
-function physicalFrame(win) {
+function physicalFrame(win, workArea = false) {
     const handle = win.getNativeWindowHandle().readBigUInt64LE().toString();
-    const output = execFileSync(join(__dirname, "FrameBounds.exe"), [handle], { windowsHide: true, timeout: 5000 });
+    const output = execFileSync(join(__dirname, "FrameBounds.exe"), workArea ? ["work", handle] : [handle], { windowsHide: true, timeout: 5000 });
     const [x, y, width, height] = output.toString().trim().split(" ").map(Number);
     return { x, y, width, height };
 }
 
 function frameBounds(win) {
     return area(screen.screenToDipRect(win, physicalFrame(win)));
+}
+
+async function checkStandaloneCamera(contents, camera, display) {
+    const { x, y, width, height } = display.workArea;
+    const size = { width: 480, height: display.scaleFactor === 1 ? 270 : 272 };
+    // Let Windows finish a DPI change before measuring the drop.
+    for (let i = 0; i < 2; i++) {
+        camera.setBounds({ x: x + 60, y: y + 60, ...size });
+        await wait(150);
+    }
+    assert.equal(screen.getDisplayMatching(camera.getBounds()).id, display.id);
+    const work = physicalFrame(camera, true);
+    const start = physicalFrame(camera);
+    for (const right of [true, false]) {
+        await contents.executeJavaScript("probe.standaloneCamera(true)");
+        camera.setBounds({ x: right ? x + width - size.width - 6 : x + 6, y: right ? y + height - size.height - 6 : y + 6, ...size });
+        await wait(120);
+        const dropped = physicalFrame(camera);
+        await contents.executeJavaScript("probe.standaloneCamera(false)");
+        await wait(350);
+        const frame = physicalFrame(camera);
+        if (display.scaleFactor !== 1) {
+            const dx = right ? work.x + work.width - frame.x - frame.width : frame.x - work.x;
+            const dy = right ? work.y + work.height - frame.y - frame.height : frame.y - work.y;
+            assert.ok(dx >= 0 && dy >= 0 && Math.max(dx, dy) <= Math.ceil(2 * display.scaleFactor),
+                "Painted corner outside the Windows work area or too far inside: " + [dx, dy]);
+            assert.ok(Math.abs(frame.width - dropped.width) <= 1 && Math.abs(frame.height - dropped.height) <= 1,
+                "Scaled edge alignment changed the painted size beyond pixel rounding");
+            continue;
+        }
+        assert.deepEqual(frame, {
+            x: right ? work.x + work.width - start.width : work.x,
+            y: right ? work.y + work.height - start.height : work.y,
+            width: start.width, height: start.height
+        }, "A standalone camera must snap its painted frame without resizing");
+    }
 }

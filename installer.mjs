@@ -287,6 +287,18 @@ const shipped130 = new Map([
     ["diagnostics.ts","bd482e44975d033ddbe58a63d6cbe1a6d7771bc0327767ff3844a0d87949e5dd"],
     ["controller.ts","2708c2cc3710653c7946cde0ad9785a4ce1126c88ec281b6eefa7584d5e2b70e"]
 ]);
+// The first local v1.3.1-rc1 installer (8c904dc) was used before the menu and
+// edge fixes. Accept that exact file set, including the unchanged v1.3.0 files.
+const candidate131 = new Map([
+    ...shipped130,
+    ["controller.ts","0ec6b1eb22ced68d49b11f90daca2ddf67862912216fe43787dab5758ea41767"],
+    ["diagnostics.ts","aded88d0ac98d87d23eb4b41b865a39c2cf65727f06612f860195ff2add672e1"],
+    ["index.ts","2d8d1580781881850e6c0fd2c15d3b36963d4164c77a21acd0ec4067fc57bce0"],
+    ["native.ts","fd256d511af793085781c86687cbc8725edb96ea068ae44c3ef0f59f69bd7cf6"],
+    ["style.css","4d9b236ffd65dd7b3ef075dc0e553f08973ca025fadd74f8a846277654f3a174"],
+    ["ui.tsx","995e309230bb99a45af4048223b1aaec4d15578bd499517fd2bd24da4a2e6791"],
+    ["windowState.ts","a3a679fec853fb0a1d932c06057fbb31995400ab280664f36b38aa404745ee9c"]
+]);
 const preview112b = new Map([
     ["index.ts", "b5fa602ee0569b3621f904fa2148f9171aca405037f7e5a4ff8ee1745dc0dcf5"],
     ["layout.ts", "a112e736fa86299400c501f1e5fc0bba5dc5a3d49e1d0fba0f04a1e3942e34f9"],
@@ -412,6 +424,7 @@ const previews111 = [preview111, preview111b, preview111c, preview111d, preview1
 // New releases need one entry here. Keep the original labels for saved backups.
 export const currentVersion = "1.3.1";
 const releases = new Map([
+    ["1.3.1-rc1", candidate131],
     ["1.3.0-stable", shipped130],
     ["1.2.12-stable", shipped1212],
     ["1.2.11-stable", shipped1211],
@@ -661,7 +674,7 @@ const builds = [
 ];
 for (const label of [currentVersion, ...releases.keys()]) {
     const id = label.split("-")[0].replaceAll(".", "");
-    const action = label === currentVersion ? "install" : "snapshot" + id;
+    const action = label === currentVersion ? "install" : "snapshot" + id + (label.endsWith("-rc1") ? "rc1" : "");
     builds.push({ label, action, marker: id + "_RELEASE", idle: true });
 }
 
@@ -692,10 +705,13 @@ export function verifyRenderer(name, dist, action = "install") {
     const build = builds.find(entry => entry.action === action);
     if (!build) throw unexpected();
     const version = build.label.split("-")[0].replaceAll(".", "\\.");
+    const edgeMoves = bundle.includes("alignStreamWindowEdges");
     if (!grip || !manager || !new RegExp("StreamWindows " + version + "(?![.\\d])").test(bundle)
         || natives.size !== 1 || !natives.has("SW_NATIVE_" + build.marker)
         || renderers.size !== 1 || !renderers.has("SW_RENDERER_" + build.marker)
         || bundle.includes("supportsStreamWindowSplit") !== helper.includes("supportsStreamWindowSplit")
+        || edgeMoves !== helper.includes("alignStreamWindowEdges")
+        || (action === "install" && !edgeMoves) || (action === "snapshot131rc1" && edgeMoves)
         || (build.idle !== undefined && bundle.includes("data-sw-idle") !== build.idle))
         throw unexpected();
 }

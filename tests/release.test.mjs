@@ -262,6 +262,7 @@ test("prepare and pin use a tagged fixture, preserve upgrade hashes and reject u
     hashes.set("native.ts", "edited");
     assert.notEqual(installer.installedVersion(hashes), v + "-stable");
     assert.equal(installer.snapshotAction(v + "-stable"), "snapshot" + key);
+    assert.equal(installer.snapshotAction("1.3.1-rc1"), "snapshot131rc1");
     assert.equal(installer.snapshotAction(next), "install");
     assert.equal(installer.snapshotAction("unknown"), undefined);
     assert.ok(at("native/test.mjs").includes('"' + v + '-stable": process.env.STREAMWINDOWS_RELEASE' + key + ','));

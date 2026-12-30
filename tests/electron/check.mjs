@@ -29,8 +29,8 @@ for (const style of frameStyles) test("Electron · " + style + " splits from eve
         plugins: [{
             name: "synthetic-call",
             setup(builder) {
-                builder.onResolve({ filter: /^(?:@webpack\/common|@api\/Notifications|\.\/(profiles|video|diagnostics))$/ },
-                    ({ path }) => ({ path, namespace: "fixture" }));
+                builder.onResolve({ filter: /^(?:@webpack\/common|@api\/Notifications|\.\/(profiles|video|diagnostics)|\.\.\/\.\.\/streamWindows\/profiles)$/ },
+                    () => ({ path: "stores", namespace: "fixture" }));
                 builder.onLoad({ filter: /.*/, namespace: "fixture" }, () => ({ contents: `
                     export const generation = 1, profile = { options: {} }, settings = { store: {} }, trace = () => {}, watched = () => [];
                     export const showNotification = async () => {}, ChannelRTCStore = {}, FluxDispatcher = {};

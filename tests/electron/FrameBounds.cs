@@ -40,6 +40,13 @@ static class FrameBounds
     {
         const int ExtendedFrameBounds = 9;
         SetProcessDpiAwarenessContext(new IntPtr(-4)); // Per-monitor v2
+        if (args.Length == 2 && args[0] == "work")
+        {
+            // Electron's rounded DIP work area can extend beyond the monitor.
+            var area = System.Windows.Forms.Screen.FromHandle(new IntPtr(long.Parse(args[1]))).WorkingArea;
+            Console.WriteLine("{0} {1} {2} {3}", area.X, area.Y, area.Width, area.Height);
+            return;
+        }
         if (args.Length == 4 && args[0] == "front")
         {
             var point = new Point(int.Parse(args[1]), int.Parse(args[2]));

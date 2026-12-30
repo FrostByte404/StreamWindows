@@ -113,8 +113,10 @@ function prepare(manifest, next) {
     const hashes = names.map(name => [name, digest(execFileSync("git", ["cat-file", "blob", sha + ":streamWindows/" + name]))]);
     const updates = new Map();
     const edit = (file, fn) => updates.set(file, fn(updates.get(file) ?? read(file)));
+    // Candidate labels still identify an earlier installer after a version bump.
+    const liveVersion = new RegExp(escaped(old) + "(?!-rc\\d)", "g");
     for (const file of files)
-        edit(file, text => text.replaceAll(old, next).replaceAll(escaped(old), escaped(next)).replaceAll(previous + "_RELEASE", id + "_RELEASE"));
+        edit(file, text => text.replace(liveVersion, next).replaceAll(escaped(old), escaped(next)).replaceAll(previous + "_RELEASE", id + "_RELEASE"));
     edit(workflow, text => text.replace(pinPattern, pending).replace("release-v" + old.replaceAll(".", "-"), "release-v" + next.replaceAll(".", "-")));
     edit("installer.mjs", text => {
         const anchor = "const preview112b = new Map([";
