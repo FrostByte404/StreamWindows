@@ -234,6 +234,28 @@ for (const outcome of ["success", "failure", "upgrade"]) test("preserve source e
     assert.deepEqual(readFileSync(f.renderer), oldBundle);
 });
 
+test("a redirected build output cannot prevent safe source recovery", t => {
+    const f = managedFixture(t, "Vencord");
+    f.build();
+    const project = inspect(f.root, "Vencord");
+    const backup = join(f.root, "backups"), outside = join(f.root, "unrelated");
+    mkdirSync(outside);
+    writeFileSync(join(outside, "original"), "unchanged");
+    try {
+        assert.throws(() => replaceAndBuild(project, () => {
+            renameSync(project.dist, join(f.root, "displaced"));
+            symlinkSync(outside, project.dist, "junction");
+            throw Error("interrupted");
+        }, backup), error => error.message.includes("interrupted") && error.message.includes(backup)
+            && error.message.includes("linked path"));
+        assert.ok(!existsSync(f.plugin));
+        assert.deepEqual(readdirSync(outside), ["original"]);
+        assert.equal(readFileSync(join(outside, "original"), "utf8"), "unchanged");
+    } finally {
+        if (fs.lstatSync(project.dist, { throwIfNoEntry: false })?.isSymbolicLink()) fs.unlinkSync(project.dist);
+    }
+});
+
 test("setup inspects each bundled file once per probe and sees later edits", t => {
     const f = managedFixture(t, "Vencord");
     f.copy();

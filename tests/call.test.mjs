@@ -372,6 +372,27 @@ test("audit131 · previews use the latest intersection and sleep behind Settings
     assert.ok(frames() > covered);
 });
 
+test("audit131 · a camera arriving just before the shared tick needs a real FPS sample", async t => {
+    const c = await call(t);
+    await c.advance(875);
+    c.state.cameras = [camera];
+    c.change();
+    const video = c.inline(camera).querySelector("video");
+    Object.defineProperties(video, {
+        readyState: { value: 4 }, paused: { value: false }, videoWidth: { value: 640 }, videoHeight: { value: 360 }
+    });
+    let total = 300;
+    video.getVideoPlaybackQuality = () => ({ totalVideoFrames: total, droppedVideoFrames: 0 });
+    await c.advance(123);
+    assert.match(c.card(camera).textContent, /640 × 360/);
+    total++;
+    await c.advance(5);
+    assert.doesNotMatch(c.card(camera).textContent, /\d+ FPS/);
+    total += 59;
+    await c.advance(1000);
+    assert.match(c.card(camera).textContent, /60 FPS/);
+});
+
 test("audit131 · inline statistics share one document scan per second", async t => {
     const c = await call(t, { shares: ["11", "12", "13", "14"], cameras: [camera] });
     const query = t.mock.method(c.doc, "querySelectorAll");

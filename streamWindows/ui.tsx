@@ -231,8 +231,14 @@ function VideoStats({ model, tile, w }: StreamProps & { w?: Window; }) {
                 const frames = totalVideoFrames - droppedVideoFrames;
                 const time = tick.now;
                 if (Number.isFinite(frames) && frames > 0) {
-                    if (before?.video === video && frames >= before.frames && time > before.time)
+                    if (before?.video === video && frames >= before.frames) {
+                        // A newly mounted row may join just before the shared tick.
+                        if (time - before.time < 500) {
+                            previous = before;
+                            return;
+                        }
                         rate = String(Math.round(1000 * (frames - before.frames) / (time - before.time)));
+                    }
                     previous = { video, frames, time };
                 }
             } catch { /* Some playback paths expose dimensions only. */ }

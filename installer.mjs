@@ -621,8 +621,9 @@ function checkSource(dir) {
         throw Error("Unrecognized edits or incomplete StreamWindows files. Choose a separate build.");
     return { installed: current, plugin };
 }
-function checkBuildPaths(root) {
-    for (const p of ["src", "src/userplugins", "src/userplugins/streamWindows", relative, "dist"]) {
+const sourcePaths = ["src", "src/userplugins", "src/userplugins/streamWindows", relative];
+function checkBuildPaths(root, paths = [...sourcePaths, "dist"]) {
+    for (const p of paths) {
         const path = join(root, p);
         if (lstatSync(path, { throwIfNoEntry: false })?.isSymbolicLink()) throw Error("Refusing to write through a linked path: " + path);
     }
@@ -878,7 +879,14 @@ export function replaceAndBuild(project, build, backupDir = join(base, "backups"
             throw Error("StreamWindows source changed during the build. Check local edits before retrying.");
         verifyRenderer(name, dist, remove ? "remove" : rollback ? "rollback" : "install");
     } catch (error) {
-        checkBuildPaths(project.root);
+        const recovery = (paths, label) => {
+            try { checkBuildPaths(project.root, paths); }
+            catch (problem) {
+                throw Error(error.message + " Could not restore " + label + ". " + problem.message +
+                    (backup ? " Backup at " + backup : ""));
+            }
+        };
+        recovery(sourcePaths, "plugin sources or build");
         if (moved && !existsSync(dir)) mkdirSync(dir);
         // Restore only the files setup staged. A client build or an editor
         // may have changed one since then, even when the build itself failed.
@@ -896,6 +904,7 @@ export function replaceAndBuild(project, build, backupDir = join(base, "backups"
             else if (existsSync(dest) && sha(dest) === desired.get(file)) unlinkSync(dest);
         }
         if (!hadDir && existsSync(dir) && !readdirSync(dir).length) rmdirSync(dir);
+        recovery(["dist"], "the previous build");
         if (existsSync(dist)) {
             backup ??= createBackup();
             let retained = backup;
