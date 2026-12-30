@@ -54,7 +54,9 @@ Outside text fields, press <kbd>Ctrl</kbd> + <kbd>Alt</kbd> + <kbd>M</kbd> to op
 
 Choose **Pop out** on a card or **Pop out all** for the group. The display menu moves a video to another monitor. **Tile windows** arranges two or more windowed videos on each display. **Return all** brings them back to the call and cancels pending openings.
 
-![Stream Manager with two screen shares open in separate windows and a camera still in the call](docs/streams.png)
+**In the development build**, select a video and choose a monitor on the map. Each card shows the window size separately from the video resolution and playback FPS. The example uses fictional participants and fallback artwork. The download above is still the published release.
+
+![Stream Manager showing two shares and a camera on three displays with separate playback readings](docs/streams.png)
 
 *Stream Manager with two fictional participants. [See all keyboard shortcuts](docs/manager.md#default-shortcuts).*
 

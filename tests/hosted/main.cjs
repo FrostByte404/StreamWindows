@@ -124,7 +124,7 @@ async function exercise() {
     try {
         await wc.insertCSS(read("renderer.css"));
         await wc.executeJavaScript(read("renderer.js"));
-        const keys = await run("start()");
+        const keys = await run("start(" + visible + ")");
         const [stream, camera] = keys.map(key => children.get(key));
         assert.equal(children.size, 2);
         checkVisibility();

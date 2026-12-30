@@ -28,6 +28,12 @@ If pinned videos cover Discord, open Stream Manager from a popout or press **Ctr
 
 **Streams** lists the screen shares you’re watching and other participants’ live cameras. It excludes your own previews, locally disabled cameras and people with audio only. Each person’s camera and screen share have separate cards, pins, saved positions and layout assignments.
 
+In the development build, click the name on a card to select it. The highlighted monitor shows where its window is now. Click another monitor to move it there. The map orders monitors from left to right and keeps the display numbers from the menu. For a video still in the call, use the map or **Open on…** to open its window on a specific display.
+
+The map samples frames locally from videos already playing in popouts. If a frame is unavailable, a landscape represents a share and a webcam represents a camera. No frames go to disk, into reports or to another service. Closing the manager or leaving **Streams** stops sampling. Each monitor shows up to four previews and a count of any others.
+
+The size beside **Screen share** or **Camera** is the window size. The line below shows the video resolution and frames per second (FPS) played on your computer. It updates about once a second and excludes dropped frames. A dash means the frame rate is still being measured or Discord has no counter. **Video stats unavailable** means the manager could not identify a single ready video. Try grid view or pop out the video.
+
 Choose **Pop out** on one card or **Pop out all** to open both kinds of video. Stream Manager also recognizes popouts opened by Discord. Cameras use Discord voice chat, so the mixer only adjusts screen shares.
 
 **Pop out all** can arrange a fresh group once, even with **Auto-tile** off. It skips that first arrangement if **Remember each call** is on or if a matching streamer default is enabled. **Automation → Auto-tile** keeps rearranging windows as you open and close them.
@@ -68,7 +74,7 @@ To remember one person’s window across calls, choose **More → Set default** 
 
 ## Focus mode and the stream mixer
 
-**Focus mode** enlarges one window and arranges the others beside it. On a portrait display, the smaller windows go below. Open two or more windowed streams on the same monitor, then choose **Focus mode** on a stream card. Switch focus by choosing another stream. **Restore windows** returns the windows to their previous sizes and positions. Other monitors and audio levels stay unchanged.
+**Focus mode** enlarges one window and arranges the others beside it. On a portrait display, the smaller windows go below. Open two or more windowed streams on the same monitor, then choose **More → Focus mode** on a video card in the development build. In v1.2.12, choose **Focus mode** directly on the card. Switch focus by choosing another stream. **Restore windows** returns the windows to their previous sizes and positions. Other monitors and audio levels stay unchanged.
 
 In **Audio**, turn on **Enable stream volume**. This experimental mixer works only when Discord exposes an independent connection for the watched stream. It excludes voice connections. If controls are unavailable, try **Refresh audio** or use Discord’s own stream volume.
 

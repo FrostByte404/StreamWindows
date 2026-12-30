@@ -34,7 +34,7 @@ async function advancing(video, blue) {
     const [, g, b] = sample(120);
     if (blue ? b < g + 25 : g < b + 25) throw Error("Synthetic video source mismatch");
 }
-export async function start() {
+export async function start(visible) {
     connect(plugin);
     await until(() => document.querySelectorAll(".vc-sw-launch").length === 2, "Expected two launchers");
     document.querySelector(".vc-sw-launch").click();
@@ -45,6 +45,17 @@ export async function start() {
     await until(() => windows.size === 2 && [...windows.values()].every(w =>
         w.doc.querySelector(".vc-sw-launch") && w.doc.querySelector(".vc-sw-controls")), "Popout controls missing");
     await Promise.all([stream, camera].map(k => advancing(windows.get(k).doc.querySelector("video"), k === camera)));
+    if (visible) {
+        await until(() => [...document.querySelectorAll(".vc-sw-stats")].filter(line =>
+            /320 × 180 · [1-9]\d* FPS/.test(line.textContent)).length === 2, "Missing playback measurements");
+        await until(() => {
+            const previews = [...document.querySelectorAll(".vc-sw-feed canvas:not([hidden])")];
+            return previews.length === 2 && previews.every(canvas => {
+                const [, g, b] = canvas.getContext("2d").getImageData(120, 10, 1, 1).data;
+                return canvas.parentElement.textContent.includes("Camera") ? b > g + 25 : g > b + 25;
+            });
+        }, "Monitor map did not show both synthetic video feeds");
+    }
     model.changeSetting("floating", false);
     await until(() => [...windows.values()].every(w => w.doc.querySelector(".vc-sw-launch") &&
         !w.doc.querySelector(".vc-sw-controls")), "Launcher lost without floating bar");

@@ -858,6 +858,25 @@ test("the installer manifest matches the exact plugin file set",()=>{
     assert.deepEqual([...pluginFiles].sort(),readdirSync(new URL("../streamWindows/",import.meta.url)).sort());
 });
 // Replay the original three-pixel border without requiring a Windows desktop in CI.
+test("the Windows app icon contains a full-color frame at each title bar and taskbar size", () => {
+    const icon = readFileSync(new URL("icons/StreamWindows.ico", import.meta.url));
+    const sizes = [16, 20, 24, 32, 40, 48, 64, 96, 128, 256];
+    assert.equal(icon.readUInt16LE(2), 1);
+    assert.equal(icon.readUInt16LE(4), sizes.length);
+    for (const [index, size] of sizes.entries()) {
+        const entry = 6 + index * 16;
+        assert.equal(icon[entry] || 256, size);
+        assert.equal(icon[entry + 1], icon[entry]);
+        assert.equal(icon.readUInt16LE(entry + 6), 32);
+        const start = icon.readUInt32LE(entry + 12), end = start + icon.readUInt32LE(entry + 8);
+        const frame = icon.subarray(start, end);
+        assert.ok(end <= icon.length);
+        assert.equal(frame.toString("ascii", 1, 4), "PNG");
+        assert.equal(frame.readUInt32BE(16), size);
+        assert.equal(frame.readUInt32BE(20), size);
+    }
+});
+
 test("installer previews exclude invisible window margins and opaque black edges", async () => {
     const { checkFrame } = await import("./windows/preview.mjs");
     const visible = [712, 466];
@@ -880,6 +899,82 @@ test("the Windows EXE and preview opt into the same per-monitor DPI handling", (
 });
 
 if (process.platform === "win32") {
+    test("illustrated setup keeps update actions and advice clear through DPI and compact transitions", async t => {
+        const { compilePreview, installerFixture } = await import("./windows/preview.mjs");
+        const root = mkdtempSync(join(tmpdir(), "StreamWindows artwork "));
+        t.after(() => rmSync(root, { recursive: true, force: true }));
+        const target = fixture(t);
+        const advice = ["Equicord", "Vencord"].map(name =>
+            plan({ SW_CLIENT: name, SW_DISCORD: target.location }, root).message);
+        const source = join(root, "Form.cs"), probe = join(root, "Update.cs"), exe = join(root, "Update.exe");
+        writeFileSync(source, installerFixture());
+        writeFileSync(probe, `
+            using System;
+            using System.Drawing;
+            using System.Windows.Forms;
+            sealed partial class Installer {
+                static int previewLight;
+                [STAThread] static void Main() {
+                    Application.EnableVisualStyles();
+                    Application.SetCompatibleTextRenderingDefault(false);
+                    Application.SetUnhandledExceptionMode(UnhandledExceptionMode.ThrowException);
+                    foreach(int theme in new[]{1,0}) {
+                        previewLight=theme;
+                        using(var f=new Installer(false)) {
+                            f.ShowInTaskbar=false;
+                            f.Opacity=0;
+                            f.Show();
+                            f.probing=true;
+                            f.SetBusy(true);
+                            f.log.Text="SWPLAN|update|Equicord|Equicord|1.2.11-stable||detected";
+                            f.ShowPlan();
+                            f.SetBusy(false);
+                            f.probing=false;
+                            f.Changed();
+                            f.CheckUpdate();
+                            foreach(int scale in new[]{96,120,144,168,192,96}) {
+                                f.MaximumSize=scale>=168 ? new Size(1100,660) : Size.Empty;
+                                f.ApplyDpi(scale);
+                                f.CheckUpdate();
+                            }
+                        }
+                    }
+                }
+                void CheckUpdate() {
+                    string update=advice.Text;
+                    foreach(string text in new[]{${advice.map(text => JSON.stringify(text)).join(",")}}) {
+                        advice.Text=text;
+                        if(advice.GetPreferredSize(new Size(advice.Width,0)).Height>advice.Height)
+                            throw new Exception("Install advice clipped at "+dpi);
+                    }
+                    advice.Text=update;
+                    if(!status.Text.Contains("Update") || !advice.Text.Contains("back up") ||
+                        !values[0].Text.Contains("1.2.11") || !start.Visible || !start.Enabled)
+                        throw new Exception("Update context lost at "+dpi);
+                    if(!Contrast && !compactLayout) {
+                        var modes=Rectangle.Union(standardMode.Bounds,advancedMode.Bounds);
+                        if(modes.Top<=sheet.Bottom || modes.Right>=start.Left || modes.Left<=updates.Right)
+                            throw new Exception("Mode selector must fit between update actions");
+                        if(status.Right>=sheet.Right-ScaleX(200) || advice.Right>=sheet.Right-ScaleX(200))
+                            throw new Exception("Artwork overlaps the update text");
+                        using(var bitmap=new Bitmap(content.Width,content.Height))
+                        using(var g=Graphics.FromImage(bitmap))
+                        using(var paint=new PaintEventArgs(g,content.ClientRectangle)) {
+                            DrawFrame(this,paint);
+                            var colors=new System.Collections.Generic.HashSet<int>();
+                            for(int x=sheet.Right-ScaleX(190);x<sheet.Right;x+=3)
+                                for(int y=ScaleX(20);y<sheet.Top;y+=3)
+                                    colors.Add(bitmap.GetPixel(x,y).ToArgb());
+                            if(colors.Count<40) throw new Exception("Missing header illustration");
+                        }
+                    } else if(advancedMode.Right>content.Width || advancedMode.Bottom>=status.Top)
+                        throw new Exception("Compact selector is clipped");
+                }
+            }`);
+        compilePreview(exe, source, probe);
+        execFileSync(exe, [], { cwd: root, windowsHide: true, timeout: 30000 });
+    });
+
     test("Repair keeps Check for updates visible and usable in both themes after a busy cycle", async t => {
         const { compilePreview, installerFixture } = await import("./windows/preview.mjs");
         const root = mkdtempSync(join(tmpdir(), "StreamWindows repair footer "));

@@ -1,86 +1,105 @@
 <svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="1240" height="304" viewBox="0 0 1240 304" role="img" aria-labelledby="title desc">
   <title id="title">StreamWindows</title>
-  <desc id="desc">Three video windows from one Discord call span two monitors. One fills the left display and two are stacked on the right.</desc>
+  <desc id="desc">Two illustrated screen shares and one webcam from the same call, arranged across two monitors.</desc>
   <defs>
     <linearGradient id="bg" x2="1" y2=".5">
-      <stop stop-color="#101326"/><stop offset=".49" stop-color="#191b40"/><stop offset="1" stop-color="#10182e"/>
+      <stop stop-color="#141521"/><stop offset=".49" stop-color="#201f42"/><stop offset="1" stop-color="#12152b"/>
     </linearGradient>
     <radialGradient id="halo">
       <stop stop-color="#7166e9" stop-opacity=".42"/><stop offset="1" stop-color="#5353da" stop-opacity="0"/>
     </radialGradient>
-    <linearGradient id="icon" x2=".65" y2="1">
-      <stop stop-color="#998cff"/><stop offset="1" stop-color="#535bee"/>
+    <linearGradient id="icon" x1=".2" y1="0" x2=".78" y2="1">
+      <stop stop-color="#9d92ff"/><stop offset=".5" stop-color="#6755ea"/><stop offset="1" stop-color="#4334b8"/>
     </linearGradient>
-    <linearGradient id="sky" x2="0" y2="1">
-      <stop stop-color="#5543c2"/><stop offset=".54" stop-color="#fc86ad"/><stop offset="1" stop-color="#ffc887"/>
-    </linearGradient>
-    <linearGradient id="lake" x2="0" y2="1">
-      <stop stop-color="#ffd59e"/><stop offset=".32" stop-color="#c579ca"/><stop offset="1" stop-color="#6247bb"/>
-    </linearGradient>
+    <g id="logo">
+      <rect width="64" height="64" rx="16" fill="url(#icon)"/>
+      <rect x=".8" y=".8" width="62.4" height="62.4" rx="15.2" fill="none" stroke="#fff" stroke-opacity=".28" stroke-width="1.6"/>
+      <path fill="#fff" fill-rule="evenodd" d="M14 12h16q4 0 4 4v32q0 4-4 4H14q-4 0-4-4V16q0-4 4-4ZM16 23v18l12-9Z"/>
+      <rect x="38" y="12" width="16" height="18" rx="4" fill="#f4f2ff"/>
+      <rect x="38" y="34" width="16" height="18" rx="4" fill="#62f2ce"/>
+    </g>
+    <linearGradient id="sun" x2="0" y2="1"><stop stop-color="#4735af"/><stop offset=".32" stop-color="#d771b6"/><stop offset=".56" stop-color="#ffb18f"/><stop offset=".63" stop-color="#ffce90"/><stop offset=".75" stop-color="#c579ca"/><stop offset="1" stop-color="#6247bb"/></linearGradient>
+    <linearGradient id="night" x2="0" y2="1"><stop stop-color="#202571"/><stop offset=".28" stop-color="#246296"/><stop offset=".48" stop-color="#52cecb"/><stop offset=".64" stop-color="#caffda"/><stop offset="1" stop-color="#293279"/></linearGradient>
+    <radialGradient id="lens" cy=".4" r=".8"><stop stop-color="#9279f8"/><stop offset=".6" stop-color="#453a92"/><stop offset="1" stop-color="#1a1b44"/></radialGradient>
+    <g id="sunset">
+      <path fill="url(#sun)" d="M0 0H320V180H0Z"/>
+      <path fill="#fffce8" d="M128 19l1.5 5 5 1-5 1.5L128 32l-1.5-5.5-5-1.5 5-1zm86-7 1 3 3 1-3 1-1 3-1-3-3-1 3-1zM58 22h2v2h-2zM185 26h2v2h-2zM31 43h2v2h-2zM266 35h2v2h-2zM97 12h2v2h-2z"/>
+      <circle cx="194" cy="78" r="54" fill="#ffd785" opacity=".13"/>
+      <circle cx="194" cy="78" r="40" fill="#ffdfac"/>
+      <path fill="#fff1da" opacity=".6" d="M109 63h76l-29 2h-41zM208 82l54-3 17 3zM34 48l31-2 37 2Z"/>
+      <path fill="#9654aa" d="M0 88l24-23 37 20 43-21 35 26 19-4 37 16 42-24 18 4 65-40v71H0Z"/>
+      <path fill="#553986" d="M0 49l36 18 58 35 25-9 44 17 50-2 28-13 11 1 68-45v63H0Z"/>
+      <path fill="none" stroke="#fff1d8" stroke-width="2" stroke-linecap="round" d="M78 33q5 0 8 4 2-5 8-6m3 12q4 1 6 4 2-4 6-5"/>
+      <path fill="none" stroke="#fff3d8" stroke-width="3" stroke-linecap="round" d="M164 118h59m-43 6h27m-18 7h27m-43 7h15m7 7h9m-27 8h9"/>
+      <path fill="#32205f" d="M0 73l49 28 66 13-45 6 60 14-82 19H0ZM320 77l-43 25-43 12 52 3-49 15 43 3 40 16Z"/>
+      <path fill="#121534" d="M0 105l53 26 40 9 27 13 61 27H0ZM320 100l-38 26-16 14-35 12-39 28h128Z"/>
+      <path fill="#121534" d="M19 53 8 85h6L1 108h8L0 130h38l-10-22h9L24 85h7Zm27 36-9 27h6l-10 23h26l-10-23h6Zm252-36-11 36h6l-11 20h6l-12 24h44l-12-24h6l-11-20h6Zm-29 41-9 25h5l-12 29h31l-11-29h5Z"/>
+    </g>
+    <g id="peaks">
+      <path fill="url(#night)" d="M0 0H320V180H0Z"/>
+      <path fill="#fffce8" d="M128 19l1.5 5 5 1-5 1.5L128 32l-1.5-5.5-5-1.5 5-1zm86-7 1 3 3 1-3 1-1 3-1-3-3-1 3-1zM58 22h2v2h-2zM185 26h2v2h-2zM31 43h2v2h-2zM266 35h2v2h-2zM97 12h2v2h-2z"/>
+      <path fill="#62ebda" opacity=".32" d="M45 110Q144 75 160 38T295 0H188Q165 5 140 41T45 110Z"/>
+      <path fill="#b3ffd6" opacity=".35" d="M104 91Q180 56 211 45T320 9V0Q273 24 210 40T104 91Z"/>
+      <path transform="translate(25 0) scale(.706 1)" fill="#dffff1" d="M86 25a23 23 0 1 0 19 32A26 26 0 0 1 86 25Z"/>
+      <path fill="#4f9bb0" d="M0 101l42-41 59 45 33-27 40 34 96-54 50 44v78H0Z"/>
+      <path fill="#32658e" d="M78 143l68-73 12 5 37-45 71 76 54-38v112H78Z"/>
+      <path fill="#80d9d9" d="M195 30l13 47-10-6-22 36-2-19-34 44-62 11 68-73 12 5z"/>
+      <path fill="#e3fff0" d="M158 75l37-45 42 45-29-15 2 20-15-26-14 24-3-13-25 27-9-10-26 18 28-30Z"/>
+      <path fill="#214471" d="M0 71l47 28 29-12 23 20 40 8 38 18 34-8 55-29 19 6 35-24v102H0Z"/>
+      <path fill="#6edbcd" d="M114 132h96l-46 7 26 9-39 15-31-4 53-10-26-11z"/>
+      <path fill="#173056" d="M0 104l42 17 40 2 76 29 81-23 81-28v79H0Z"/>
+      <path fill="#121534" d="M0 105l53 26 40 9 27 13 61 27H0ZM320 100l-38 26-16 14-35 12-39 28h128Z"/>
+      <path fill="#121534" d="M19 53 8 85h6L1 108h8L0 130h38l-10-22h9L24 85h7Zm27 36-9 27h6l-10 23h26l-10-23h6Zm252-36-11 36h6l-11 20h6l-12 24h44l-12-24h6l-11-20h6Zm-29 41-9 25h5l-12 29h31l-11-29h5Z"/>
+    </g>
+    <g id="webcam">
+      <g fill="none" stroke="#b6b9ff" opacity=".18"><ellipse cx="160" cy="95" rx="139" ry="41" transform="rotate(-16 160 95)"/><circle cx="160" cy="83" r="71"/><circle cx="160" cy="83" r="82" opacity=".45"/></g>
+      <path fill="#d6ddff" d="M56 38l2 7 7 2-7 2-2 7-2-7-7-2 7-2zm212 60 2 6 6 2-6 2-2 6-2-6-6-2 6-2zM248 21h3v3h-3zM84 113h3v3h-3z"/>
+      <ellipse cx="160" cy="149" rx="68" ry="6" opacity=".26"/>
+      <path d="M143 106h34l9 33h-52z" fill="#1c224b" stroke="#a1a7ff" stroke-width="2"/>
+      <rect x="117" y="136" width="86" height="10" rx="5" fill="#686bd2" stroke="#c1caff" stroke-width="2"/>
+      <rect x="77" y="42" width="166" height="77" rx="27" fill="#383481" stroke="#b7bdff" stroke-width="3"/>
+      <rect x="82" y="46" width="156" height="65" rx="23" fill="#191c49"/>
+      <circle cx="160" cy="79" r="42" fill="#11142f" stroke="#aea6ff" stroke-width="3"/>
+      <circle cx="160" cy="79" r="33" fill="#5049ad" stroke="#7177df" stroke-width="2"/>
+      <circle cx="160" cy="79" r="25" fill="#161949" stroke="#9b8aff" stroke-width="3"/>
+      <path fill="none" stroke="#75edee" stroke-width="4" stroke-linecap="round" d="M145 61q14-11 27-2"/>
+      <circle cx="160" cy="79" r="13" fill="#0a1028"/>
+      <circle cx="151" cy="71" r="6" fill="#d4faff"/>
+      <circle cx="172" cy="87" r="3" fill="#b598ff"/>
+      <circle cx="220" cy="77" r="10" fill="#5fffd2" opacity=".16"/>
+      <circle cx="220" cy="77" r="5" fill="#66ffdb"/>
+      <path stroke="#6a73b3" stroke-width="3" stroke-linecap="round" d="M96 74v6m6-9v12m6-9v6"/>
+    </g>
     <pattern id="dots" width="20" height="20" patternUnits="userSpaceOnUse">
       <circle cx="10" cy="10" r="1" fill="#a4bfff" opacity=".12"/>
     </pattern>
-    <g id="sunset">
-      <path fill="url(#sky)" d="M0 0H320V180H0z"/>
-      <circle cx="196" cy="83" r="39" fill="#ffdea3"/>
-      <path fill="#9a54a9" d="M0 70L24 64 58 85 111 65 159 94 181 88 204 98 245 81 266 87 320 60V125H0Z"/>
-      <path fill="#553785" d="M0 44L52 58 82 84 104 80 137 101 161 109 233 105 265 81 276 83 320 48V123H0Z"/>
-      <path fill="url(#lake)" d="M0 109H320V180H0z"/>
-      <path stroke="#ffdfad" stroke-linecap="round" stroke-width="3" d="M163 114h57m-49 5h33m-13 6h33m-54 7h18m7 9h11m-29 8h11"/>
-      <path fill="#30205e" d="M0 78L54 102 108 115 54 117 139 130 0 151ZM320 69L283 94 263 103 227 112 275 116 244 125 320 122Z"/>
-      <path fill="#17173e" d="M0 91L33 124 74 139 114 146 148 160 200 180H0ZM320 99L291 120 284 135 242 150 231 166 192 180H320Z"/>
-      <path fill="none" stroke="#ffe1da" stroke-width="2" d="M45 27l7 4 6-6m8 15 6 3 5-5"/>
-    </g>
-    <g id="code">
-      <path fill="#152a44" d="M0 0H320V180H0z"/>
-      <path fill="#213c58" d="M0 0H58V180H0z"/>
-      <path stroke="#558598" stroke-width="6" d="M12 25h26M16 44h30M16 63h21M12 82h31M16 101h22"/>
-      <g fill="none" stroke-width="8" stroke-linecap="round">
-        <path stroke="#57e3c8" d="M82 26h40m-20 40h22m18 0h49m-69 40h50m-69 20h64m-85 20h23"/>
-        <path stroke="#bda4ff" d="M140 26h77m-115 20h49m-29 40h72m-5 20h29m-88 40h24"/>
-        <path stroke="#73bfff" d="M166 46h86m-41 40h46m-66 40h37"/>
-      </g>
-    </g>
-    <g id="peaks">
-      <path fill="#6fe6d3" d="M0 0H320V180H0z"/>
-      <circle cx="80" cy="71" r="39" fill="#e0ffd1"/>
-      <path fill="#35afbb" d="M0 94L39 64 116 129 202 29 242 74 265 62 320 129V180H0Z"/>
-      <path fill="#cefff0" d="M155 84L202 29 233 64 206 53 194 72 187 62Z"/>
-      <path fill="#226187" d="M0 72L82 123 133 83 199 136 250 99 320 127V180H0Z"/>
-      <path fill="#15395e" d="M0 116L66 159 103 144 183 170 268 117 320 82V180H0Z"/>
-    </g>
     <g id="bar">
-      <rect width="320" height="20" fill="#293252"/>
-      <path stroke="#939ec8" stroke-linecap="round" stroke-width="5" d="M12 10h1m10 0h1m10 0h1"/>
-      <path stroke="#dde4ff" stroke-width="2" d="M299 6l8 8m0-8-8 8"/>
+      <path d="M0 18V6Q0 0 6 0H314Q320 0 320 6V18Z" fill="#343653"/>
+      <path stroke="#d6d9f6" stroke-width="1.5" stroke-linecap="round" fill="none" d="M250 9.5h9m17-4.5h8v8h-8zM301 5l8 8m0-8-8 8"/>
     </g>
+    <clipPath id="wide"><rect width="320" height="180"/></clipPath>
   </defs>
   <rect width="1240" height="304" rx="22" fill="url(#bg)"/>
   <ellipse cx="901" cy="152" rx="338" ry="152" fill="url(#halo)"/>
   <rect width="1240" height="304" rx="22" fill="url(#dots)"/>
-  <g transform="translate(54 90)">
-    <rect width="76" height="76" rx="20" fill="url(#icon)" stroke="#afaaff" stroke-width="1.5"/>
-    <g fill="none" stroke="white" stroke-width="4" stroke-linejoin="round">
-      <rect x="14" y="18" width="48" height="40" rx="5"/>
-      <path d="M41 18V58M41 38H62"/>
-    </g>
-  </g>
+  <use xlink:href="#logo" transform="translate(54 90) scale(1.1875)"/>
   <g font-family="Inter, Segoe UI, Helvetica, Arial, sans-serif">
-    <text x="148" y="149" textLength="438" lengthAdjust="spacingAndGlyphs" font-size="61" font-weight="700" letter-spacing="-2.3" fill="#fff">Stream<tspan fill="#b1b8ff">Windows</tspan></text>
+    <text x="148" y="149" textLength="438" lengthAdjust="spacingAndGlyphs" font-size="61" font-weight="700" letter-spacing="-2.3" fill="#fff">Stream<tspan fill="#c0baff">Windows</tspan></text>
     <text x="56" y="213" textLength="494" lengthAdjust="spacingAndGlyphs" font-size="24" fill="#e2e6ff">Watch screen shares and cameras side by side.</text>
   </g>
-  <g transform="translate(158 29) scale(.98)">
-    <path fill="#48547f" d="M627 216h40l6 20h-52zM922 216h38l6 20h-50z"/>
-    <path stroke="#94a4ca" stroke-width="6" stroke-linecap="round" d="M592 236h110m189 0h99"/>
-    <g fill="#0c1020" stroke="#8593ba" stroke-width="2.5">
-      <rect x="478" y="20" width="338" height="200" rx="10"/>
-      <rect x="836" y="20" width="210" height="200" rx="10"/>
+  <g transform="translate(624 38)">
+    <path fill="#54578d" d="M149 193h41l6 32h-53zm305 0h34l5 32h-44z"/>
+    <path stroke="#a7aae4" stroke-width="6" stroke-linecap="round" d="M114 225h111m198 0h97"/>
+    <rect width="340" height="206" rx="10" fill="#101126" stroke="#b3a8ff" stroke-width="2.5"/>
+    <rect x="361" width="222" height="206" rx="10" fill="#101126" stroke="#7279ac" stroke-width="2.5"/>
+    <use xlink:href="#bar" transform="translate(10 9)"/>
+    <g clip-path="url(#wide)" transform="translate(10 27) scale(1 .945)"><use xlink:href="#sunset"/></g>
+    <use xlink:href="#bar" transform="translate(371 9) scale(.63125)"/>
+    <g clip-path="url(#wide)" transform="translate(371 20) scale(.63125 .445)"><use xlink:href="#peaks"/></g>
+    <use xlink:href="#bar" transform="translate(371 106) scale(.63125)"/>
+    <g clip-path="url(#wide)" transform="translate(371 117) scale(.63125 .445)">
+      <rect width="320" height="180" fill="url(#lens)"/>
+      <use xlink:href="#webcam" transform="translate(47 0) scale(.706 1)"/>
     </g>
-    <use xlink:href="#bar" transform="translate(487 28) scale(1 .8)"/>
-    <use xlink:href="#sunset" transform="translate(487 44) scale(1 .93)"/>
-    <use xlink:href="#bar" transform="translate(845 28) scale(.6 .5)"/>
-    <use xlink:href="#code" transform="translate(845 38) scale(.6 .44)"/>
-    <use xlink:href="#bar" transform="translate(845 122) scale(.6 .5)"/>
-    <use xlink:href="#peaks" transform="translate(845 132) scale(.6 .44)"/>
   </g>
 </svg>

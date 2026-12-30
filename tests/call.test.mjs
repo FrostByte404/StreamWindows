@@ -52,6 +52,308 @@ test("simulated call · duplicate share rows produce one card and one popout alo
     assert.equal(c.windows.size, 2);
 });
 
+const targets = c => [...manager(c).querySelectorAll('[aria-label="Monitor map"] button')];
+const displayButton = (c, index) => targets(c).find(b => b.getAttribute("aria-label").endsWith("Display " + index));
+const selectSource = (c, id) => c.click(c.card(id).querySelector("button[aria-pressed][aria-label^='Select ']"));
+
+test("simulated call · camera and share offer the same display and window actions", async t => {
+    const c = await call(t, { cameras: [camera] });
+    assert.ok(c.card(camera).querySelector('select[aria-label="Pop out Camera 11 to display"]'));
+    move(c, camera, "2");
+    await c.advance(1600);
+    assert.equal(c.windows.size, 1);
+    assert.equal(c.card(camera).querySelector("select").selectedOptions[0].textContent, "Display 3");
+    move(c, screen, "1");
+    await c.advance(1600);
+    for (const id of [camera, screen]) {
+        const card = c.card(id);
+        for (const label of ["Pin", "Fullscreen", "Return", "Bring forward", "Set default"])
+            assert.ok([...card.querySelectorAll("button")].some(b => b.textContent === label || b.getAttribute("aria-label") === label), label);
+    }
+    assert.equal(c.card(camera).querySelector(".vc-sw-level"), null);
+    assert.equal(displayButton(c, 3).querySelectorAll(".vc-sw-webcam").length, 1);
+    assert.equal(displayButton(c, 2).querySelectorAll(".vc-sw-webcam").length, 0);
+    assert.equal(displayButton(c, 2).querySelectorAll(".vc-sw-landscape").length, 1);
+});
+
+test("simulated call · monitor map opens only the selected camera, then moves the share independently", async t => {
+    const c = await call(t, { cameras: [camera], audio: "discord" });
+    c.settings({ autoTile: false, audio: true });
+    c.click("Pop out", c.card(screen));
+    await c.advance(1500);
+    c.click("Pin", c.card(screen));
+    const before = c.pop(screen).getBounds();
+    assert.equal(targets(c).length, 3);
+    assert.ok(displayButton(c, 1).getAttribute("aria-disabled") === "true", "the current display is not a move target");
+    selectSource(c, camera);
+    assert.match(displayButton(c, 3).getAttribute("aria-label"), /Camera 11/);
+    c.click(displayButton(c, 3));
+    await c.advance(2400);
+    assert.deepEqual(c.pop(screen).getBounds(), before);
+    assert.ok(c.pop(screen).pinned);
+    assert.equal(c.pop(camera).pinned, false);
+    assert.equal(c.card(camera).querySelector("select").selectedOptions[0].textContent, "Display 3");
+    assert.equal(c.card(camera).querySelector("input[type=range]"), null);
+    selectSource(c, screen);
+    c.click(displayButton(c, 2));
+    await c.advance(1600);
+    assert.equal(c.card(screen).querySelector("select").selectedOptions[0].textContent, "Display 2");
+    assert.ok(c.pop(screen).pinned);
+    assert.equal(displayButton(c, 3).querySelectorAll(".vc-sw-scene").length, 1);
+    assert.equal(manager(c).querySelector(".vc-sw-map :is(video,img,iframe)"), null);
+    assert.ok(displayButton(c, 3).querySelector("canvas").hidden);
+    assert.match(displayButton(c, 3).textContent, /Camera 11/);
+    assert.equal(c.windows.size, 2);
+    assert.equal(c.states.size, 1);
+});
+
+test("simulated call · playback readings distinguish one person's camera and share, including dropped frames", async t => {
+    const c = await call(t, { cameras: [camera] });
+    let total = 100;
+    const mock = (id, width, height) => {
+        const video = c.inline(id).querySelector("video");
+        Object.defineProperties(video, {
+            readyState: { value: 4 }, paused: { value: false }, videoWidth: { value: width }, videoHeight: { value: height }
+        });
+        video.getVideoPlaybackQuality = () => ({
+            totalVideoFrames: id === screen ? total : total * 2,
+            droppedVideoFrames: id === screen ? total / 10 : 0
+        });
+    };
+    mock(screen, 1920, 1080);
+    mock(camera, 640, 360);
+    await c.advance(1000);
+    total += 30;
+    await c.advance(1000);
+    assert.match(c.card(screen).textContent, /1920 × 1080 · 27 FPS/);
+    assert.match(c.card(camera).textContent, /640 × 360 · 60 FPS/);
+    c.view("focus");
+    await c.advance(1100);
+    assert.doesNotMatch(c.card(screen).textContent, /1920|27 FPS/);
+    assert.doesNotMatch(c.card(camera).textContent, /640|60 FPS/);
+    assert.match(c.card(camera).textContent, /Video stats unavailable/);
+});
+
+test("simulated call · popout readings track the video, not window size, and forget stale counters", async t => {
+    const c = await call(t);
+    c.click("Pop out");
+    await c.advance(1200);
+    const video = c.pop(screen).w.document.querySelector("video");
+    let total = 40;
+    manager(c).querySelector(".vc-sw-feed canvas").getContext = () => null;
+    Object.defineProperties(video, { readyState: { value: 4 }, paused: { value: false, writable: true } });
+    video.getVideoPlaybackQuality = () => ({ totalVideoFrames: total, droppedVideoFrames: 0 });
+    await c.advance(1000);
+    total += 24;
+    await c.advance(1000);
+    assert.match(c.card(screen).textContent, /Screen share · Window \d+ × \d+/);
+    assert.match(c.card(screen).textContent, /Video 1600 × 1200 · 24 FPS/);
+    total = 3;
+    await c.advance(1000);
+    assert.doesNotMatch(c.card(screen).textContent, /24 FPS|-[0-9]+ FPS/);
+    video.getVideoPlaybackQuality = () => { throw Error("No counter"); };
+    await c.advance(1000);
+    assert.match(c.card(screen).textContent, /1600 × 1200 · — FPS/);
+    video.paused = true;
+    await c.advance(1000);
+    assert.match(c.card(screen).textContent, /Paused/);
+    c.click("Return");
+    await c.advance(1200);
+    assert.doesNotMatch(c.card(screen).textContent, /1600|24 FPS|Paused/);
+});
+
+test("simulated call · changing tabs clears the previous move confirmation", async t => {
+    const c = await call(t);
+    move(c, screen, 2);
+    await c.advance(2500);
+    assert.match(layoutStatus(c), /Moved stream/);
+    c.click("Audio");
+    assert.doesNotMatch(layoutStatus(c), /Moved stream/);
+    c.click("Streams");
+    assert.doesNotMatch(layoutStatus(c), /Moved stream/);
+});
+
+test("simulated call · map previews use only the single playing popout and clear stale frames", async t => {
+    const c = await call(t);
+    c.click("Pop out");
+    await c.advance(1000);
+    const doc = c.pop(screen).w.document;
+    const video = doc.querySelector("video");
+    const canvas = manager(c).querySelector(".vc-sw-feed canvas");
+    const draws = [];
+    canvas.getContext = () => ({ fillRect() {}, drawImage: source => draws.push(source) });
+    Object.defineProperty(video, "readyState", { value: 4 });
+    Object.defineProperty(video, "paused", { value: false });
+    await c.advance(700);
+    assert.deepEqual(draws, [video]);
+    assert.equal(canvas.hidden, false);
+    video.after(doc.createElement("video"));
+    await c.advance(700);
+    assert.equal(canvas.hidden, true);
+    assert.equal(draws.length, 1);
+    video.nextSibling.remove();
+    await c.advance(700);
+    assert.equal(canvas.hidden, false);
+    const total = draws.length;
+    assert.ok(total >= 2 && draws.every(source => source === video));
+    c.click("Layouts");
+    await c.advance(1800);
+    assert.equal(draws.length, total);
+    assert.ok(!canvas.isConnected && canvas.hidden);
+});
+
+for (const mode of ["autoTile", "remember", "default", "rescan", "other display removed", "replacement"]) {
+    test("simulated call · explicit monitor choice while opening with " + mode, async t => {
+        const c = await call(t);
+        c.settings({ autoTile: mode === "autoTile", remember: mode === "remember", profiles: true });
+        if (mode === "default" || mode === "remember") {
+            await popAll(c);
+            move(c, screen, 1);
+            await c.advance(1500);
+            if (mode === "default") {
+                c.click("Pin", c.card(screen));
+                c.click("Set default", c.card(screen));
+            }
+            c.click("Return all");
+            await c.advance(1300);
+        }
+        c.state.openDelay = 1700;
+        move(c, screen, 2);
+        await c.advance(300);
+        if (mode === "other display removed") c.displays.splice(1, 1);
+        if (mode === "replacement") c.displays[2].id++;
+        c.click("Find displays");
+        await c.advance(4500);
+        if (mode === "replacement") {
+            assert.equal(c.desk.moves.length, 0, "Equal coordinates must not select a replacement monitor");
+            return;
+        }
+        assert.ok(c.pop(screen).getBounds().x >= 1921);
+        if (mode === "default") assert.ok(c.pop(screen).pinned);
+    });
+}
+
+for (const mode of ["default", "remember", "drag"]) test("simulated call · replaced destination respects " + mode, async t => {
+    const c = await call(t);
+    c.settings({ profiles: true, autoTile: false, remember: mode === "remember" });
+    await popAll(c);
+    move(c, screen, 1);
+    await c.advance(1500);
+    const saved = c.pop(screen).getBounds();
+    assert.ok(saved.x < 0);
+    if (mode !== "remember") {
+        c.click("Pin", c.card(screen));
+        c.click("Set default", c.card(screen));
+    }
+    c.click("Return all");
+    await c.advance(1300);
+    c.state.openDelay = 900;
+    move(c, screen, 2);
+    c.displays[2].id++;
+    c.click("Find displays");
+    await c.advance(350);
+    const measured = delayFirstMeasurement(c, 1, 900);
+    await c.advance(850);
+    const dragged = { x: 180, y: 130, width: 680, height: 390 };
+    if (mode === "drag") c.pop(screen).setBounds(dragged);
+    await c.advance(3000);
+    measured();
+    assert.deepEqual(c.pop(screen).getBounds(), mode === "drag" ? dragged : saved);
+    if (mode !== "remember") assert.ok(c.pop(screen).pinned);
+    if (mode === "remember") {
+        c.click("Return all");
+        await c.advance(1300);
+        await popAll(c);
+        assert.deepEqual(c.pop(screen).getBounds(), saved);
+    }
+});
+
+for (const delay of [690, 710, 2500]) test("simulated call · auto-tile waits for a map choice during a slow scan " + delay, async t => {
+    const c = await call(t, { shares: ["11", "12"] });
+    c.settings({ autoTile: true });
+    c.click("Pop out", c.card(screen));
+    await c.advance(1400);
+    const original = c.pop(screen).getBounds();
+    const measured = delayFirstMeasurement(c, 2, delay);
+    move(c, share("12"), 2);
+    await c.advance(5200);
+    measured();
+    assert.ok(c.pop(share("12")).getBounds().x >= 1921);
+    assert.deepEqual(c.pop(screen).getBounds(), original);
+});
+
+for (const retry of [6000, 12000]) test("simulated call · monitor choice during interrupted window lookup " + retry, async t => {
+    const c = await call(t);
+    c.state.openDelay = 1100;
+    move(c, screen, 2);
+    await c.advance(950);
+    const get = c.popouts.getWindow;
+    c.popouts.getWindow = key => {
+        c.popouts.getWindow = get;
+        throw Error("Lookup unavailable");
+    };
+    await c.advance(retry);
+    assert.deepEqual(c.report().compatibility.unavailable, ["getWindow"]);
+    if (retry > 10000) assert.match(layoutStatus(c), /Could not move/);
+    c.click("Check again");
+    await c.advance(2000);
+    assert.ok(c.pop(screen));
+    assert.equal(c.pop(screen).getBounds().x >= 1921, retry < 10000);
+});
+
+test("simulated call · delayed monitor map destination survives a normal mount, but a newer Move wins", async t => {
+    const c = await call(t, { shares: ["11", "12"] });
+    c.state.openDelay = 1620;
+    c.click(displayButton(c, 3));
+    await c.advance(3000);
+    assert.equal(c.card(screen).querySelector("select").selectedOptions[0].textContent, "Display 3");
+    c.state.openDelay = 0;
+    selectSource(c, share("12"));
+    c.click(displayButton(c, 3));
+    await c.advance(100);
+    move(c, share("12"), "1");
+    await c.advance(1600);
+    assert.equal(c.card(share("12")).querySelector("select").selectedOptions[0].textContent, "Display 2");
+});
+
+for (const interrupt of ["Return all", "display removal", "call change"]) {
+    test("simulated call · monitor map drops a delayed open after " + interrupt, async t => {
+        const c = await call(t);
+        c.state.openDelay = 1700;
+        assert.equal(targets(c).length, 3);
+        c.click(displayButton(c, 3));
+        await c.advance(300);
+        assert.ok(targets(c).every(b => b.getAttribute("aria-disabled") === "true"));
+        if (interrupt === "Return all") c.click("Return all");
+        if (interrupt === "display removal") {
+            c.displays.pop();
+            c.click("Find displays");
+        }
+        if (interrupt === "call change") {
+            c.state.channel = "8";
+            c.change();
+        }
+        await c.advance(4500);
+        assert.equal(c.desk.moves.length, 0);
+        if (interrupt === "Return all") assert.equal(c.windows.size, 0);
+        if (interrupt === "display removal") assert.equal(targets(c).length, 2);
+    });
+}
+
+test("simulated call · monitor map disables fullscreen destinations and clears a departed selection", async t => {
+    const c = await call(t, { cameras: [camera] });
+    await popAll(c);
+    selectSource(c, camera);
+    c.click("Fullscreen", c.card(camera));
+    await c.advance(700);
+    assert.ok(targets(c).every(b => b.getAttribute("aria-disabled") === "true"));
+    c.state.cameras = [];
+    c.change();
+    await c.advance(1200);
+    assert.match(displayButton(c, 2).getAttribute("aria-label"), /Stream 11/);
+    assert.ok(displayButton(c, 2).getAttribute("aria-disabled") === "false");
+});
+
 test("simulated call · manager shares one window lookup per video across cards and group actions", async t => {
     const c = await call(t, { shares: three, cameras: [camera] });
     await c.advance(500);

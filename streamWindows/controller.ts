@@ -5,7 +5,7 @@ import { closeModal, Menu, openModal, React, ReactDOM } from "@webpack/common";
 
 import { beginDrag, changeLevel, clearAudio, endDrag, mixer, mixMode, mute, needsAudioPolling, resetAudioLookup, saveLevel, slideLevel, syncAudio, temporary, volumeControls } from "./audio";
 import { checking, checkUpdates, diagnosticReport, health, log, missing, releasePage, stopDiagnostics, trace, updateStatus } from "./diagnostics";
-import { activeDisplayList, adjust, checkFocus, delayedWindows, desktopAreas, detectDisplays, endFocus, expanded, focusMode, focusView, fullScreen, isPinned, minimized, monitors, movable, moveToDisplay, moves, place, placements, positions, resetDisplays, scanDesktop, setPin, snapshot, updateDisplays } from "./displays";
+import { activeDisplayList, adjust, checkFocus, currentDisplay, delayedWindows, desktopAreas, detectDisplays, endFocus, expanded, focusMode, focusView, fullScreen, isPinned, minimized, monitors, movable, moveToDisplay, moves, place, placements, positions, resetDisplays, scanDesktop, setPin, snapshot, updateDisplays } from "./displays";
 import { fullscreen } from "./fullscreen";
 import { type Area, customSlot, displayFor, exportLayout, importLayout, matchSlots, sameArea, scaleArea, type Slot, slotOwner, template, type Tile, valid } from "./layout";
 import { checkLayers, clearLayers, inlineHosts, inlineObserver, scanInline, stopInline, syncInline, syncLayers } from "./overlays";
@@ -15,7 +15,7 @@ import { binding, handleShortcut } from "./shortcuts";
 import { Manager } from "./ui";
 import { cameraGapUntil, incompleteCameras, resetVideo, titleFor, voiceChannel, watched } from "./video";
 import { bar, borderlessCSS, bounds, clearReturning, desktop, detached, dispatch, getWindow, grip, liveDocument, measureScreens, nativeWindows, pending, pinned, planned, poppedOut, returning, sameValues, storedWindow, tracked, windowArea } from "./windowState";
-import { afterFirstMeasurement, applyToWindow, cancelledOpens, cancelOpening, cancelTiling, closedShares, createOpener, historySaves, initialGrid, previousWatchClosing, queueTile, refreshWindows, releaseWindows, resetWindows, returnTargets, tileWindows, trackWindows, undoPending, unmountedWindows, untrack, waitForMount, windowActions } from "./windows";
+import { afterFirstMeasurement, applyToWindow, cancelledOpens, cancelOpening, cancelTiling, closedShares, createOpener, historySaves, initialGrid, openOnDisplay, previousWatchClosing, queueTile, refreshWindows, releaseWindows, resetWindows, returnTargets, tileWindows, trackWindows, undoPending, unmountedWindows, untrack, waitForMount, windowActions } from "./windows";
 
 function run(command: Command, selected?: Tile) {
     if (!enabled) return;
@@ -230,6 +230,27 @@ function savePreset(name: string, slots?: Slot[], editing?: Preset) {
 }
 
 let layoutSerial = 0;
+// A map click may arrive before a popout exists. Let the normal opener and
+// first measurement finish, then move only the window this click opened.
+function sendToDisplay(tile: Tile, destination: Area, existing?: Window) {
+    const serial = layoutSerial;
+    const session = generation;
+    function move(w: Window, restore?: () => void) {
+        if (generation !== session || serial !== layoutSerial || account !== currentAccount() ||
+            tile.channelId !== voiceChannel() || getWindow(tile) !== w || !movable(w)) return;
+        const target = currentDisplay(destination);
+        if (!target) {
+            restore?.();
+            return feedback("Displays changed. Choose the destination again.");
+        }
+        moveToDisplay(w, target, true);
+    }
+    const live = watched().find(t => t.key === tile.key && t.channelId === tile.channelId);
+    if (!live) return;
+    if (existing) return move(existing);
+    if (!detached(live)) openOnDisplay(live, move);
+}
+
 function applyPreset(p: Preset) {
     const matches = matchSlots(watched(), p.slots);
     if (!matches.size) return feedback("Join a call with a live camera or watch a screen share first.");
@@ -614,7 +635,7 @@ const model = {
         };
     },
     borderlessCSS, fullscreenCSS: bar + " { display: none !important; }", grip, monitors, detectDisplays, moveToDisplay, changeLevel, mute, saveLevel, mixMode,
-    focusMode, endFocus,
+    sendToDisplay, focusMode, endFocus,
     get focused() { return focusView?.key; },
     get solo() { return temporary?.solo; },
     get mixing() { return !!temporary; },

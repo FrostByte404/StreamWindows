@@ -70,17 +70,17 @@ sealed class Installer : Form
     static Color Tone(int light,int night,Color system) {
         return Contrast ? system : Color.FromArgb(unchecked((int)0xff000000) | (dark?night:light));
     }
-    static Color Paper { get { return Tone(0xffffff,0x191b2a,SystemColors.Window); } }
-    static Color Surface { get { return Tone(0xf5f7fb,0x23263a,SystemColors.Window); } }
-    static Color Card { get { return Tone(0xffffff,0x2c3046,SystemColors.Window); } }
-    static Color Ink { get { return Tone(0x1c2740,0xf6f7ff,SystemColors.WindowText); } }
-    static Color Muted { get { return Tone(0x4b5a74,0xc0c6dc,SystemColors.WindowText); } }
-    static Color Rule { get { return Tone(0xdfe4ee,0x3c415d,SystemColors.WindowText); } }
-    static Color Indigo { get { return Tone(0x4d4eca,0x5759d3,SystemColors.Highlight); } }
-    static Color Accent { get { return Tone(0x4849b6,0xbbbfff,SystemColors.HotTrack); } }
-    static Color Soft { get { return Tone(0xebedfd,0x35385c,SystemColors.Window); } }
-    static Color Good { get { return Tone(0x087460,0x79e3c2,SystemColors.WindowText); } }
-    static Color Mint { get { return Tone(0xe0f6ef,0x143e3b,SystemColors.Window); } }
+    static Color Paper { get { return Tone(0xf8f8fe,0x15161e,SystemColors.Window); } }
+    static Color Surface { get { return Tone(0xffffff,0x20222d,SystemColors.Window); } }
+    static Color Card { get { return Tone(0xf3f3fd,0x2c2f3e,SystemColors.Window); } }
+    static Color Ink { get { return Tone(0x1b1d30,0xf6f6fb,SystemColors.WindowText); } }
+    static Color Muted { get { return Tone(0x545970,0xb2b5c8,SystemColors.WindowText); } }
+    static Color Rule { get { return Tone(0xd9dbea,0x363847,SystemColors.WindowText); } }
+    static Color Indigo { get { return Tone(0x5747cc,0x6254df,SystemColors.Highlight); } }
+    static Color Accent { get { return Tone(0x4d40b7,0xb7b3ff,SystemColors.HotTrack); } }
+    static Color Soft { get { return Tone(0xeceaff,0x343153,SystemColors.Window); } }
+    static Color Good { get { return Tone(0x087460,0x70e0be,SystemColors.WindowText); } }
+    static Color Mint { get { return Tone(0xe0f6ef,0x183b38,SystemColors.Window); } }
     void Round(Graphics g,Rectangle r,int radius,Color fill,Color border) {
         int d=Math.Min(ScaleX(radius*2),Math.Min(r.Width,r.Height)-1);
         if(d<=0) return;
@@ -108,7 +108,16 @@ sealed class Installer : Form
         g.ScaleTransform(dpi/96f,dpi/96f);
         g.SmoothingMode=SmoothingMode.AntiAlias;
         using(var p=new Pen(color,1.65f) {StartCap=LineCap.Round,EndCap=LineCap.Round,LineJoin=LineJoin.Round}) {
-            if(name=="refresh") {
+            if(name=="display") {
+                g.DrawRectangle(p,-7,-5,14,9);
+                g.DrawLine(p,0,4,0,7); g.DrawLine(p,-4,7,4,7);
+            } else if(name=="folder") {
+                g.DrawPolygon(p,new[]{new Point(-7,-5),new Point(-2,-5),new Point(0,-3),new Point(7,-3),new Point(7,5),new Point(-7,5)});
+                g.DrawLine(p,-7,-1,7,-1);
+            } else if(name=="layers") {
+                g.DrawPolygon(p,new[]{new Point(-7,-3),new Point(0,-7),new Point(7,-3),new Point(0,1)});
+                for(int i=0;i<=3;i+=3) g.DrawLines(p,new[]{new Point(-7,i),new Point(0,i+4),new Point(7,i)});
+            } else if(name=="refresh") {
                 g.DrawArc(p,-5,-5,10,10,35,285);
                 g.DrawLines(p,new []{new Point(5,-5),new Point(5,-1),new Point(1,-1)});
             } else if(name=="open") {
@@ -138,7 +147,7 @@ sealed class Installer : Form
             var g=e.Graphics;
             bool hover=Enabled && ClientRectangle.Contains(PointToClient(MousePosition));
             g.Clear(BackColor);
-            if(Primary) form.Round(g,ClientRectangle,6,hover?Color.FromArgb(62,63,175):Indigo,Color.Transparent);
+            if(Primary) form.Round(g,ClientRectangle,9,hover?Color.FromArgb(80,66,194):Indigo,Color.Transparent);
             else if(Pending) form.Round(g,ClientRectangle,6,Surface,Rule);
             else if(hover) form.Round(g,ClientRectangle,5,Soft,Color.Transparent);
             int offset=Symbol==""?0:form.ScaleX(20);
@@ -383,12 +392,12 @@ sealed class Installer : Form
             int dropdown=picker==null?0:picker.DropDownWidth;
             // Refit from design coordinates when the usable width changes,
             // including when opening history adds a vertical scrollbar.
-            if(c==standardMode || c==advancedMode || c==rescan || c==showApp || c==showSource ||
+            if(c==rescan || c==showApp || c==showSource ||
                 c==choose || c==locate || c==copySource || c==openLog)
                 fitControls.Add(n=>c.Left=ScaleX(r.Left)-n);
             if(c==source || c==discord)
                 fitControls.Add(n=>c.Width=ScaleX(r.Right)-ScaleX(r.Left)-Math.Max(0,n-ScaleX(55)));
-            if(c==sheet || c==advice || c==clientValue || c==pathLabel ||
+            if(c==sheet || c==clientValue || c==pathLabel ||
                 c==progress || c==progressBuild || c==progressTarget || c==logFrame || c==log)
                 fitControls.Add(n=>c.Width=ScaleX(r.Right)-ScaleX(r.Left)-n);
             scaleControls.Add(delegate {
@@ -478,15 +487,23 @@ sealed class Installer : Form
         advice.TextAlign=ContentAlignment.TopLeft;
 
         sheet=Add(new Panel{BackColor=Paper},30,176,650,178);
-        sheet.Paint+=delegate(object sender,PaintEventArgs e){ DrawRows(e.Graphics,sheet.ClientRectangle,4); };
-        clientKey=TextLine("Client",45,179,114,40);
+        sheet.Paint+=delegate(object sender,PaintEventArgs e){
+            DrawRows(e.Graphics,sheet.ClientRectangle,4);
+            if(Contrast) return;
+            foreach(var label in new[]{clientKey,keys[0],keys[1],keys[2]}) {
+                string glyph=label.Text=="Source"?"folder":label.Text=="Discord"?"display":"layers";
+                IconLine(e.Graphics,glyph,ScaleX(24),label.Top+label.Height/2,Muted);
+            }
+        };
+        clientKey=TextLine("Client",71,179,97,40);
         mod=SelectBox("Client",184,132);
         mod.Items.AddRange(new object[]{"Vencord","Equicord"}); mod.SelectedIndex=0;
-        detected=Value(313,179,135); detected.Set("", "", "Detected");
+        detected=Value(313,179,135); detected.Set("", "", "Detected",true);
         clientValue=Value(173,179,485);
         rescan=Btn("Rescan",584,182,86,delegate { Scan(); },true,"refresh");
         for(int i=0;i<3;i++) {
-            keys[i]=TextLine("",45,223+44*i,119,40);
+            keys[i]=TextLine("",71,223+44*i,97,40);
+            keys[i].TextChanged+=delegate { sheet.Invalidate(); };
             values[i]=Value(173,223+44*i,490);
         }
         showApp=Btn("Show path",577,270,100,delegate { ShowPath("Discord",DiscordPath); },false);
@@ -762,8 +779,84 @@ sealed class Installer : Form
         sheet.Top=top;
         content.Invalidate();
     }
+    // Paint in logical units. The angled windows and lake stay sharp at each DPI.
+    void DrawArtwork(Graphics g) {
+        var state=g.Save();
+        g.TranslateTransform(sheet.Right-ScaleX(111),ScaleX(86));
+        g.ScaleTransform(dpi/96f,dpi/96f);
+        g.SmoothingMode=SmoothingMode.AntiAlias;
+        using(var glow=new GraphicsPath()) {
+            glow.AddEllipse(-116,-81,224,162);
+            using(var brush=new PathGradientBrush(glow)) {
+                brush.CenterColor=Color.FromArgb(145,122,101,255);
+                brush.SurroundColors=new[]{Color.Transparent};
+                g.FillPath(brush,glow);
+            }
+        }
+        using(var outline=new Pen(Color.FromArgb(185,207,206,255),1.6f))
+        using(var frame=new GraphicsPath()) {
+            frame.AddArc(-74,-44,14,14,180,90);
+            frame.AddArc(60,-44,14,14,270,90);
+            frame.AddArc(60,30,14,14,0,90);
+            frame.AddArc(-74,30,14,14,90,90);
+            frame.CloseFigure();
+            for(int i=0;i<3;i++) {
+                var layer=g.Save();
+                g.TranslateTransform(-24+i*18,-4+i*5);
+                g.RotateTransform(-15+i*10);
+                using(var fill=new LinearGradientBrush(new Point(0,-46),new Point(0,46),
+                    i==0?Color.FromArgb(69,88,151):Color.FromArgb(127,117,245),Color.FromArgb(32,31,87)))
+                    g.FillPath(fill,frame);
+                if(i==2) {
+                    var clip=g.Save();
+                    g.SetClip(frame,CombineMode.Intersect);
+                    using(var sky=new LinearGradientBrush(new Point(0,-45),new Point(0,13),
+                        Color.FromArgb(88,69,211),Color.FromArgb(255,154,167)))
+                        g.FillRectangle(sky,-75,-45,150,57);
+                    g.FillEllipse(Brushes.PeachPuff,7,-25,35,35);
+                    using(var hills=new SolidBrush(Color.FromArgb(95,65,170)))
+                        g.FillPolygon(hills,new[]{new Point(-75,-18),new Point(-38,0),new Point(-20,-6),
+                            new Point(10,11),new Point(38,-5),new Point(48,0),new Point(75,-22),new Point(75,13),new Point(-75,13)});
+                    using(var lake=new LinearGradientBrush(new Point(0,11),new Point(0,45),
+                        Color.FromArgb(255,191,155),Color.FromArgb(80,67,183)))
+                        g.FillRectangle(lake,-75,12,150,33);
+                    using(var shore=new SolidBrush(Color.FromArgb(33,30,87))) {
+                        g.FillPolygon(shore,new[]{new Point(-75,-8),new Point(-42,11),new Point(-18,15),
+                            new Point(-45,18),new Point(2,45),new Point(-75,45)});
+                        g.FillPolygon(shore,new[]{new Point(75,1),new Point(40,15),new Point(62,17),new Point(19,45),new Point(75,45)});
+                    }
+                    g.DrawLine(Pens.LemonChiffon,12,15,36,15);
+                    g.DrawLine(Pens.LemonChiffon,17,19,30,19);
+                    g.DrawLine(Pens.LemonChiffon,21,23,32,23);
+                    g.Restore(clip);
+                    using(var glass=new SolidBrush(Color.FromArgb(144,25,22,86))) g.FillEllipse(glass,-31,-21,38,38);
+                    g.DrawEllipse(outline,-31,-21,38,38);
+                    g.FillPolygon(Brushes.White,new[]{new Point(-17,-11),new Point(-17,7),new Point(-3,-2)});
+                }
+                var bar=g.Save();
+                g.SetClip(frame,CombineMode.Intersect);
+                using(var title=new SolidBrush(Color.FromArgb(52,54,83))) g.FillRectangle(title,-75,-45,150,13);
+                g.DrawLine(Pens.Lavender,30,-38,36,-38);
+                g.DrawRectangle(Pens.Lavender,46,-40.5f,5,5);
+                g.DrawLine(Pens.Lavender,61,-40.5f,66,-35.5f);
+                g.DrawLine(Pens.Lavender,66,-40.5f,61,-35.5f);
+                g.Restore(bar);
+                g.DrawPath(outline,frame);
+                g.Restore(layer);
+            }
+        }
+        g.TranslateTransform(86,1);
+        g.RotateTransform(10);
+        using(var cyan=new SolidBrush(Color.FromArgb(123,232,250))) g.FillEllipse(cyan,-18,-18,36,36);
+        using(var pen=new Pen(Color.FromArgb(30,47,107),2.8f){StartCap=LineCap.Round,EndCap=LineCap.Round,LineJoin=LineJoin.Round}) {
+            g.DrawLine(pen,-6,6,6,-6);
+            g.DrawLines(pen,new[]{new Point(-5,-6),new Point(6,-6),new Point(6,5)});
+        }
+        g.Restore(state);
+    }
     void DrawFrame(object sender,PaintEventArgs e) {
         var g=e.Graphics;
+        if(Illustrated) DrawArtwork(g);
         if(!Contrast) {
             var frame=Rectangle.Union(standardMode.Bounds,advancedMode.Bounds);
             frame.Inflate(ScaleX(4),ScaleX(4));
@@ -771,7 +864,7 @@ sealed class Installer : Form
         }
         using(var pen=new Pen(Rule)) {
             foreach(int row in new []{80,370+RepairOffset,439+RepairOffset}) {
-                if(compactLayout && row>=439) continue;
+                if((compactLayout && row>=439) || (Illustrated && row==80)) continue;
                 int y=ScaleX(row);
                 g.DrawLine(pen,sheet.Left,y,sheet.Right,y);
             }
@@ -922,13 +1015,25 @@ sealed class Installer : Form
         foreach(var fit in fitControls) fit(widthReduction);
         scanResult.Left=ScaleX(244)-widthReduction/3;
         git.Left=ScaleX(402)-2*widthReduction/3;
+        if(compactLayout || Contrast) {
+            standardMode.Location=new Point(ScaleX(488)-widthReduction,ScaleX(25));
+            advancedMode.Location=new Point(ScaleX(580)-widthReduction,ScaleX(25));
+        } else {
+            standardMode.Location=new Point(ScaleX(276),ScaleX(390));
+            advancedMode.Location=new Point(ScaleX(368),ScaleX(390));
+        }
         PositionStatus();
         PositionValues();
         for(int i=0;i<stageCount;i++) PositionStage(i);
     }
+    bool Illustrated { get { return !Contrast && !compactLayout && !Advanced && !busy && !marked &&
+        (plan=="update" || plan=="install"); } }
     void PositionStatus() {
         status.Left=ScaleX(marked?65:24);
-        status.Width=sheet.Right-status.Left;
+        int right=sheet.Right-(Illustrated?ScaleX(236):0);
+        status.Width=right-status.Left;
+        advice.Width=right-advice.Left;
+        content.Invalidate();
     }
     void State(string title,bool warning=false,bool success=false) {
         warningMark=warning;
@@ -1071,10 +1176,10 @@ sealed class Installer : Form
         Summary(version,known);
         bool blocked=plan=="blocked" || plan=="git";
         State(plan=="ready"?"StreamWindows is connected":plan=="git"?"Git required":
-            plan=="blocked"?"Action needed":plan=="update"?"Update StreamWindows":
+            plan=="blocked"?"Action needed":plan=="update"?"Update available":
             plan=="link"?"Connection required":plan=="rebuild"?"Rebuild required":"Install StreamWindows",
             blocked,plan=="ready");
-        advice.Text=plan=="ready"?EnableHint():plan=="update"?"Setup will back up the current build and keep your settings.":fields[5];
+        advice.Text=plan=="ready"?EnableHint():plan=="update"?"Setup will back up your build and keep your settings.":fields[5];
         if(!blocked && plan!="ready" && Running()) QuitNotice();
         log.Text="Setup check · "+mod.Text+" · "+plan+"\r\nPlugin build  "+fields[4]+
             "\r\nDiscord  "+DiscordPath+"\r\nSource  "+(known?SourceFolder:"Not selected");
@@ -1183,6 +1288,7 @@ sealed class Installer : Form
     void SetBusy(bool active) {
         busy=active;
         PositionSummary();
+        PositionStatus();
         foreach(var c in inputs) c.Enabled=!active;
         start.Visible=!active;
         working.Text=probing?"Checking…":"Working…";

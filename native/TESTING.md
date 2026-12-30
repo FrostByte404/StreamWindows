@@ -13,6 +13,8 @@ Installer v1.2.12 includes the matching plugin. [Check the published build](../d
 
 ## Windows installer previews
 
+The app icon comes from [StreamWindows.svg](icons/StreamWindows.svg). After changing the artwork, run `node native/icons/build.mjs` with the browser test tools to rebuild all ten sizes in the Windows icon. Check the title bar and logo on both themes.
+
 Run `node native/windows/preview.mjs` from the root on a Windows desktop with Node 24, .NET Framework 4.8 and Windows SDK 10.0.19041 or newer. The command generates light and dark previews of the update, expanded repair and collapsed repair screens under `dist/previews/`. It builds a temporary copy of the form with a sample Equicord update and leaves the installed client and Windows theme alone.
 
 Run `node native/windows/preview.mjs --displays` to check the scales currently in use on connected monitors. Each distinct scale gets a folder such as `dist/previews/125/`. The command leaves Windows display settings unchanged. For full coverage, repeat with displays set to 100%, 125%, 150%, 175% and 200%. Check the scales reported by each run because folders from earlier runs remain on disk.
@@ -47,6 +49,8 @@ The compiler embeds [StreamWindows.ico](icons/StreamWindows.ico) in the EXE. Che
     On Windows, try a 1280 × 672 work area at 175% and 200%. Advanced and Rescan should be fully visible. Scroll down to the folder pickers and open setup history after a repair. Check that Choose, Locate and Open full log fit without scrolling sideways. The primary action, Details and Check for updates should stay in view. Collapse Details and move the window back to a larger display. Check that the normal layout returns. Move between two monitors at the same scaling, then back to a different scale. Confirm the buttons still repaint in both themes.
 
 ## Windows and Equicord regression checks
+
+For the development build, check the monitor map with a watched share and a camera from the same person. Choose **Open on…** for the camera, select the share by name and click a different monitor. Verify the video frames, window sizes, independent playback readings and pins. Resize a window and confirm the video dimensions reflect playback. Return a video while its popout opens, then switch pages and close the manager. Confirm no old frame or FPS value remains. Test narrow panels, light and dark themes and a display that has no windows.
 
 Run `node scripts/check.mjs --call` for the [offline scenarios and coverage map](../docs/development.md#simulated-discord-calls). The [hosted Windows simulator](../docs/development.md#run-simulated-calls-on-github) builds and verifies Vencord and Equicord. A separate Electron app tests the plugin and each checkout’s bridge with simulated Discord events, video and audio. Check both attempts in each client report. Step 9 belongs to the separate installer suite.
 

@@ -7,6 +7,7 @@ import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import test from "node:test";
 import { call, share } from "./call.mjs";
+import { display } from "./desktop.mjs";
 
 const { chromium } = createRequire(resolve(process.env.STREAMWINDOWS_BROWSER_ROOT || process.env.STREAMWINDOWS_DOM_ROOT || ".", "package.json"))("playwright");
 const css = readFileSync(new URL("../streamWindows/style.css", import.meta.url), "utf8");
@@ -42,12 +43,26 @@ test("layout editor survives native scrolling, slot changes and unmount", async 
             import { Manager } from "./ui";
             import * as layout from "./layout";
             const model = {
-                ...layout, ready: true, health: [], config: {}, visibleTiles: [], getWindow: () => null,
+                ...layout, ready: true, health: [], config: {}, visibleTiles: [], getWindow: () => null, clearStatus() {},
                 windowActions: () => ({ windows: [], count: 0, canReturn: false }),
                 subscribe: () => () => {}, revision: () => 0, profile: { presets: [], friends: [] },
                 monitors: () => [{ left: 0, top: 0, width: 2560, height: 1392 }]
             };
-            createRoot(document.querySelector("main")).render(<Manager model={model} dialog={{}} />);
+            const root = createRoot(document.querySelector("main"));
+            const render = () => root.render(<Manager model={model} dialog={{}} />);
+            render();
+            window.testMap = () => {
+                const tile = { key: "fixture", camera: true, ownerId: "1" };
+                let opening = false;
+                window.opens = 0;
+                Object.assign(model, {
+                    options: {}, visibleTiles: [tile], titleFor: () => "Camera", labels: {}, act: fn => fn(),
+                    opening: () => opening, level: () => null,
+                    windowActions: () => ({ windows: [], count: 0, outside: new Set(opening ? [tile] : []) }),
+                    sendToDisplay: () => { opening = true; window.opens++; render(); }
+                });
+                render();
+            };
         ` }
     });
     const browser = await chromium.launch({ args: ["--mute-audio"] });
@@ -90,6 +105,19 @@ test("layout editor survives native scrolling, slot changes and unmount", async 
     await selected.selectOption("1");
     await click("Cancel");
     assert.ok(await page.getByText("Design layout", { exact: true }).isVisible());
+    await click("Streams");
+    for (const selector of [".vc-sw-monitor", ".vc-sw-display"]) {
+        await page.evaluate(() => window.testMap());
+        await page.getByText("Pop out", { exact: true }).waitFor({ timeout: 2000 });
+        const control = page.locator(selector);
+        await control.focus({ timeout: 2000 });
+        if (selector === ".vc-sw-monitor") await page.keyboard.press("Enter");
+        else await control.selectOption("0");
+        await page.getByText("Cancel", { exact: true }).waitFor({ timeout: 2000 });
+        assert.ok(await control.evaluate(el => el === document.activeElement), selector + " retained focus");
+        if (selector === ".vc-sw-monitor") await page.keyboard.press("Space");
+        assert.equal(await page.evaluate(() => window.opens), 1);
+    }
     assert.deepEqual(errors, []);
 });
 
@@ -128,6 +156,39 @@ test("manager fits the panel and floating controls leave unused video clickable"
     await manager(900);
     assert.equal(await fullyVisible(".vc-sw-video strong"), 3);
     assert.equal(await fullyVisible(".vc-sw-video .vc-sw-row > button:last-of-type"), 3);
+    assert.equal(await fullyVisible(".vc-sw-monitor"), 3);
+    const map = page.getByRole("group", { name: "Monitor map" });
+    const checkLabels = async () => {
+        const aligned = await map.locator(".vc-sw-monitor").evaluateAll(buttons => buttons.map(button => {
+            const label = button.querySelector(".vc-sw-caption").getBoundingClientRect();
+            const screen = button.querySelector(".vc-sw-screen").getBoundingClientRect();
+            const size = button.querySelector("small").getBoundingClientRect();
+            return label.bottom < screen.top && size.top > screen.bottom &&
+                Math.abs(label.left + label.width / 2 - screen.left - screen.width / 2) < 1;
+        }));
+        assert.deepEqual(aligned, [true, true, true], "Display names above the screens, resolutions below");
+    };
+    await checkLabels();
+    assert.deepEqual(await map.locator(".vc-sw-caption").allTextContents(),
+        ["Display 2", "Display 1", "Display 3"], "Physical order keeps stable display numbers");
+    const current = map.locator("[aria-current=true]");
+    assert.ok(await current.isDisabled());
+    const target = map.locator('[aria-disabled="false"]').first();
+    await target.hover();
+    for (const [light, accent] of [[false, "rgb(183, 179, 255)"], [true, "rgb(77, 64, 183)"]]) {
+        await page.evaluate(on => document.body.classList.toggle("theme-light", on), light);
+        for (const button of [current, target]) {
+            const border = await button.locator(".vc-sw-screen").evaluate(n => getComputedStyle(n).borderTopColor);
+            assert.equal(border, accent, "Selection and hover use the same purple as the active tab");
+        }
+    }
+    await page.evaluate(() => document.body.classList.remove("theme-light"));
+    const selection = page.getByRole("button", { name: "Select Stream 11" });
+    assert.match(await selection.ariaSnapshot(), /Select Stream 11/);
+    assert.match(await selection.evaluate(el => el.getAttribute("aria-describedby")?.split(" ")
+        .map(id => document.getElementById(id).textContent).join(" ") ?? ""), /Screen share.*×.*Video stats unavailable/);
+    assert.equal(await page.locator("nav button:visible").evaluateAll(nodes => new Set(nodes.map(n => n.offsetTop)).size), 1);
+    assert.ok(await page.locator(".vc-sw-video").evaluateAll(nodes => nodes.every(n => n.offsetHeight <= 80)));
     await page.locator("summary").first().press("Enter");
     assert.ok(await page.getByText("Set default").first().isVisible());
 
@@ -136,6 +197,9 @@ test("manager fits the panel and floating controls leave unused video clickable"
         await manager(544);
         assert.equal(await page.locator("nav button:visible").count(), 3);
         assert.ok(await page.locator("nav").evaluate(n => n.scrollWidth === n.clientWidth));
+        assert.ok(await page.locator("section").evaluate(n => n.scrollWidth <= n.clientWidth));
+        assert.equal(await fullyVisible(".vc-sw-monitor"), 3);
+        await checkLabels();
         const menu = page.getByLabel("Settings");
         await menu.press("End");
         assert.equal(await menu.inputValue(), "Advanced");
@@ -267,6 +331,11 @@ if (process.env.STREAMWINDOWS_SCREENSHOTS === "1") test("refresh the manager scr
     const page = await browser.newPage({ viewport: { width: 1050, height: 1250 }, reducedMotion: "reduce" });
     await page.route("**/*", route => route.abort());
     const c = await call(t, { shares: ["11", "12"], cameras: ["11"], audio: "discord" });
+    // Only the documentation uses matching displays. Keep the shared mixed-DPI fixture intact.
+    for (const [i, x] of [0, -1920, 1920].entries())
+        Object.assign(c.displays[i], display(c.displays[i].id, x, 0, [1920, 1080], 1));
+    c.click("Find displays");
+    await c.advance();
     c.settings({ audio: true, borderless: false });
     const capture = async name => {
         const html = snapshot(c.doc.querySelector("#vc-stream-windows-manager"))
@@ -278,6 +347,10 @@ if (process.env.STREAMWINDOWS_SCREENSHOTS === "1") test("refresh the manager scr
         </style><main>${html}</main>`);
         const clipped = await page.locator("section").evaluate(n => n.scrollWidth > n.clientWidth || n.scrollHeight > n.clientHeight);
         assert.equal(clipped, false, name);
+        if (name === "streams") {
+            const sizes = await page.locator(".vc-sw-monitor small").allTextContents();
+            assert.deepEqual(sizes, Array(3).fill("1920 × 1080"));
+        }
         const path = fileURLToPath(new URL("../docs/" + name + ".png", import.meta.url));
         await page.locator("main").screenshot({ path, animations: "disabled" });
     };
@@ -285,6 +358,21 @@ if (process.env.STREAMWINDOWS_SCREENSHOTS === "1") test("refresh the manager scr
         c.click("Pop out", c.card(share(id)));
         await c.advance(1200);
     }
+    c.click("Pin", c.card(share("11")));
+    c.input(c.card(share("12")).querySelector("select"), "1");
+    c.input(c.card(share("12")).querySelector("input[type=range]"), "70");
+    c.input(c.card("11").querySelector("select"), "2");
+    await c.advance(1400);
+    // Feed the same playback counters as a real call, with no recorded media.
+    for (const [id, fps] of [[share("11"), 60], [share("12"), 30], ["11", 24]]) {
+        const video = c.pop(id).w.document.querySelector("video");
+        Object.defineProperties(video, { paused: { value: false }, readyState: { value: 4 } });
+        video.getVideoPlaybackQuality = () => ({
+            totalVideoFrames: Math.floor(c.doc.defaultView.performance.now() * fps / 1000), droppedVideoFrames: 0
+        });
+    }
+    for (const canvas of c.doc.querySelectorAll(".vc-sw-feed canvas")) canvas.getContext = () => null;
+    await c.advance(6000);
     await capture("streams");
     c.click("Audio");
     for (const [i, node] of [...c.doc.querySelectorAll(".vc-sw-level input")].entries())

@@ -206,7 +206,7 @@ export function plan(config, parent = dirname(managed("Vencord"))) {
     if (project) accessSync(project.root, constants.W_OK);
     if (version === currentVersion) return result("rebuild", "The build is missing or incomplete. Rebuild it, then reconnect.");
     if (version !== "None") return result("update", "Back up and update the existing plugin. Your settings stay in place.");
-    return result("install", found ? "Add StreamWindows to the selected build." : "Setup will download " + name + ", build it and connect it to Discord.");
+    return result("install", found ? "Add StreamWindows to the selected build." : "Setup downloads, builds and links " + name + " to Discord.");
 }
 function probe(config) {
     try {

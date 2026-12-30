@@ -81,15 +81,18 @@ function Volume({ model, tile }: StreamProps) {
         <div className="vc-sw-actions vc-sw-level">
             <VolumeSlider model={model} tile={tile} level={value} />
             <span>{Math.round(value)}%</span>
-            <button disabled={model.mixing && !solo} onClick={() => model.act(() => model.mute(tile))}>{value ? "Mute" : "Restore"}</button>
+            <IconButton label={value ? "Mute" : "Restore"} icon={value ? "volume" : "mute"} disabled={model.mixing && !solo}
+                onClick={() => model.act(() => model.mute(tile))} />
             <button aria-pressed={solo} disabled={model.channelCount < 2 || (!value && !model.mixing)}
                 onClick={() => model.act(() => model.mixMode(tile))}>{solo ? "End solo" : "Solo"}</button>
-            <button disabled={value === 100 && !model.mixing} onClick={() => model.act(() => model.changeLevel(tile, 100))}>Reset</button>
+            <IconButton label="Reset" icon="reset" disabled={value === 100 && !model.mixing}
+                onClick={() => model.act(() => model.changeLevel(tile, 100))} />
         </div>
     );
 }
 
 const symbols = {
+    reset: "M4 5v6h6m-6 0a8 8 0 1 1 2 7",
     pin: "M15 3l6 6-2 2-1-1-5 5v4l-1 1-8-8 1-1h4l5-5-1-1zM8 16l-5 5",
     fullscreen: "M4 9V4h5m6 0h5v5m0 6v5h-5m-6 0H4v-5",
     restore: "M9 4v5H4m16 0h-5V4m0 16v-5h5M4 15h5v5",
@@ -97,10 +100,10 @@ const symbols = {
     volume: "M3 9h4l5-5v16l-5-5H3zM16 9q3 3 0 6m3-9q6 6 0 12"
 };
 
-function IconButton({ label, icon, pressed, onClick }: {
-    label: string; icon: keyof typeof symbols; pressed?: boolean; onClick(): void;
+function IconButton({ label, icon, pressed, disabled, onClick }: {
+    label: string; icon: keyof typeof symbols; pressed?: boolean; disabled?: boolean; onClick(): void;
 }) {
-    return <button type="button" className="vc-sw-icon" title={label} aria-label={label} aria-pressed={pressed} onClick={onClick}>
+    return <button type="button" className="vc-sw-icon" disabled={disabled} title={label} aria-label={label} aria-pressed={pressed} onClick={onClick}>
         <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor"
             strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d={symbols[icon]} /></svg>
     </button>;
@@ -116,43 +119,259 @@ function WindowButtons({ model: m, tile, w, floating }: StreamProps & { w: Windo
     </>;
 }
 
-type CardProps = StreamProps & { w?: Window; screens: Area[]; display?: Area; single: boolean; canFocus: boolean; outside: boolean; };
+function popoutVideo(doc: Document) {
+    const root = doc.querySelector("[data-popout-root]") ?? doc.getElementById("app-mount");
+    const videos = root?.querySelectorAll("video");
+    return videos?.length === 1 ? videos[0] : undefined;
+}
 
-function StreamCard({ tile, model: m, w, screens, display, single, canFocus, outside, area, name }: CardProps & { area?: Area; name: string; }) {
+function inlineVideo(doc: Document, tile: Tile) {
+    // A user's share and camera have different participant IDs. Never guess
+    // from the name, tile order or the one video left in a focused call.
+    const matches = [...doc.querySelectorAll<HTMLElement>("[data-selenium-video-tile]")]
+        .filter(host => host.dataset.seleniumVideoTile === tile.participantId);
+    const videos = matches.length === 1 && matches[0].querySelectorAll("video");
+    return videos && videos.length === 1 ? videos[0] : undefined;
+}
+
+function VideoStats({ model, tile, w }: StreamProps & { w?: Window; }) {
+    const line = React.useRef<HTMLElement>(null);
+    const unavailable = "Video stats unavailable";
+    const [text, setText] = useState(unavailable);
+    React.useEffect(() => {
+        const owner = line.current?.ownerDocument.defaultView;
+        if (!owner) return;
+        let previous: { video: HTMLVideoElement; frames: number; time: number; } | undefined;
+        function sample() {
+            const before = previous;
+            previous = undefined;
+            if (!owner || owner.document.hidden || !model.active) return setText(unavailable);
+            const doc = w && model.liveDocument(w);
+            const video = w ? doc && popoutVideo(doc) : inlineVideo(owner.document, tile);
+            if (!video || video.readyState < 2 || !video.videoWidth || !video.videoHeight || video.ended)
+                return setText(unavailable);
+            const size = "Video " + video.videoWidth + " × " + video.videoHeight;
+            if (video.paused) return setText(size + " · Paused");
+            let rate = "—";
+            try {
+                const { totalVideoFrames, droppedVideoFrames } = video.getVideoPlaybackQuality();
+                const frames = totalVideoFrames - droppedVideoFrames;
+                const time = owner.performance.now();
+                if (Number.isFinite(frames) && frames > 0) {
+                    if (before?.video === video && frames >= before.frames && time > before.time)
+                        rate = String(Math.round(1000 * (frames - before.frames) / (time - before.time)));
+                    previous = { video, frames, time };
+                }
+            } catch { /* Some playback paths expose dimensions only. */ }
+            setText(size + " · " + rate + " FPS");
+        }
+        sample();
+        const timer = owner.setInterval(sample, 1000);
+        return () => owner.clearInterval(timer);
+    }, [model, tile.key, w]);
+    return <small ref={line} className="vc-sw-stats" title={"Video resolution and playback rate: " + text}>{text}</small>;
+}
+
+function Landscape({ cool }: { cool: boolean; }) {
+    return <svg className="vc-sw-scene vc-sw-landscape" data-cool={cool} aria-hidden="true" viewBox="0 0 320 180" preserveAspectRatio="xMidYMid slice">
+        <path fill="#fffce8" d="M128 19l1.5 5 5 1-5 1.5L128 32l-1.5-5.5-5-1.5 5-1zm86-7 1 3 3 1-3 1-1 3-1-3-3-1 3-1zM58 22h2v2h-2zM185 26h2v2h-2zM31 43h2v2h-2zM266 35h2v2h-2zM97 12h2v2h-2z" />
+        {cool ? <>
+            <path fill="#62ebda" opacity=".32" d="M45 110Q144 75 160 38T295 0H188Q165 5 140 41T45 110Z" />
+            <path fill="#b3ffd6" opacity=".35" d="M104 91Q180 56 211 45T320 9V0Q273 24 210 40T104 91Z" />
+            <path fill="#dffff1" d="M86 25a23 23 0 1 0 19 32A26 26 0 0 1 86 25Z" />
+            <path fill="#4f9bb0" d="M0 101l42-41 59 45 33-27 40 34 96-54 50 44v78H0Z" />
+            <path fill="#32658e" d="M78 143l68-73 12 5 37-45 71 76 54-38v112H78Z" />
+            <path fill="#80d9d9" d="M195 30l13 47-10-6-22 36-2-19-34 44-62 11 68-73 12 5z" />
+            <path fill="#e3fff0" d="M158 75l37-45 42 45-29-15 2 20-15-26-14 24-3-13-25 27-9-10-26 18 28-30Z" />
+            <path fill="#214471" d="M0 71l47 28 29-12 23 20 40 8 38 18 34-8 55-29 19 6 35-24v102H0Z" />
+            <path fill="#6edbcd" d="M114 132h96l-46 7 26 9-39 15-31-4 53-10-26-11z" />
+            <path fill="#173056" d="M0 104l42 17 40 2 76 29 81-23 81-28v79H0Z" />
+        </> : <>
+            <circle cx="194" cy="78" r="54" fill="#ffd785" opacity=".13" />
+            <circle cx="194" cy="78" r="40" fill="#ffdfac" />
+            <path fill="#fff1da" opacity=".6" d="M109 63h76l-29 2h-41zM208 82l54-3 17 3zM34 48l31-2 37 2Z" />
+            <path fill="#9654aa" d="M0 88l24-23 37 20 43-21 35 26 19-4 37 16 42-24 18 4 65-40v71H0Z" />
+            <path fill="#553986" d="M0 49l36 18 58 35 25-9 44 17 50-2 28-13 11 1 68-45v63H0Z" />
+            <path fill="none" stroke="#fff1d8" strokeWidth="2" strokeLinecap="round" d="M78 33q5 0 8 4 2-5 8-6m3 12q4 1 6 4 2-4 6-5" />
+            <path fill="none" stroke="#fff3d8" strokeWidth="3" strokeLinecap="round" d="M164 118h59m-43 6h27m-18 7h27m-43 7h15m7 7h9m-27 8h9" />
+            <path fill="#32205f" d="M0 73l49 28 66 13-45 6 60 14-82 19H0ZM320 77l-43 25-43 12 52 3-49 15 43 3 40 16Z" />
+        </>}
+        <path fill="#121534" d="M0 105l53 26 40 9 27 13 61 27H0ZM320 100l-38 26-16 14-35 12-39 28h128Z" />
+        <path fill="#121534" d="M19 53 8 85h6L1 108h8L0 130h38l-10-22h9L24 85h7Zm27 36-9 27h6l-10 23h26l-10-23h6Zm252-36-11 36h6l-11 20h6l-12 24h44l-12-24h6l-11-20h6Zm-29 41-9 25h5l-12 29h31l-11-29h5Z" />
+    </svg>;
+}
+
+function WebcamArt() {
+    return <svg className="vc-sw-scene vc-sw-webcam" aria-hidden="true" viewBox="0 0 320 180" preserveAspectRatio="xMidYMid slice">
+        <g fill="none" stroke="#b6b9ff" opacity=".18">
+            <ellipse cx="160" cy="95" rx="139" ry="41" transform="rotate(-16 160 95)" />
+            <circle cx="160" cy="83" r="71" /><circle cx="160" cy="83" r="82" opacity=".45" />
+        </g>
+        <path fill="#d6ddff" d="M56 38l2 7 7 2-7 2-2 7-2-7-7-2 7-2zm212 60 2 6 6 2-6 2-2 6-2-6-6-2 6-2zM248 21h3v3h-3zM84 113h3v3h-3z" />
+        <ellipse cx="160" cy="149" rx="68" ry="6" opacity=".26" />
+        <path d="M143 106h34l9 33h-52z" fill="#1c224b" stroke="#a1a7ff" strokeWidth="2" />
+        <rect x="117" y="136" width="86" height="10" rx="5" fill="#686bd2" stroke="#c1caff" strokeWidth="2" />
+        <rect x="77" y="42" width="166" height="77" rx="27" fill="#383481" stroke="#b7bdff" strokeWidth="3" />
+        <rect x="82" y="46" width="156" height="65" rx="23" fill="#191c49" />
+        <circle cx="160" cy="79" r="42" fill="#11142f" stroke="#aea6ff" strokeWidth="3" />
+        <circle cx="160" cy="79" r="33" fill="#5049ad" stroke="#7177df" strokeWidth="2" />
+        <circle cx="160" cy="79" r="25" fill="#161949" stroke="#9b8aff" strokeWidth="3" />
+        <path fill="none" stroke="#75edee" strokeWidth="4" strokeLinecap="round" d="M145 61q14-11 27-2" />
+        <circle cx="160" cy="79" r="13" fill="#0a1028" />
+        <circle cx="151" cy="71" r="6" fill="#d4faff" /><circle cx="172" cy="87" r="3" fill="#b598ff" />
+        <circle cx="220" cy="77" r="10" fill="#5fffd2" opacity=".16" /><circle cx="220" cy="77" r="5" fill="#66ffdb" />
+        <path stroke="#6a73b3" strokeWidth="3" strokeLinecap="round" d="M96 74v6m6-9v12m6-9v6" />
+    </svg>;
+}
+
+// A local preview of playback Discord already owns. No new media connection,
+// storage, or frame export. Keep the landscape underneath for unavailable video.
+function Thumbnail({ model, w, camera, cool }: Props & { w: Window; camera?: boolean; cool: boolean; }) {
+    const canvas = React.useRef<HTMLCanvasElement>(null);
+    const doc = model.liveDocument(w);
+    React.useEffect(() => {
+        const target = canvas.current;
+        const owner = target?.ownerDocument.defaultView;
+        if (!target || !doc || !owner) return;
+        let timer: number;
+        let visible = true;
+        const clear = () => {
+            if (target.hidden) return;
+            target.hidden = true;
+            target.width = 320; // Reset the backing buffer too.
+        };
+        const paint = () => {
+            if (!model.active || !target.isConnected || model.liveDocument(w) !== doc) return clear();
+            timer = owner.setTimeout(paint, 600);
+            if (!visible || target.ownerDocument.hidden) return clear();
+            try {
+                const video = popoutVideo(doc);
+                if (!video || video.paused || video.ended || video.readyState < 2 || !video.videoWidth || !video.videoHeight) return clear();
+                const context = target.getContext("2d");
+                if (!context) return clear();
+                const scale = Math.min(target.width / video.videoWidth, target.height / video.videoHeight);
+                const width = video.videoWidth * scale, height = video.videoHeight * scale;
+                context.fillStyle = "#0c1020";
+                context.fillRect(0, 0, target.width, target.height);
+                context.drawImage(video, (target.width - width) / 2, (target.height - height) / 2, width, height);
+                target.hidden = false;
+            } catch { clear(); }
+        };
+        const observer = owner.IntersectionObserver && new owner.IntersectionObserver(([entry]) => {
+            visible = entry.isIntersecting;
+            if (!visible) clear();
+        });
+        if (target.parentElement) observer?.observe(target.parentElement);
+        paint();
+        return () => { observer?.disconnect(); owner.clearTimeout(timer); clear(); };
+    }, [doc, w, model]);
+    return <>
+        {camera ? <WebcamArt /> : <Landscape cool={cool} />}
+        <canvas ref={canvas} aria-hidden="true" width={320} height={180} hidden />
+    </>;
+}
+
+function BrandIcon({ launcher = false }: { launcher?: boolean; }) {
+    const size = launcher ? 22 : 28;
+    return <svg className={launcher ? undefined : "vc-sw-brand"} aria-hidden="true" width={size} height={size} viewBox="0 0 64 64">
+        <path fill="white" fillRule="evenodd" d="M14 12h16q4 0 4 4v32q0 4-4 4H14q-4 0-4-4V16q0-4 4-4ZM16 23v18l12-9Z" />
+        <rect x="38" y="12" width="16" height="18" rx="4" fill="#f4f2ff" />
+        <rect x="38" y="34" width="16" height="18" rx="4" fill="#62f2ce" />
+    </svg>;
+}
+
+function SourceIcon({ camera }: { camera?: boolean; }) {
+    return <svg aria-hidden="true" viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor"
+        strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round">
+        <path d={camera ? "M4 6h10q2 0 2 2v8q0 2-2 2H4q-2 0-2-2V8q0-2 2-2ZM16 10l6-3v10l-6-3"
+            : "M4 4h16q2 0 2 2v10q0 2-2 2H4q-2 0-2-2V6q0-2 2-2ZM12 18v3m-4 0h8M10 8l5 3-5 3Z"} />
+    </svg>;
+}
+
+function MonitorMap({ model: m, tiles, screens, windows, locations, selected, blocked }: Props & {
+    tiles: Tile[]; screens: Area[]; windows: (Window | undefined)[]; locations: (Area | undefined)[]; selected: number; blocked: boolean;
+}) {
+    const tile = tiles[selected], w = windows[selected];
+    const name = m.titleFor(m.slotOwner(tile));
+    const displays = screens.map((screen, index) => ({ screen, index }))
+        .sort((a, b) => a.screen.left - b.screen.left || a.screen.top - b.screen.top);
+    return <div className="vc-sw-map" role="group" aria-label="Monitor map">
+        {displays.map(({ screen, index }) => {
+            const current = locations[selected] === screen;
+            const label = "Display " + (index + 1);
+            const action = (w ? "Move " : "Pop out ") + name + " to " + label;
+            const sources = tiles.map((_, i) => i).filter(i => locations[i] === screen);
+            return <button key={index} className="vc-sw-monitor" aria-label={action} aria-current={current || undefined}
+                title={current ? name + " is on " + label : action}
+                aria-disabled={blocked || current} onClick={() => {
+                    if (!blocked && !current) m.act(() => m.sendToDisplay(tile, screen, w));
+                }}>
+                <span className="vc-sw-caption">{label}</span>
+                <span className="vc-sw-screen">
+                    {!sources.length && <span className="vc-sw-vacant"><span aria-hidden="true">+</span>{blocked ? "Empty" : w ? "Move here" : "Open here"}</span>}
+                    {sources.slice(0, 4).map(i => {
+                        const source = tiles[i], win = windows[i]!;
+                        return <span className="vc-sw-feed" key={source.key}>
+                            <Thumbnail model={m} w={win} camera={source.camera} cool={i % 2 === 1} />
+                            <span><SourceIcon camera={source.camera} /><span>{m.titleFor(m.slotOwner(source))}</span>
+                                {m.isPinned(source, win) && <svg width="13" height="13" viewBox="0 0 24 24" fill="currentColor" stroke="currentColor" aria-label="Pinned"><path d={symbols.pin} /></svg>}
+                            </span>
+                        </span>;
+                    })}
+                    {sources.length > 4 && <span className="vc-sw-extra">+{sources.length - 4}</span>}
+                </span>
+                <small>{screen.width} × {screen.height}</small>
+            </button>;
+        })}
+    </div>;
+}
+
+type CardProps = StreamProps & { index: number; selected: boolean; select(key: string): void; w?: Window; screens: Area[]; display?: Area; single: boolean; canFocus: boolean; outside: boolean; };
+
+function StreamCard({ tile, model: m, index, selected, select, w, screens, display, single, canFocus, outside, area, name }: CardProps & { area?: Area; name: string; }) {
     const focused = m.focused === tile.key;
     const position = !w ? (outside ? "Opening…" : "In call")
-        : m.fullScreen(w) ? "Fullscreen" : m.minimized(w) ? "Minimized" : area?.width + " × " + area?.height;
+        : m.fullScreen(w) ? "Fullscreen" : m.minimized(w) ? "Minimized" : "Window " + area?.width + " × " + area?.height;
     const title = tile.camera ? name.replace(/ · Camera$/, "") : name;
     return (
         <div className="vc-sw-card vc-sw-video" role="group" aria-label={name}>
             <div className="vc-sw-row">
-                <div>
-                    <strong title={name}>{title}</strong>
-                    <small>{tile.camera ? "Camera" : "Screen share"} · {position}</small>
-                </div>
+                <button className="vc-sw-source" aria-label={"Select " + name} aria-pressed={selected}
+                    aria-describedby={"vc-sw-info-" + index}
+                    title={"Select " + name + " on the monitor map"} onClick={() => select(tile.key)}>
+                    <SourceIcon camera={tile.camera} />
+                    <span><strong title={name}>{title}</strong>
+                        <span id={"vc-sw-info-" + index}>
+                            <small>{tile.camera ? "Camera" : "Screen share"} · {position}</small>
+                            <VideoStats model={m} tile={tile} w={w} />
+                        </span>
+                    </span>
+                </button>
+                {tile.camera ? <small className="vc-sw-voice">Uses voice chat</small> : <Volume model={m} tile={tile} />}
+                <select className="vc-sw-display" aria-label={(w ? "Move " : "Pop out ") + name + " to display"} value=""
+                    disabled={!!w && !m.movable(w)} aria-disabled={!w && outside || undefined}
+                    onChange={e => {
+                        if (!w && outside) return;
+                        const value = e.currentTarget.value;
+                        if (value === "detect") return void m.detectDisplays();
+                        const s = value && screens[Number(value)];
+                        if (s) m.act(() => m.sendToDisplay(tile, s, w));
+                    }}>
+                    <option value="" disabled>{display ? "Display " + (screens.indexOf(display) + 1) : w ? "Move to…" : "Open on…"}</option>
+                    {screens.map((s, i) => (
+                        <option key={i} value={i} disabled={!w && outside}>Display {i + 1} · {s.width} × {s.height} · {s.left}, {s.top}</option>
+                    ))}
+                    <option value="detect" disabled={!w && outside}>Find displays…</option>
+                </select>
                 {w ? <>
-                    <select className="vc-sw-display" aria-label={"Move " + name + " to display"} value=""
-                        disabled={!m.movable(w)}
-                        onChange={e => {
-                            const value = e.currentTarget.value;
-                            if (value === "detect") return void m.detectDisplays();
-                            const s = value && screens[Number(value)];
-                            if (s) m.act(() => m.moveToDisplay(w, s, true));
-                        }}>
-                        <option value="" disabled>{display ? "Display " + (screens.indexOf(display) + 1) : "Move to…"}</option>
-                        {screens.map((s, i) => (
-                            <option key={i} value={i}>Display {i + 1} · {s.width} × {s.height} · {s.left}, {s.top}</option>
-                        ))}
-                        <option value="detect">Find displays…</option>
-                    </select>
-                    <button aria-pressed={focused} disabled={!focused && !canFocus}
-                        title={!focused && !canFocus ? "Focus needs room for two windowed videos on this display." : undefined}
-                        onClick={() => m.act(() => m.focusMode(tile))}>{focused ? "Exit focus" : "Focus mode"}</button>
                     <WindowButtons model={m} tile={tile} w={w} />
                     <button onClick={() => m.act(() => m.run("return", tile))}>Return</button>
                     <details className="vc-sw-more">
                         <summary aria-label={"More actions for " + name}>More</summary>
                         <div className="vc-sw-actions">
+                            <button aria-pressed={focused} disabled={!focused && !canFocus}
+                                title={!focused && !canFocus ? "Focus needs room for two windowed videos on this display." : undefined}
+                                onClick={() => m.act(() => m.focusMode(tile))}>{focused ? "Exit focus" : "Focus mode"}</button>
                             <button onClick={() => w.focus()}>Bring forward</button>
                             <button onClick={() => m.act(() => m.saveDefault(tile))}>
                                 {m.profile.friends.some(s => s.owner === m.slotOwner(tile)) ? "Update default" : "Set default"}
@@ -163,7 +382,6 @@ function StreamCard({ tile, model: m, w, screens, display, single, canFocus, out
                     : <button className={single ? "vc-sw-primary" : undefined} disabled={outside}
                         onClick={() => m.act(() => m.run("open", tile))}>Pop out</button>}
             </div>
-            <Volume model={m} tile={tile} />
         </div>
     );
 }
@@ -175,7 +393,7 @@ function Card(props: CardProps) {
     const owner = m.slotOwner(t), name = m.titleFor(owner);
     const area = w && m.bounds(w);
     return React.useMemo(() => <StreamCard {...props} area={area} name={name} />, [
-        t.key, owner, name, w, area?.width, area?.height, props.display, screens, single,
+        t.key, owner, name, w, props.index, props.selected, area?.width, area?.height, props.display, screens, single,
         w && m.fullScreen(w), w && m.expanded(w), w && m.minimized(w), w && m.movable(w), w && m.isPinned(t, w), props.canFocus,
         props.outside, !w && m.opening(t), m.focused === t.key, m.profile.friends.some(s => s.owner === owner),
         m.options.audio, m.level(t), m.solo === t.key, m.mixing, m.channelCount
@@ -183,6 +401,7 @@ function Card(props: CardProps) {
 }
 
 function Streams({ model: m, design }: Props & { design(): void; }) {
+    const [selection, select] = useState("");
     const tiles = m.visibleTiles;
     const { windows, count, outside, canOpen, canReturn, canTile, focusable } = m.windowActions(tiles);
     if (!tiles.length && !canReturn) return <div className="vc-sw-card vc-sw-empty">
@@ -195,29 +414,38 @@ function Streams({ model: m, design }: Props & { design(): void; }) {
         {m.config.shortcuts && <small>Open Stream Manager with <kbd>{m.keyLabel(m.profile.keys.manager)}</kbd></small>}
     </div>;
     const screens = m.monitors(windows);
+    const locations = windows.map(w => w && m.displayFor(m.windowArea(w), screens));
+    const selected = Math.max(0, tiles.findIndex(t => t.key === selection));
+    const active = windows[selected];
     return (
         <>
-            <p className="vc-sw-count">{tiles.length} {tiles.length === 1 ? "video" : "videos"} · {count} popped out · {screens.length} {screens.length === 1 ? "display" : "displays"}</p>
-            {m.focused && <Row title="Focus mode" hint="Temporarily arranged on one display.">
-                <button onClick={() => m.act(m.endFocus)}>Restore windows</button>
-            </Row>}
-            {m.mixing && <button onClick={() => m.act(m.restoreMix)}>Restore mix</button>}
-            <div className="vc-sw-actions">
-                {(["open", "grid", "home", "return"] as const).map(id => {
-                    const available = id === "return" ? canReturn : id === "open" ? tiles.length > 1 && canOpen
-                        : count >= (id === "grid" ? 2 : 1);
-                    if (!available) return null;
-                    const primary = id === "open" || (id === "grid" && !canOpen && canTile);
-                    const disabled = id === "grid" && !canTile;
-                    return <button key={id} className={primary ? "vc-sw-primary" : undefined}
-                        disabled={disabled} title={disabled ? "Put two windowed videos on the same display to tile them." : undefined}
-                        onClick={() => m.act(() => m.run(id))}>{m.labels[id]}</button>;
-                })}
-                <button onClick={() => void m.detectDisplays()}>Find displays</button>
+            {!!tiles.length && !!screens.length && <MonitorMap model={m} tiles={tiles} screens={screens} windows={windows}
+                locations={locations} selected={selected} blocked={active ? !m.movable(active) : outside.has(tiles[selected])} />}
+            <div className="vc-sw-sources">
+                {tiles.map((t, i) => <Card key={t.key} model={m} index={i} tile={t} w={windows[i]} screens={screens}
+                    selected={selected === i} select={select} outside={outside.has(t)} display={locations[i]}
+                    single={tiles.length === 1} canFocus={!!windows[i] && focusable.has(windows[i])} />)}
             </div>
-            {tiles.map((t, i) => <Card key={t.key} model={m} tile={t} w={windows[i]} screens={screens}
-                outside={outside.has(t)} display={windows[i] && m.displayFor(m.windowArea(windows[i]), screens)}
-                single={tiles.length === 1} canFocus={!!windows[i] && focusable.has(windows[i])} />)}
+            <div className="vc-sw-tools">
+                <p className="vc-sw-count">{tiles.length} {tiles.length === 1 ? "video" : "videos"} · {count} popped out · {screens.length} {screens.length === 1 ? "display" : "displays"}</p>
+                {m.focused && <Row title="Focus mode" hint="Temporarily arranged on one display.">
+                    <button onClick={() => m.act(m.endFocus)}>Restore windows</button>
+                </Row>}
+                {m.mixing && <button onClick={() => m.act(m.restoreMix)}>Restore mix</button>}
+                <div className="vc-sw-actions">
+                    <button onClick={() => void m.detectDisplays()}>Find displays</button>
+                    {(["home", "return", "open", "grid"] as const).map(id => {
+                        const available = id === "return" ? canReturn : id === "open" ? tiles.length > 1 && canOpen
+                            : count >= (id === "grid" ? 2 : 1);
+                        if (!available) return null;
+                        const primary = id === "open" || (id === "grid" && !canOpen && canTile);
+                        const disabled = id === "grid" && !canTile;
+                        return <button key={id} className={primary ? "vc-sw-primary" : undefined}
+                            disabled={disabled} title={disabled ? "Put two windowed videos on the same display to tile them." : undefined}
+                            onClick={() => m.act(() => m.run(id))}>{m.labels[id]}</button>;
+                    })}
+                </div>
+            </div>
         </>
     );
 }
@@ -667,7 +895,7 @@ export function Manager({ model, modalProps, dialog }: ManagerProps) {
     const [draft, setDraft] = useState<Draft | null>(null);
     const [discard, askDiscard] = useState(false);
     function select(next: Page) {
-        if (next !== page && model.status === noSlotRoom) model.clearStatus();
+        if (next !== page) model.clearStatus();
         setPage(next);
     }
     function edit(next: Draft | null) {
@@ -684,8 +912,9 @@ export function Manager({ model, modalProps, dialog }: ManagerProps) {
         <Modal {...modalProps} title="Stream Manager" size="lg">
             <div id="vc-stream-windows-manager">
                 <nav aria-label="Stream Manager pages">
+                    <BrandIcon />
                     {pages.map(name => (
-                        <button key={name} data-setting={settingsPages.some(p => p === name)} aria-pressed={name === page} onClick={() => select(name)}>
+                        <button key={name} title={name} aria-label={name} data-setting={settingsPages.some(p => p === name)} aria-pressed={name === page} onClick={() => select(name)}>
                             <svg aria-hidden="true" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinejoin="round" strokeLinecap="round">
                                 <path d={icons[name]} />
                             </svg>
@@ -876,10 +1105,7 @@ function ManagerButton({ model: m, host, w }: Props & { host: HTMLElement; w?: W
             onMouseDown={e => e.stopPropagation()} onDoubleClick={e => e.stopPropagation()}
             onPointerDown={e => e.stopPropagation()}
             onClick={e => { e?.stopPropagation(); if (w) m.openFromPopout(); else m.openManager(); }}>
-            <svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-                <rect x="3" y="4" width="18" height="16" rx="3" />
-                <path d="M13 4v16m0-8h9" />
-            </svg>
+            <BrandIcon launcher />
         </button>
     </>;
 }

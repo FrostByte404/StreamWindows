@@ -184,6 +184,13 @@ export function monitors(windows?: (Window | undefined)[]) {
         fallbackDisplays = next;
     return fallbackDisplays;
 }
+// A topology refresh replaces every area object, including unchanged screens.
+// Prefer the native ID to avoid sending video to replacement hardware.
+export function currentDisplay(destination: Area) {
+    const id = displayIds.get(destination);
+    const matches = monitors().filter(s => sameArea(s, destination) && (id == null || displayIds.get(s) === id));
+    return matches.length === 1 ? matches[0] : undefined;
+}
 function reportDisplays(desktop: boolean) {
     const count = monitors().length;
     feedback("Detected " + count + (desktop ? " desktop " : " ") + (count === 1 ? "display." : "displays."));

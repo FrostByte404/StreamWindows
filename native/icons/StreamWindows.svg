@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 64 64">
+  <title>StreamWindows</title>
+  <defs>
+    <linearGradient id="indigo" x1=".2" y1="0" x2=".78" y2="1">
+      <stop stop-color="#9d92ff"/>
+      <stop offset=".5" stop-color="#6755ea"/>
+      <stop offset="1" stop-color="#4334b8"/>
+    </linearGradient>
+  </defs>
+  <rect width="64" height="64" rx="16" fill="url(#indigo)"/>
+  <rect x=".8" y=".8" width="62.4" height="62.4" rx="15.2" fill="none" stroke="#fff" stroke-opacity=".28" stroke-width="1.6"/>
+  <path fill="#fff" fill-rule="evenodd" d="M14 12h16q4 0 4 4v32q0 4-4 4H14q-4 0-4-4V16q0-4 4-4ZM16 23v18l12-9Z"/>
+  <rect x="38" y="12" width="16" height="18" rx="4" fill="#f4f2ff"/>
+  <rect x="38" y="34" width="16" height="18" rx="4" fill="#62f2ce"/>
+</svg>
