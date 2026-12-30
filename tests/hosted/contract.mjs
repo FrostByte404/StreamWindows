@@ -33,7 +33,7 @@ export async function checkMix(engine, meter, solo) {
 
 // Keep the baseline independent of the observed TAP counts so a missing
 // group of tests cannot qualify two equally incomplete runs.
-const minimumCalls = 759;
+const minimumCalls = 763;
 export const frameStyles = ["framed", "frameless", "thin", "transparent"];
 
 export function verifyRuns(runs) {
@@ -79,7 +79,7 @@ export async function waitForSample(sample, accepts, label, delay) {
     const deadline = Date.now() + 5000;
     for (let i = 0; i < 30 && Date.now() < deadline; i++) {
         try {
-            const value = sample();
+            const value = await sample();
             if (accepts(value)) return value;
             reason = "unexpected measurement";
         } catch (error) { reason = error.message; }

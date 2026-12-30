@@ -116,14 +116,18 @@ try {
     } else if (full) files.push("native/test.mjs");
     tasks.push(run("Checks", files, filter));
     // Do not release the shared fixture directory while another worker is running.
-    let total = 0;
-    for (const result of await Promise.allSettled(tasks)) {
+    const results = await Promise.allSettled(tasks);
+    const counts = results.map(result => {
         if (result.status === "rejected") throw result.reason;
-        total += result.value;
+        return result.value;
+    });
+    // Minimum complete Windows groups in this revision, including the
+    // conditional DOM, browser and installer registrations.
+    if (strict) {
+        const expected = counts.length === 1 ? [1194] : [92, 133, 969];
+        if (counts.some((n, i) => n < expected[i]))
+            throw Error("Incomplete Windows suite. Expected at least " + expected + ", got " + counts);
     }
-    // The pre-optimization Windows baseline had 1,180 tests, including the
-    // conditional DOM, visual and installer groups. A missing group is a failure.
-    if (strict && total < 1180) throw Error("Incomplete Windows suite, only " + total + " tests ran");
 } finally {
     rmSync(scratch, { recursive: true, force: true, maxRetries: 5 });
 }

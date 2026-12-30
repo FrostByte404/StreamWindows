@@ -25,9 +25,7 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
-          cache: npm
-          cache-dependency-path: .github/workflows/native.yml
-      - run: npm install --no-save --package-lock=false --prefer-offline esbuild@0.28.2 jsdom@26.1.0 react@18.3.1 react-dom@18.3.1
+      - run: npm install --no-save --package-lock=false esbuild@0.28.2 jsdom@26.1.0 react@18.3.1 react-dom@18.3.1
       - run: node scripts/release.mjs check
       - run: node scripts/check.mjs
       - run: node --expose-gc tests/performance.mjs

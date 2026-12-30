@@ -49,15 +49,15 @@ test("hosted · a visible strip, covered manager and lost watched share fail ind
 
 test("hosted · incomplete, divergent and unavailable desktop runs cannot pass", () => {
     const run = { checks: ["preflight", "video", "controls", "snapping", "priority", "tile", "fullscreen", "fresh-split", "restore-split", "cleanup"],
-        calls: 759, windows: 4, desktop: "passed", attempt: 1 };
+        calls: 763, windows: 4, desktop: "passed", attempt: 1 };
     const pair = [run, { ...run, attempt: 2 }];
     verifyRuns(pair);
     assert.throws(() => verifyRuns([run]), /Two fresh runs/);
     assert.throws(() => verifyRuns([run, structuredClone(run)]), /Missing desktop/);
-    assert.throws(() => verifyRuns([run, { ...pair[1], calls: 760 }]), /disagree/);
+    assert.throws(() => verifyRuns([run, { ...pair[1], calls: 764 }]), /disagree/);
     for (const name of ["controls", "fresh-split", "restore-split"])
         assert.throws(() => verifyRuns(pair.map(r => ({ ...r, checks: r.checks.filter(x => x !== name) }))), /Missing desktop/);
-    for (const missing of [{ calls: 758 }, { checks: [] }, { checks: ["video"] }, { desktop: "unavailable" }, { windows: 3 }])
+    for (const missing of [{ calls: 762 }, { checks: [] }, { checks: ["video"] }, { desktop: "unavailable" }, { windows: 3 }])
         assert.throws(() => verifyRuns(pair.map(r => ({ ...r, ...missing }))), /Missing desktop/);
 });
 
@@ -80,6 +80,17 @@ test("hosted · preflight tolerates a transient DWM error and fails closed on re
     };
     assert.equal(await waitForSample(sample, x => x === 33, "test", async () => {}), 33);
     await assert.rejects(waitForSample(() => { throw Error("no DC"); }, Boolean, "probe", async () => {}), /probe.*no DC/);
+});
+
+test("hosted · calibration waits for the first composited frame and rejects persistently blank captures", async () => {
+    const { waitForSample } = await import("./contract.mjs");
+    let frames = 0;
+    const sample = async () => {
+        if (++frames === 1) throw Error("UnknownVizError");
+        return frames === 3;
+    };
+    assert.equal(await waitForSample(sample, value => value === true, "capture", async () => {}), true);
+    await assert.rejects(waitForSample(async () => false, Boolean, "capture", async () => {}), /capture/);
 });
 
 test("hosted · reject missing results, skips and failed suites", () => {

@@ -69,7 +69,7 @@ if (qualify) {
         if (hash(copy) !== digest) throw Error("The standalone installer copy differs from its build.");
         console.log(digest + "  " + file);
     } finally {
-        rmSync(dir, { recursive: true, force: true });
+        rmSync(dir, { recursive: true, force: true, maxRetries: 5 });
     }
     checkSource();
 }

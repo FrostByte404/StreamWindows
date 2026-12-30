@@ -47,10 +47,14 @@ async function preflight(host, area) {
         r => r.length === 4 && r[2] > 0 && r[3] > 0, "no DWM frame", wait);
     await waitForSample(() => measure("front", point.x, point.y, handle(host)), s => s === "fixture",
         "test window is obscured", wait);
-    const sample = await host.webContents.capturePage({ x: 1, y: 1, width: 1, height: 1 });
-    const [b, g, r] = sample.toBitmap();
-    result.markerRendered = b > 90 && r > 90 && g < 50;
     await waitForSample(pixels, n => n === 33, "test backdrop not readable", wait);
+    // DWM can show the background before Chromium submits its first frame.
+    // Require both sources to see the marker before measuring any popout.
+    result.markerRendered = await waitForSample(async () => {
+        const sample = await host.webContents.capturePage({ x: 1, y: 1, width: 1, height: 1 });
+        const [b, g, r] = sample.toBitmap();
+        return b > 90 && r > 90 && g < 50;
+    }, Boolean, "Chromium did not paint the test backdrop", wait);
     host.setAlwaysOnTop(false);
     // Introduce an actual gap and cover the manager. Both detectors must
     // report the fault before trusting a zero-pixel or foreground result.
