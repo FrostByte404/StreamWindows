@@ -33,7 +33,7 @@ export async function checkMix(engine, meter, solo) {
 
 // Keep the baseline independent of the observed TAP counts so a missing
 // group of tests cannot qualify two equally incomplete runs.
-const minimumCalls = 275;
+const minimumCalls = 759;
 export const frameStyles = ["framed", "frameless", "thin", "transparent"];
 
 export function verifyRuns(runs) {

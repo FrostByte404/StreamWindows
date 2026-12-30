@@ -14,9 +14,25 @@ const css = readFileSync(new URL("../streamWindows/style.css", import.meta.url),
 const source = fileURLToPath(new URL("../streamWindows/", import.meta.url));
 const base = "<!doctype html><meta charset=utf-8><style>*{box-sizing:border-box}body,h2,h3,p{margin:0}body{font:14px system-ui}</style>";
 
-// Layout effects need a mounted tree. Copying HTML into Chromium never runs
-// React cleanup, and scrollIntoView can return a Promise in a real browser.
-async function mountManager(t, browserOptions = {}) {
+// Share only browser processes. Each page owns an isolated, disposable context.
+const browsers = new Map();
+test.after(async () => {
+    for (const browser of browsers.values()) await browser.close();
+});
+async function freshPage(t, options = {}, launch = {}) {
+    const id = JSON.stringify(launch);
+    let browser = browsers.get(id);
+    if (!browser?.isConnected()) {
+        browser = await chromium.launch({ args: ["--mute-audio"], ...launch });
+        browsers.set(id, browser);
+    }
+    const page = await browser.newPage({ deviceScaleFactor: 1, ...options });
+    t.after(() => page.close());
+    return page;
+}
+
+let managerScript;
+async function compileManager() {
     const tools = createRequire(resolve(process.env.STREAMWINDOWS_TEST_ROOT || ".", "package.json"));
     const dom = resolve(process.env.STREAMWINDOWS_DOM_ROOT || ".", "node_modules");
     const { outputFiles } = await tools("esbuild").build({
@@ -116,14 +132,17 @@ async function mountManager(t, browserOptions = {}) {
             };
         ` }
     });
-    const browser = await chromium.launch({ args: ["--mute-audio"], ...browserOptions });
-    t.after(() => browser.close());
-    const page = await browser.newPage();
+    return outputFiles[0].text;
+}
+
+// A mounted tree exercises React cleanup and the browser's layout effects.
+async function mountManager(t, browserOptions) {
+    const page = await freshPage(t, {}, browserOptions);
     await page.route("**/*", route => route.abort());
     const errors = [];
     page.on("pageerror", e => errors.push(e.message));
     await page.setContent(base + "<style>" + css + "</style><main style='pointer-events:none'></main>");
-    await page.addScriptTag({ content: outputFiles[0].text });
+    await page.addScriptTag({ content: await (managerScript ??= compileManager()) });
     await page.getByRole("dialog").waitFor();
     return { page, errors };
 }
@@ -918,9 +937,7 @@ function snapshot(element) {
 
 test("idle monitor map fits the panel and leaves the layout actions reachable", async t => {
     const c = await call(t, { shares: [] });
-    const browser = await chromium.launch({ args: ["--mute-audio"] });
-    t.after(() => browser.close());
-    const page = await browser.newPage();
+    const page = await freshPage(t);
     const html = snapshot(c.doc.querySelector("#vc-stream-windows-manager"));
     await page.setContent(base + "<style>" + css + "</style><main>" + html + "</main>");
     const map = page.getByRole("group", { name: "Monitor map" });
@@ -952,9 +969,7 @@ test("layout cards show centered three-quarter previews and full saved positions
     c.input(c.doc.querySelector('[aria-label="Design name"]'), "Even split");
     c.input(c.doc.querySelector('[aria-label="Template for display 1"]'), "Side by side");
     c.click("Save layout");
-    const browser = await chromium.launch({ args: ["--mute-audio"] });
-    t.after(() => browser.close());
-    const page = await browser.newPage({ viewport: { width: 1280, height: 999 } });
+    const page = await freshPage(t, { viewport: { width: 1280, height: 999 } });
     const html = snapshot(c.doc.querySelector("#vc-stream-windows-manager"));
     await page.setContent(base + "<style>" + css + "</style><main>" + html + "</main>");
     const sizes = await page.locator(".vc-sw-pair-art").evaluateAll(nodes => nodes.map(n => [n.offsetWidth, n.offsetHeight]));
@@ -995,9 +1010,7 @@ test("saved overlay shows the camera even when only its full-size share is pinne
     c.click(c.doc.querySelector(".vc-sw-custom summary"));
     c.input(c.doc.querySelector('[aria-label="Layout name"]'), "Corner");
     c.click("Save current");
-    const browser = await chromium.launch({ args: ["--mute-audio"] });
-    t.after(() => browser.close());
-    const page = await browser.newPage();
+    const page = await freshPage(t);
     const html = snapshot(c.doc.querySelector("#vc-stream-windows-manager"));
     await page.setContent(base + "<style>" + css + "</style><main>" + html + "</main>");
     const map = page.getByRole("group", { name: "Corner", exact: true }).locator(".vc-sw-saved-map");
@@ -1017,9 +1030,7 @@ for (const state of ["camera only", "volume disabled", "connection unavailable"]
         if (state === "connection unavailable") c.engine.live.delete("11");
         c.settings({ audio: state !== "volume disabled" });
         await c.advance(1000);
-        const browser = await chromium.launch({ args: ["--mute-audio"] });
-        t.after(() => browser.close());
-        const page = await browser.newPage();
+        const page = await freshPage(t);
         const check = async action => {
             const html = snapshot(c.doc.querySelector("#vc-stream-windows-manager"));
             await page.setContent(base + "<style>" + css + "</style><main>" + html + "</main>");
@@ -1052,9 +1063,7 @@ for (const state of ["camera only", "volume disabled", "connection unavailable"]
 }
 
 test("manager owns its desktop width, header and active video background", async t => {
-    const browser = await chromium.launch({ args: ["--mute-audio"] });
-    t.after(() => browser.close());
-    const page = await browser.newPage({ reducedMotion: "reduce", viewport: { width: 1366, height: 768 } });
+    const page = await freshPage(t, { reducedMotion: "reduce", viewport: { width: 1366, height: 768 } });
     await page.route("**/*", route => route.abort());
     const c = await call(t, { cameras: ["11"], audio: "discord" });
     c.settings({ audio: true });
@@ -1117,14 +1126,12 @@ test("launcher and settings icons stay legible in light and dark forced colors",
     c.click("Pop out");
     await c.advance(2000);
     layers.push(capture(c.pop(share("11")).doc));
-    const browser = await chromium.launch({ args: ["--mute-audio"] });
-    t.after(() => browser.close());
     c.click("Settings");
     const manager = snapshot(c.doc.querySelector("#vc-stream-windows-manager"));
     c.click("Close Settings");
     const closed = snapshot(c.doc.querySelector("#vc-stream-windows-manager"));
     for (const colorScheme of ["light", "dark"]) {
-        const page = await browser.newPage({ colorScheme, forcedColors: "active" });
+        const page = await freshPage(t, { colorScheme, forcedColors: "active" });
         for (const layer of layers) {
             await page.setContent(base + "<style>" + css + "</style>" + layer);
             assert.ok(await page.locator(".vc-sw-launch").evaluate(node => {
@@ -1152,9 +1159,7 @@ test("launcher and settings icons stay legible in light and dark forced colors",
 });
 
 test("manager fits the panel and floating controls leave unused video clickable", async t => {
-    const browser = await chromium.launch({ args: ["--mute-audio"] });
-    t.after(() => browser.close());
-    const page = await browser.newPage({ reducedMotion: "reduce", viewport: { width: 1440, height: 900 } });
+    const page = await freshPage(t, { reducedMotion: "reduce", viewport: { width: 1440, height: 900 } });
     await page.route("**/*", route => route.abort());
     const c = await call(t, { shares: ["11", "12"], cameras: ["11"], audio: "discord" });
     c.settings({ audio: true, floating: true, borderless: false });
@@ -1389,9 +1394,7 @@ test("manager fits the panel and floating controls leave unused video clickable"
 });
 
 test("an idle borderless drag handle leaves the video clickable and releases its native drag region", async t => {
-    const browser = await chromium.launch({ args: ["--mute-audio"] });
-    t.after(() => browser.close());
-    const page = await browser.newPage({ viewport: { width: 640, height: 360 } });
+    const page = await freshPage(t, { viewport: { width: 640, height: 360 } });
     const c = await call(t);
     c.settings({ borderless: true, compactBar: true, floating: false });
     c.click("Pop out");
@@ -1449,9 +1452,7 @@ async function pixelDiff(page, expected, actual, tolerance = 0) {
 }
 
 test("visual comparison rejects one changed pixel and a resized frame", async t => {
-    const browser = await chromium.launch();
-    t.after(() => browser.close());
-    const page = await browser.newPage({ viewport: { width: 3, height: 2 } });
+    const page = await freshPage(t, { viewport: { width: 3, height: 2 } });
     const reference = await page.screenshot();
     assert.equal(await pixelDiff(page, reference, reference), null);
     await page.setContent('<div style="position:absolute;inset:0;width:1px;height:1px;background:black"></div>');
@@ -1461,9 +1462,7 @@ test("visual comparison rejects one changed pixel and a resized frame", async t 
 });
 
 test("Studio and Cinema design references · disconnected manager and fictional call", async t => {
-    const browser = await chromium.launch({ args: ["--mute-audio"] });
-    t.after(() => browser.close());
-    const page = await browser.newPage({ viewport: { width: 1050, height: 1250 }, reducedMotion: "reduce" });
+    const page = await freshPage(t, { viewport: { width: 1050, height: 1250 }, reducedMotion: "reduce" });
     await page.route("**/*", route => route.abort());
     const changes = [], checked = [];
     const c = await call(t, { shares: [], audio: "discord" });
@@ -1484,6 +1483,7 @@ test("Studio and Cinema design references · disconnected manager and fictional 
         if (expected && !delta) return;
         const results = new URL("../dist/design-diffs/", import.meta.url);
         mkdirSync(results, { recursive: true });
+        if (expected) writeFileSync(new URL(name + "-expected.png", results), expected);
         writeFileSync(new URL(name + "-actual.png", results), actual);
         if (delta) writeFileSync(new URL(name + "-diff.png", results), Buffer.from(delta.diff, "base64"));
         changes.push(name + (delta ? " · " + delta.changed + " pixels, dimensions " + delta.sizes : " · missing reference"));
@@ -1498,6 +1498,7 @@ test("Studio and Cinema design references · disconnected manager and fictional 
         </style><main class="${light ? "theme-light" : ""}">${html}</main>`);
         const manager = page.locator("#vc-stream-windows-manager");
         const visiblePane = manager.locator(".vc-sw-preferences, section:not([inert])").first();
+        await page.evaluate(() => document.fonts.ready);
         const clipped = await visiblePane.evaluate(n => n.scrollWidth > n.clientWidth || n.scrollHeight > n.clientHeight);
         assert.equal(clipped, false, name);
         if (name === "streams") {

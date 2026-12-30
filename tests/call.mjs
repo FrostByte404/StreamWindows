@@ -28,7 +28,7 @@ export async function call(t, { shares = ["11"], cameras = [], audio = "gain", h
             await advance(0);
             assert.equal(clock.pending, 0, "Timers survived plugin shutdown");
             assert.equal(desk.parent.listenerCount("did-create-window"), 0, "Native observer still attached");
-            for (const win of windows.values()) assert.deepEqual(win.eventNames(), [], "Native window listeners survived shutdown");
+            for (const win of desk.opened) assert.deepEqual(win.eventNames(), [], "Native window listeners survived shutdown on window " + win.id);
             for (const s of stores) assert.equal(s.listeners.size, 0);
             for (const w of desk.documents) assert.equal(w.document.querySelector(".vc-sw-layer"), null);
             assert.deepEqual(errors, []);
@@ -149,7 +149,7 @@ export async function call(t, { shares = ["11"], cameras = [], audio = "gain", h
     }
     function click(label, root = doc) {
         const button = typeof label === "string" ? [...root.querySelectorAll("button")].find(b =>
-            !b.closest('[aria-hidden="true"], [inert]') && (b.textContent === label || b.getAttribute("aria-label") === label)) : label;
+            (b.textContent === label || b.getAttribute("aria-label") === label) && !b.closest('[aria-hidden="true"], [inert]')) : label;
         assert.ok(button?.isConnected && !button.disabled, "Expected enabled control " + label);
         sync(() => button.click());
     }
@@ -185,6 +185,12 @@ export async function call(t, { shares = ["11"], cameras = [], audio = "gain", h
     assert.ok(model.ready);
     return {
         desk, doc, state, states, popped, engine, rtc, streaming, popouts, channel, user, watch, view, change, stop,
+        clock, stores,
+        restart() {
+            assert.ok(stopped);
+            stopped = false;
+            sync(() => plugin.start());
+        },
         advance, click, input, pointer, card, key, windows, displays,
         settingsPage(name) {
             const manager = doc.querySelector("#vc-stream-windows-manager");

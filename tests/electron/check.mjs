@@ -1,7 +1,7 @@
 // Optional hardware regression. No Discord installation or profile is used.
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { copyFileSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { copyFileSync, cpSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { isAbsolute, join, resolve } from "node:path";
@@ -13,15 +13,16 @@ const electron = process.env.STREAMWINDOWS_ELECTRON;
 if (!electron || !isAbsolute(electron)) throw Error("Set STREAMWINDOWS_ELECTRON to the full path of the Electron executable.");
 const { build } = createRequire(resolve(process.env.STREAMWINDOWS_TEST_ROOT, "package.json"))("esbuild");
 
-for (const style of frameStyles) test("Electron · " + style + " splits from every display", async t => {
-    const dir = mkdtempSync(join(tmpdir(), "StreamWindows Electron "));
-    t.after(() => rmSync(dir, { recursive: true, force: true, maxRetries: 5 }));
-    const main = join(dir, "main.cjs");
+// Build once per process, then give every style its own files and result path.
+const bundle = mkdtempSync(join(tmpdir(), "StreamWindows probe "));
+test.after(() => rmSync(bundle, { recursive: true, force: true, maxRetries: 5 }));
+test.before(async () => {
+    const dir = bundle;
     copyFileSync(join(import.meta.dirname, "preload.cjs"), join(dir, "preload.cjs"));
     if (process.platform === "win32") compileProbe(dir);
     await build({
         entryPoints: ["tests/electron/main.cjs"], bundle: true, platform: "node",
-        external: ["electron"], outfile: main
+        external: ["electron"], outfile: join(dir, "main.cjs")
     });
     await build({
         entryPoints: ["tests/electron/renderer.mjs"], bundle: true, globalName: "probe",
@@ -40,6 +41,13 @@ for (const style of frameStyles) test("Electron · " + style + " splits from eve
             }
         }]
     });
+});
+
+for (const style of frameStyles) test("Electron · " + style + " splits from every display", t => {
+    const dir = mkdtempSync(join(tmpdir(), "StreamWindows Electron "));
+    t.after(() => rmSync(dir, { recursive: true, force: true, maxRetries: 5 }));
+    cpSync(bundle, dir, { recursive: true });
+    const main = join(dir, "main.cjs");
     if (style === "framed" || style === "frameless") {
         for (const scale of [1, 1.25, 1.5, 1.75, 2]) {
             execFileSync(electron, [main, style, "edges", String(scale), "--force-device-scale-factor=" + scale], {

@@ -49,15 +49,15 @@ test("hosted · a visible strip, covered manager and lost watched share fail ind
 
 test("hosted · incomplete, divergent and unavailable desktop runs cannot pass", () => {
     const run = { checks: ["preflight", "video", "controls", "snapping", "priority", "tile", "fullscreen", "fresh-split", "restore-split", "cleanup"],
-        calls: 275, windows: 4, desktop: "passed", attempt: 1 };
+        calls: 759, windows: 4, desktop: "passed", attempt: 1 };
     const pair = [run, { ...run, attempt: 2 }];
     verifyRuns(pair);
     assert.throws(() => verifyRuns([run]), /Two fresh runs/);
     assert.throws(() => verifyRuns([run, structuredClone(run)]), /Missing desktop/);
-    assert.throws(() => verifyRuns([run, { ...pair[1], calls: 276 }]), /disagree/);
+    assert.throws(() => verifyRuns([run, { ...pair[1], calls: 760 }]), /disagree/);
     for (const name of ["controls", "fresh-split", "restore-split"])
         assert.throws(() => verifyRuns(pair.map(r => ({ ...r, checks: r.checks.filter(x => x !== name) }))), /Missing desktop/);
-    for (const missing of [{ calls: 274 }, { checks: [] }, { checks: ["video"] }, { desktop: "unavailable" }, { windows: 3 }])
+    for (const missing of [{ calls: 758 }, { checks: [] }, { checks: ["video"] }, { desktop: "unavailable" }, { windows: 3 }])
         assert.throws(() => verifyRuns(pair.map(r => ({ ...r, ...missing }))), /Missing desktop/);
 });
 

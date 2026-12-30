@@ -174,14 +174,20 @@ test("only the selected version of the Windows client is verified",t=>{
 });
 
 
-function managedFixture(t,name) {
-    const f=fixture(t,name);
-    const parent=join(f.root,"clients"),root=join(parent,name);
-    const config={SW_DISCORD:f.location,SW_CLIENT:"Vencord",SW_DETECT:"1"};
-    const check=()=>plan(config,parent);
-    assert.equal(check().action,"install");
-    assert.ok(!existsSync(parent));
-    mkdirSync(root,{recursive:true});
+// Share only the read-only starting trees. Each checkout, including .git,
+// is an independent copy so repair, rollback and failed updates cannot leak.
+const clientSeeds = new Map();
+test.after(() => {
+    for (const { dir } of clientSeeds.values()) rmSync(dir, { recursive: true, force: true, maxRetries: 5 });
+});
+
+function clientSeed(name) {
+    if (clientSeeds.has(name)) return clientSeeds.get(name);
+    const dir = mkdtempSync(join(tmpdir(), "sw-seed-"));
+    const seed = { dir, blank: join(dir, "blank"), before: join(dir, "before"), fresh: join(dir, "after") };
+    clientSeeds.set(name, seed);
+    const root = seed.blank;
+    mkdirSync(root);
     execFileSync("git",["init","-q"],{cwd:root});
     const org=name==="Equicord"?"Equicord":"Vendicated";
     execFileSync("git",["remote","add","origin","https://github.com/"+org+"/"+name+".git"],{cwd:root});
@@ -190,6 +196,26 @@ function managedFixture(t,name) {
     mkdirSync(join(root,"scripts/build"),{recursive:true});
     writeFileSync(join(root,"scripts/build/build.mjs"),"");
     writeFileSync(join(root,"pnpm-lock.yaml"),"");
+    function commit(repo, title) {
+        execFileSync("git", ["-c", "user.name=Test", "-c", "user.email=test@example.org",
+            "-c", "commit.gpgsign=false", "commit", "--allow-empty", "-qm", title], { cwd: repo });
+        return clientRevision(repo);
+    }
+    cpSync(root, seed.before, { recursive: true });
+    seed.from = commit(seed.before, "before");
+    cpSync(seed.before, seed.fresh, { recursive: true });
+    seed.revision = commit(seed.fresh, "after");
+    return seed;
+}
+
+function managedFixture(t, name, source = clientSeed(name).blank) {
+    const f=fixture(t,name);
+    const parent=join(f.root,"clients"),root=join(parent,name);
+    const config={SW_DISCORD:f.location,SW_CLIENT:"Vencord",SW_DETECT:"1"};
+    const check=()=>plan(config,parent);
+    assert.equal(check().action,"install");
+    assert.ok(!existsSync(parent));
+    cpSync(source, root, { recursive: true });
     const plugin=join(root,"src/userplugins/streamWindows");
     const renderer=rendererPath(name,join(root,"dist"));
     const loader=join(root,"dist",name==="Vencord"?"patcher.js":"desktop");
@@ -373,21 +399,24 @@ test("pnpm install failure rolls back Equicord without retrying with an unfrozen
 for(const name of ["Vencord","Equicord"]) {
     test(name+" Windows recommends install, upgrade, rebuild, repair and launch",t=>{
         const f=managedFixture(t,name);
-        assert.equal(f.check().name,name);
-        assert.equal(f.check().action,"install");
+        const initial = f.check();
+        assert.equal(initial.name,name);
+        assert.equal(initial.action,"install");
         for (const version of Object.keys(upgrades)) {
             if (!fixtureFor(version)) continue;
             f.copy(version);
-            assert.equal(f.check().version,version);
-            assert.equal(f.check().action,"update");
+            const upgrade = f.check();
+            assert.equal(upgrade.version,version);
+            assert.equal(upgrade.action,"update");
         }
         f.copy(); assert.equal(f.check().action,"rebuild");
         f.build(); assert.equal(f.check().action,"link");
         assert.equal(readFileSync(f.file,"utf8"),"original");
         f.point(f.loader);
-        assert.equal(f.check().action,"ready");
-        assert.equal(f.check().version,"1.3.1");
-        assert.equal(f.check().detected, true);
+        const ready = f.check();
+        assert.equal(ready.action,"ready");
+        assert.equal(ready.version,"1.3.1");
+        assert.equal(ready.detected, true);
         assert.equal(plan({ ...f.config, SW_CLIENT:name, SW_DETECT:"0" }, dirname(f.root)).detected, false);
         rmSync(f.renderer); assert.equal(f.check().action,"rebuild");
         if (name==="Equicord") {
@@ -546,17 +575,9 @@ test("setup errors give targeted next steps without disclosing paths",()=>{
 });
 
 function updateFixture(t, name) {
-    const f = managedFixture(t, name);
+    const { before, from, fresh, revision } = clientSeed(name);
+    const f = managedFixture(t, name, before);
     const parent = dirname(f.root);
-    const fresh = join(dirname(parent), "upstream");
-    function commit(dir, title) {
-        execFileSync("git", ["-c", "user.name=Test", "-c", "user.email=test@example.org",
-            "-c", "commit.gpgsign=false", "commit", "--allow-empty", "-qm", title], { cwd: dir });
-        return clientRevision(dir);
-    }
-    const from = commit(f.root, "before");
-    cpSync(f.root, fresh, {recursive:true});
-    const revision = commit(fresh, "after");
     f.copy(currentRelease ? "1.1.0" : stable ? "1.0.0" : "");
     f.build();
     if (currentRelease || stable) writeFileSync(f.renderer, bundle.replace("1.3.1",currentRelease ? "1.1.0" : "1.0.0"));
@@ -1334,6 +1355,20 @@ test("v1.3.1 Windows metadata, filename and launcher match the plugin release", 
 });
 
 for (const name of ["Vencord", "Equicord"]) {
+    test(name + " rejects a longer version with otherwise valid 1.2.1 snapshot markers", t => {
+        const f = managedFixture(t, name);
+        f.build();
+        const dist = join(f.root, "dist");
+        writeFileSync(join(dirname(f.renderer), "patcher.js"), "SW_NATIVE_121_RELEASE");
+        const renderer = releasedBundle("1.2.1");
+        writeFileSync(f.renderer, renderer);
+        verifyRenderer(name, dist, "snapshot121");
+        for (const version of ["1.2.10", "1.2.1.0"]) {
+            writeFileSync(f.renderer, renderer.replace("1.2.1", version));
+            assert.throws(() => verifyRenderer(name, dist, "snapshot121"), /Unexpected StreamWindows version/, version);
+        }
+    });
+
     test(name + " rejects mixed v1.2.7 and v1.3.1 bundles and the unpublished v1.2.7 build", t => {
         const f = managedFixture(t, name);
         f.copy(); f.build();
@@ -1512,8 +1547,9 @@ for (const [candidate, action, markers] of [
     f.copy(candidate);
     writeFileSync(f.renderer, releasedBundle(version) + markers);
     writeFileSync(join(dirname(f.renderer), "patcher.js"), marker + " alignStreamWindowEdges");
-    assert.equal(f.check().version, candidate);
-    assert.equal(f.check().action, "update");
+    const detected = f.check();
+    assert.equal(detected.version, candidate);
+    assert.equal(detected.action, "update");
     const files = inspect(f.root, name).installed;
     files.set("style.css", "local edit");
     assert.equal(installedVersion(files), "Older or incomplete");

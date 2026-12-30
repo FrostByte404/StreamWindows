@@ -12,6 +12,7 @@ const read = file => readFileSync(new URL("./streamWindows/" + file, import.meta
 const code = ["layout.ts", "runtime.ts", "profiles.ts", "windowState.ts", "overlays.ts", "diagnostics.ts", "video.ts", "shortcuts.ts", "audio.ts", "displays.ts", "fullscreen.ts", "windows.ts", "controller.ts", "index.ts"].map(f => stripTypeScriptTypes(read(f))
     .replace(/^import .*;$/gm, "").replace(/^export (?!default )/gm, "")
     .replace("export default definePlugin", "globalThis.plugin = definePlugin")).join("\n");
+const rendererScript = new vm.Script(code, { filename: "streamWindows-renderer.js" });
 const key = id => "guild:1:7:" + id;
 const handle = id => "DISCORD_CALL_TILE_POPOUT_7_" + key(id);
 const cameraHandle = id => "DISCORD_CALL_TILE_POPOUT_7_" + id;
@@ -130,7 +131,7 @@ function fixture(block = false, db = new Map(), platform = "Win32", beforeStart 
         };
         vm.runInNewContext(bundle,ctx);
         ctx.plugin = ctx.module.exports.default;
-    } else vm.runInNewContext(code, ctx);
+    } else rendererScript.runInNewContext(ctx);
     const { plugin } = ctx;
     beforeStart(ctx);
     plugin.start();
@@ -752,7 +753,8 @@ function compileViews() {
         loader: "tsx", format: "cjs", target: "es2022", jsx: "automatic"
     }).code;
 }
-const compiled = compileViews();
+const views = compileViews();
+const compiled = views && new vm.Script(views, { filename: "streamWindows-components.js" });
 const componentTest = compiled ? test : (name, fn) => test(name, {skip:"Set STREAMWINDOWS_TEST_ROOT to the client source folder with esbuild."}, fn);
 
 // Simulate JSX and hooks so controls exercise the controller without editing Discord.
@@ -824,7 +826,7 @@ function renderHarness(f) {
     }};
     const modules={"react/jsx-runtime":runtime,"@webpack/common":shared,"@components/ErrorBoundary":"guard","./style.css":{}};
     const mod={exports:{}};
-    vm.runInNewContext(compiled,{module:mod,exports:mod.exports,require:id=>{
+    compiled.runInNewContext({module:mod,exports:mod.exports,require:id=>{
         assert.ok(id in modules,"Unknown import "+id);return modules[id];
     }});
     Object.assign(f.ctx,mod.exports);
@@ -2730,7 +2732,7 @@ if (process.env.STREAMWINDOWS_DOM_ROOT) test("real React roots survive modal cyc
     const modal=createRoot(document.getElementById("modal"));
     const shared={React,ReactDOM,useState:React.useState,Modal:({children})=>children};
     const mod={exports:{}};
-    vm.runInNewContext(compiled,{module:mod,exports:mod.exports,require:id=>{
+    compiled.runInNewContext({module:mod,exports:mod.exports,require:id=>{
         if(id==="@webpack/common")return shared;
         if(id==="@components/ErrorBoundary")return ({children})=>children;
         if(id==="./style.css")return {};
@@ -3038,7 +3040,7 @@ async function withManager(block, testBody) {
     const modal=createRoot(document.getElementById("modal"));
     const shared={React,ReactDOM,useState:React.useState,Modal:({children})=>children};
     const mod={exports:{}};
-    vm.runInNewContext(compiled,{module:mod,exports:mod.exports,require:id=>{
+    compiled.runInNewContext({module:mod,exports:mod.exports,require:id=>{
         if(id==="@webpack/common")return shared;
         if(id==="@components/ErrorBoundary")return ({children})=>children;
         if(id==="./style.css")return {};

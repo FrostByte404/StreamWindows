@@ -46,9 +46,15 @@ export function timeline() {
             const end = now + ms;
             await drain();
             for (let budget = 5000; budget; budget--) {
-                const next = [...tasks].filter(([, task]) => task.at <= end).sort((a, b) => a[1].at - b[1].at)[0];
-                if (!next) { now = end; return; }
-                const [key, task] = next;
+                // Map iteration preserves insertion order when deadlines tie.
+                let key, task;
+                for (const [id, candidate] of tasks) {
+                    if (candidate.at <= end && (!task || candidate.at < task.at)) {
+                        key = id;
+                        task = candidate;
+                    }
+                }
+                if (!task) { now = end; return; }
                 now = task.at;
                 if (task.interval) task.at += task.interval;
                 else tasks.delete(key);
@@ -80,7 +86,7 @@ export function desktop(clock, errors) {
         display(41, -1365, -123, [2048, 1154], 1.5),
         display(93, 1921, 80, [1601, 901], 1)
     ];
-    const documents = [], windows = new Map(), moves = [];
+    const documents = [], windows = new Map(), opened = [], moves = [];
     let nextId = 0;
     function view(html) {
         const virtualConsole = new VirtualConsole();
@@ -211,10 +217,11 @@ export function desktop(clock, errors) {
                 w.outerHeight += 30;
             }, win.frameDelay);
         };
+        opened.push(win);
         windows.set(key, win);
         parent.emit("did-create-window", win, { frameName: key });
         return win;
     }
 
-    return { main, host, documents, windows, displays, helper, moves, open, parent };
+    return { main, host, documents, windows, opened, displays, helper, moves, open, parent };
 }
