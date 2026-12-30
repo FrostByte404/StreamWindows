@@ -1313,11 +1313,27 @@ function SettingsDialog({ model, initial, close }: Props & { initial: SettingsPa
     </div>;
 }
 
+export type ManagerDialog = {
+    confirm?: () => void;
+    dismiss?: () => void;
+    close(): void;
+};
 type ManagerProps = Props & {
     modalProps: RenderModalProps;
-    dialog: { confirm?: () => void; close(): void; };
+    dialog: ManagerDialog;
 };
-export function Manager({ model, modalProps, dialog }: ManagerProps) {
+export function Manager(props: ManagerProps) {
+    // Discord may retain the modal during its exit. Release our panel and previews immediately.
+    const [dismissed, setDismissed] = useState(false);
+    const { dialog } = props;
+    React.useLayoutEffect(() => {
+        dialog.dismiss = () => setDismissed(true);
+        return () => { delete dialog.dismiss; };
+    }, [dialog]);
+    return dismissed ? null : <ManagerPanel {...props} />;
+}
+
+function ManagerPanel({ model, modalProps, dialog }: ManagerProps) {
     useModel(model);
     const [page, setPage] = useState<Page>("Streams");
     const [customOpen, setCustomOpen] = useState(false);
@@ -1326,6 +1342,26 @@ export function Manager({ model, modalProps, dialog }: ManagerProps) {
     const [draft, setDraft] = useState<Draft | null>(null);
     const [discard, askDiscard] = useState<"manager" | "editor" | null>(null);
     const panel = React.useRef<HTMLDivElement>(null);
+    const previousHeight = React.useRef(0);
+    // Measure only on a tab change. A second click starts from the current animated height.
+    React.useLayoutEffect(() => {
+        const root = panel.current;
+        const from = previousHeight.current;
+        previousHeight.current = 0;
+        if (!root || !from) return;
+        const to = root.offsetHeight;
+        if (from === to) return;
+        const timing = { duration: 220, easing: "cubic-bezier(.2, .8, .25, 1)" };
+        const pane = root.querySelector("section");
+        // A temporary scrollbar would narrow the preview until the last animation frame.
+        const clip = from < to && pane && pane.scrollHeight <= pane.clientHeight
+            ? pane.animate({ overflowY: ["hidden", "hidden"] }, timing) : null;
+        const resize = root.animate({ height: [from + "px", to + "px"] }, timing);
+        return () => {
+            resize.cancel();
+            clip?.cancel();
+        };
+    }, [page]);
     React.useEffect(() => {
         const root = panel.current;
         if (!root) return;
@@ -1346,6 +1382,9 @@ export function Manager({ model, modalProps, dialog }: ManagerProps) {
     });
     function select(next: Page) {
         if (next === page) return;
+        const root = panel.current;
+        if (root?.ownerDocument.defaultView?.matchMedia?.("(prefers-reduced-motion: no-preference)").matches)
+            previousHeight.current = root.offsetHeight;
         model.clearStatus();
         setCustomOpen(false);
         setPage(next);
@@ -1406,7 +1445,7 @@ export function Manager({ model, modalProps, dialog }: ManagerProps) {
             }}>
             <header {...(settings || table ? backdrop : undefined)}>
                 <h1 id="vc-sw-title"><BrandIcon />Stream Manager</h1>
-                <nav aria-label="Stream Manager pages">
+                <nav aria-label="Stream Manager pages" data-sw-page={page}>
                     {mainPages.map(name => (
                         <button key={name} title={name} aria-label={name} aria-pressed={name === page} onClick={() => select(name)}>
                             <svg aria-hidden="true" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinejoin="round" strokeLinecap="round">

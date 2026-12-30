@@ -54,7 +54,11 @@ For Stream Manager changes, run `node scripts/check.mjs --appearance` on Windows
 
 Switch between **Streams** and **Layouts** using the same header. Check that **Custom layouts** starts closed even with saved layouts and defaults. Expand it, check the spacing on all four sides, then open and close **Settings**. The list should stay open. Use **Streams** or **Escape** to go back and check that a fresh visit starts closed. Before a call, verify the two large previews and compare a saved split and camera overlay with their miniature window positions and pins.
 
+Switch tabs quickly in both directions. Check that the purple highlight settles over the selected tab, the panel resizes smoothly and the smaller previews keep their 16:9 proportions. Repeat with Windows animation effects disabled. Tab changes should be immediate.
+
 In the percentage editor, check that the blurred header ignores clicks and that Tab and Shift+Tab stay in the active controls. Check **Undo placement**, then use **×** or **Escape** to return to Layouts and try Settings again.
+
+From **Streams**, dismiss the manager by clicking the dimmed background, using **×** and pressing **Escape**. It should disappear immediately and stay open if you reopen it during Discord’s exit animation. Check that the first dismissal closes Settings and that an unfinished design still prompts before discard.
 
 Before joining a call, check that the map shows each detected display and its usable dimensions. Choose **Find displays** and verify the order. The screens should have no placement actions until video is available. Start a layout draft, open **Settings** and check that **General** opens beside the seven categories. Try the arrow keys and a switch. Press **Escape** and verify the draft survives, focus returns to the cog and the switch keeps its new value. Restore the original value.
 

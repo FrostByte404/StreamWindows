@@ -16,7 +16,7 @@ const base = "<!doctype html><meta charset=utf-8><style>*{box-sizing:border-box}
 
 // Layout effects need a mounted tree. Copying HTML into Chromium never runs
 // React cleanup, and scrollIntoView can return a Promise in a real browser.
-test("layout editor survives native scrolling, slot changes and unmount", async t => {
+async function mountManager(t, browserOptions = {}) {
     const tools = createRequire(resolve(process.env.STREAMWINDOWS_TEST_ROOT || ".", "package.json"));
     const dom = resolve(process.env.STREAMWINDOWS_DOM_ROOT || ".", "node_modules");
     const { outputFiles } = await tools("esbuild").build({
@@ -91,7 +91,7 @@ test("layout editor survives native scrolling, slot changes and unmount", async 
             };
         ` }
     });
-    const browser = await chromium.launch({ args: ["--mute-audio"] });
+    const browser = await chromium.launch({ args: ["--mute-audio"], ...browserOptions });
     t.after(() => browser.close());
     const page = await browser.newPage();
     await page.route("**/*", route => route.abort());
@@ -99,9 +99,100 @@ test("layout editor survives native scrolling, slot changes and unmount", async 
     page.on("pageerror", e => errors.push(e.message));
     await page.setContent(base + "<style>" + css + "</style><main style='pointer-events:none'></main>");
     await page.addScriptTag({ content: outputFiles[0].text });
+    await page.getByRole("dialog").waitFor();
+    return { page, errors };
+}
+
+test("tab motion follows selection, reverses on rapid clicks and respects reduced motion", async t => {
+    const { page, errors } = await mountManager(t, { ignoreDefaultArgs: ["--hide-scrollbars"] });
+    await page.setViewportSize({ width: 1280, height: 960 });
+    // Discord can still be scaling its own modal when the first tab is clicked.
+    await page.locator("main").evaluate(n => n.style.transform = "scale(.85)");
+    const panel = page.getByRole("dialog");
+    const settle = () => panel.evaluate(async el => {
+        await Promise.allSettled(el.getAnimations({ subtree: true }).map(a => a.finished));
+    });
+    await settle();
+    const start = await panel.boundingBox();
+    const mid = await panel.evaluate(async el => {
+        const nav = el.querySelector("nav");
+        const [streams, layouts] = nav.querySelectorAll("button");
+        layouts.click();
+        await Promise.resolve();
+        const section = el.querySelector("section");
+        const animations = el.getAnimations({ subtree: true });
+        for (const a of animations) {
+            a.pause();
+            a.currentTime = a.effect.getTiming().duration / 2;
+        }
+        const rect = el.getBoundingClientRect();
+        return {
+            label: section.getAttribute("aria-label"), count: el.querySelectorAll("section").length,
+            travel: layouts.offsetLeft - streams.offsetLeft,
+            x: new DOMMatrix(getComputedStyle(nav, "::before").transform).m41,
+            opacity: Number(getComputedStyle(section).opacity), height: rect.height, width: section.clientWidth
+        };
+    });
+    assert.equal(mid.label, "Layouts");
+    assert.equal(mid.count, 1);
+    assert.ok(mid.x > 0 && mid.x < mid.travel, "The active highlight should glide between buttons");
+    assert.ok(mid.opacity > 0 && mid.opacity < 1, "The new page fades in");
+    const lastHeight = await panel.evaluate(el => {
+        const animations = el.getAnimations({ subtree: true });
+        for (const a of animations) a.currentTime = a.effect.getTiming().duration - 1;
+        const height = el.getBoundingClientRect().height;
+        for (const a of animations) a.finish();
+        return height;
+    });
+    const end = await panel.boundingBox();
+    assert.equal(mid.width, await panel.locator("section").evaluate(n => n.clientWidth),
+        "A transient scrollbar shifted the layout during expansion");
+    assert.ok((mid.height - start.height) * (mid.height - end.height) < 0, "The panel height should ease between sizes");
+    assert.ok(Math.abs(lastHeight - end.height) < 1, "The panel jumped as the tab animation ended");
+    await page.locator("main").evaluate(n => n.style.transform = "");
+    for (const width of [1280, 836, 800, 784, 768, 767, 696, 480, 340]) {
+        await page.setViewportSize({ width, height: 960 });
+        const clearance = await panel.locator("h1").evaluate(title => {
+            const text = document.createRange();
+            text.selectNodeContents(title.lastChild);
+            const box = text.getBoundingClientRect();
+            const nav = title.nextElementSibling.getBoundingClientRect();
+            return nav.top >= box.bottom || nav.left - box.right >= 8;
+        });
+        assert.ok(clearance, "The tabs crowd the manager title at " + width);
+        assert.ok(await panel.locator("nav").evaluate(nav => {
+            const [left, right] = [...nav.querySelectorAll("button")].map(b => b.getBoundingClientRect());
+            const highlight = getComputedStyle(nav, "::before");
+            return Math.abs(new DOMMatrix(highlight.transform).m41 - (right.left - left.left)) < 1
+                && Math.abs(parseFloat(highlight.width) - right.width) < 1
+                && Math.abs(parseFloat(highlight.height) - right.height) < 1;
+        }), "Active highlight fits the Layouts tab at " + width);
+    }
+    await page.setViewportSize({ width: 1280, height: 960 });
+    await panel.evaluate(async el => {
+        const [streams, layouts] = el.querySelectorAll("nav button");
+        for (const tab of [streams, layouts, streams]) {
+            tab.click();
+            await new Promise(requestAnimationFrame);
+        }
+    });
+    await settle();
+    assert.equal(await panel.locator("nav [aria-pressed=true]").innerText(), "Streams");
+    assert.ok(Math.abs((await panel.boundingBox()).height * .85 - start.height) < 1);
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await page.getByRole("button", { name: "Layouts", exact: true }).press("Enter");
+    assert.equal(await panel.locator("section").getAttribute("aria-label"), "Layouts");
+    assert.equal(await panel.evaluate(el => el.getAnimations({ subtree: true }).length), 0);
+    await page.setViewportSize({ width: 340, height: 480 });
+    await page.locator("summary").first().click();
+    assert.ok(await panel.locator("section").evaluate(n => n.scrollHeight > n.clientHeight && n.scrollTop > 0));
+    assert.deepEqual(errors, []);
+});
+
+test("layout editor survives native scrolling, slot changes and unmount", async t => {
+    const { page, errors } = await mountManager(t);
     const click = name => page.getByRole("button", { name, exact: true }).click({ timeout: 3000 });
     const selected = page.getByLabel("Selected slot");
-    await page.getByRole("dialog").waitFor();
     assert.ok(await page.getByRole("dialog").evaluate(n => n === document.activeElement));
     await page.keyboard.press("Shift+Tab");
     assert.equal(await page.evaluate(() => document.activeElement.textContent), "Find displays");
@@ -417,7 +508,7 @@ test("idle monitor map fits the panel and leaves the layout actions reachable", 
     }
 });
 
-test("layout cards show full-size previews and saved positions before a call", async t => {
+test("layout cards show centered three-quarter previews and full saved positions before a call", async t => {
     const c = await call(t, { shares: [] });
     c.click("Design a layout");
     c.input(c.doc.querySelector('[aria-label="Design name"]'), "Even split");
@@ -429,7 +520,7 @@ test("layout cards show full-size previews and saved positions before a call", a
     const html = snapshot(c.doc.querySelector("#vc-stream-windows-manager"));
     await page.setContent(base + "<style>" + css + "</style><main>" + html + "</main>");
     const sizes = await page.locator(".vc-sw-pair-art").evaluateAll(nodes => nodes.map(n => [n.offsetWidth, n.offsetHeight]));
-    assert.deepEqual(sizes, [[412, 231], [412, 231]]);
+    assert.deepEqual(sizes, [[309, 174], [309, 174]]);
     const saved = page.getByRole("group", { name: "Even split" });
     assert.equal(await saved.count(), 1);
     const frames = await saved.locator(".vc-sw-saved-map span").evaluateAll(nodes => nodes.map(n => n.getBoundingClientRect().toJSON()));
@@ -438,6 +529,15 @@ test("layout cards show full-size previews and saved positions before a call", a
     assert.ok(Math.abs(frames[0].right - frames[1].left) <= 1 && frames[0].top === frames[1].top);
     for (const width of [1280, 696, 480, 340]) {
         await page.setViewportSize({ width, height: 720 });
+        for (const art of await page.locator(".vc-sw-pair-art").all()) {
+            assert.ok(await art.evaluate(n => {
+                const box = n.getBoundingClientRect(), card = n.closest(".vc-sw-card");
+                const bounds = card.getBoundingClientRect();
+                const inner = card.clientWidth - parseFloat(getComputedStyle(card).paddingInlineStart) * 2;
+                return Math.abs(box.left + box.right - bounds.left - bounds.right) < 1
+                    && Math.abs(box.width - inner * .75) < 1 && Math.abs(box.height - box.width * 9 / 16) < 1;
+            }), "Centered 16:9 layout preview at " + width);
+        }
         assert.ok(await page.locator("section").evaluate(el => el.scrollWidth <= el.clientWidth + 1), "Layout overflow at " + width);
         for (const name of ["Apply", "Edit / rename", "Duplicate", "Export", "Update", "Delete"])
             await saved.getByRole("button", { name, exact: true }).click({ trial: true, timeout: 1500 });
@@ -645,7 +745,7 @@ test("manager fits the panel and floating controls leave unused video clickable"
         const cards = sheet.querySelector(".vc-sw-pairs").getBoundingClientRect();
         return [box.width, box.height, box.y - root.y, cards.width, cards.height, cards.y - box.y].map(Math.round);
     });
-    assert.deepEqual(layout, [931, 572, 68, 891, 413, 73], "Full-width Layouts tab with 16:9 previews");
+    assert.deepEqual(layout, [931, 514, 68, 891, 355, 73], "Full-width Layouts tab with 16:9 previews");
     c.click("Streams");
     const fullyVisible = selector => page.locator(selector).evaluateAll(nodes => {
         const { top, bottom } = document.querySelector("section").getBoundingClientRect();
@@ -969,7 +1069,7 @@ test("Studio and Cinema design references · disconnected manager and fictional 
         // Measurements taken from Studio + Cinema at 1 CSS pixel per pixel, before its gallery zoom.
         const sheet = name.startsWith("settings-") ? ".vc-sw-settings" : "section";
         const size = {
-            streams: [931, 596], builtins: [931, 572], editor: [680, 490],
+            streams: [931, 596], builtins: [931, 514], editor: [680, 490],
             "settings-general": [760, 446], "settings-appearance": [760, 446],
             "settings-windows": [760, 450], "settings-automation": [760, 450],
             "settings-audio": [760, 446], "settings-shortcuts": [760, 515], "settings-advanced": [760, 446]

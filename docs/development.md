@@ -211,6 +211,7 @@ The bare command skips tests when optional inputs are absent. For manual runs, p
 | `STREAMWINDOWS_TEST131B` | `dfa94bd` | Second v1.3.1 Windows candidate, before the idle monitor map and Settings panel |
 | `STREAMWINDOWS_TEST131C` | `596ecc2` | Third v1.3.1 Windows candidate, before the Layouts header lock and saved previews |
 | `STREAMWINDOWS_TEST131D` | `f36fc2e` | Fourth v1.3.1 Windows candidate, with saved previews in a separate Layouts panel |
+| `STREAMWINDOWS_TEST131E` | `53f8648` | Fifth v1.3.1 Windows candidate, with the first inline Layouts tab |
 | `STREAMWINDOWS_PREVIEW` | `eb6b2df` | Original v1.1.1 test build |
 
 Tests simulate Discord stores, windows, React hooks, button presses and portals. They cannot verify compatibility with a live call.

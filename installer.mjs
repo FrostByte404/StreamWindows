@@ -322,6 +322,12 @@ const layouts131 = new Map([
     ["style.css","1eb1a33328c2842fbd371f2605cbc8d8401174051fdcfec659c82f3118e1da06"],
     ["ui.tsx","8c22a04a9e7f1b0bbf3b11470e4e1f42c638f99fe00d6f89d2d5f18badaca588"]
 ]);
+// The first inline Layouts tab (53f8648), before the smaller previews and motion.
+const tabs131 = new Map([
+    ...layouts131,
+    ["style.css","ceb8559b6ab757ed108c25718f8e82e5fadb004a6dc5a81fcc0b071764ec55ee"],
+    ["ui.tsx","6c12ca65aae368434f685d3e5d747dfbd0bced15d28fc28af0647b1e21bf9476"]
+]);
 const preview112b = new Map([
     ["index.ts", "b5fa602ee0569b3621f904fa2148f9171aca405037f7e5a4ff8ee1745dc0dcf5"],
     ["layout.ts", "a112e736fa86299400c501f1e5fc0bba5dc5a3d49e1d0fba0f04a1e3942e34f9"],
@@ -447,6 +453,7 @@ const previews111 = [preview111, preview111b, preview111c, preview111d, preview1
 // New releases need one entry here. Keep the original labels for saved backups.
 export const currentVersion = "1.3.1";
 const releases = new Map([
+    ["1.3.1-rc5", tabs131],
     ["1.3.1-rc4", layouts131],
     ["1.3.1-rc3", studio131],
     ["1.3.1-rc2", menu131],
@@ -733,19 +740,16 @@ export function verifyRenderer(name, dist, action = "install") {
     if (!build) throw unexpected();
     const version = build.label.split("-")[0].replaceAll(".", "\\.");
     const edgeMoves = bundle.includes("alignStreamWindowEdges");
-    const standby = bundle.includes("vc-sw-standby");
-    const layoutSheet = bundle.includes("data-layout-sheet");
-    const layoutTab = bundle.includes("vc-sw-layouts");
+    // Each 1.3.1 candidate added one marker. Reject missing and out-of-order markers.
+    const stage = ["snapshot131rc1", "snapshot131rc2", "snapshot131rc3", "snapshot131rc4", "snapshot131rc5", "install"].indexOf(action);
+    const features = [edgeMoves, bundle.includes("vc-sw-standby"), bundle.includes("data-layout-sheet"),
+        bundle.includes("vc-sw-layouts"), bundle.includes("data-sw-page")];
     if (!grip || !manager || !new RegExp("StreamWindows " + version + "(?![.\\d])").test(bundle)
         || natives.size !== 1 || !natives.has("SW_NATIVE_" + build.marker)
         || renderers.size !== 1 || !renderers.has("SW_RENDERER_" + build.marker)
         || bundle.includes("supportsStreamWindowSplit") !== helper.includes("supportsStreamWindowSplit")
         || edgeMoves !== helper.includes("alignStreamWindowEdges")
-        || (action === "install" && (!edgeMoves || !standby || !layoutSheet || !layoutTab))
-        || (action === "snapshot131rc1" && (edgeMoves || standby || layoutSheet || layoutTab))
-        || (action === "snapshot131rc2" && (!edgeMoves || standby || layoutSheet || layoutTab))
-        || (action === "snapshot131rc3" && (!edgeMoves || !standby || layoutSheet || layoutTab))
-        || (action === "snapshot131rc4" && (!edgeMoves || !standby || !layoutSheet || layoutTab))
+        || (stage >= 0 && features.some((present, i) => present !== (i < stage)))
         || (build.idle !== undefined && bundle.includes("data-sw-idle") !== build.idle))
         throw unexpected();
 }

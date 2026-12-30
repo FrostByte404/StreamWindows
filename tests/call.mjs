@@ -93,7 +93,16 @@ export async function call(t, { shares = ["11"], cameras = [], audio = "gain", h
             modal.render(element);
             return "sw";
         },
-        closeModal() { modal.render(null); dialog.onCloseCallback(); dialog = undefined; },
+        closeModal() {
+            const closing = dialog;
+            dialog = undefined;
+            function finish() {
+                if (!dialog) modal.render(null);
+                closing.onCloseCallback();
+            }
+            if (state.modalExitDelay) main.setTimeout(finish, state.modalExitDelay);
+            else finish();
+        },
         definePluginSettings: opts => ({ store: Object.fromEntries(Object.entries(opts).map(([k, v]) => [k, v.default])) }),
         findGroupChildrenByChildId: (id, list) => list.find(x => x.props.id === id),
         showNotification: async ({ body }) => { state.notifications.push(body); },

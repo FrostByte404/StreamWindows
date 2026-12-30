@@ -12,7 +12,7 @@ import { checkLayers, clearLayers, inlineHosts, inlineObserver, scanInline, stop
 import { account, applyBehavior, behavior, closeProfile, type Command, currentAccount, defaults, flushOpacity, generation, keyLabel, labels, loadProfile, options, persist, type Preset, profile, readOnly, ready, setOpacity, settings } from "./profiles";
 import { cancelLater, clearStatus, clearTimers, disableRuntime, enabled, failures, feedback, invalidate, later, managerKey, notify, resetPulse, revision, safely, scheduleSync, setManagerKey, startRuntime, status, subscribe } from "./runtime";
 import { binding, handleShortcut } from "./shortcuts";
-import { Manager } from "./ui";
+import { Manager, type ManagerDialog } from "./ui";
 import { cameraGapUntil, incompleteCameras, resetVideo, titleFor, voiceChannel, watched } from "./video";
 import { bar, borderlessCSS, bounds, clearReturning, desktop, detached, dispatch, getWindow, grip, type LayoutRequest, liveDocument, measureScreens, nativeWindows, pending, pinned, planned, poppedOut, returning, sameValues, storedWindow, tracked, windowArea } from "./windowState";
 import { afterFirstMeasurement, applyToWindow, cancelledOpens, cancelOpening, cancelTiling, closedShares, createOpener, historySaves, initialGrid, openOnDisplay, previousWatchClosing, queueTile, refreshWindows, releaseWindows, resetWindows, returnTargets, tileWindows, trackWindows, undoPending, unmountedWindows, untrack, waitForMount, windowActions } from "./windows";
@@ -753,12 +753,16 @@ function showManager() {
     const session = ++managerSession;
     // Only user-initiated closes go through the draft prompt. Shutdown
     // and account changes must still tear down the old session directly.
-    const dialog: { confirm?: () => void; close(): void; } = {
-        close() { if (session === managerSession && managerKey) closeManager(); }
+    const dialog: ManagerDialog = {
+        close() {
+            if (session !== managerSession || !managerKey) return;
+            closeManager();
+            dialog.dismiss?.();
+        }
     };
     const requestClose = () => (dialog.confirm ?? dialog.close)();
     const key: string = openModal(props => React.createElement(Manager, {
-        modalProps: { ...props, onClose: requestClose }, model, dialog
+        key: session, modalProps: { ...props, onClose: requestClose }, model, dialog
     }), {
         onCloseRequest: requestClose,
         onCloseCallback() {

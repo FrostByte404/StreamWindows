@@ -808,6 +808,7 @@ function renderHarness(f) {
     const runtime={jsx,jsxs:jsx,Fragment:"fragment"};
     const hooks={
         useEffect(){}, // The two-document React test runs effects and verifies cleanup.
+        useLayoutEffect(){},
         useRef(current){return {current};},
         useMemo(fn){return fn();},
         useSyncExternalStore(_subscribe,read){return read();},

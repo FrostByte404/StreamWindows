@@ -4772,6 +4772,45 @@ test("simulated call · Settings dialog opens on General and restores focus and 
     assert.equal(manager(c), null, "Stopping with Settings over a draft closes both layers");
 });
 
+for (const via of ["backdrop", "close button", "Escape", "discard"]) test("simulated call · manager disappears before Discord finishes its exit via " + via, async t => {
+    const c = await call(t);
+    c.close();
+    const opener = c.doc.body.appendChild(c.doc.createElement("button"));
+    opener.focus();
+    c.key("KeyM");
+    c.state.modalExitDelay = 1000;
+    const first = manager(c);
+    c.click("Layouts");
+    if (via === "discard") {
+        c.click("Design layout");
+        c.input(layoutField(c, "Design name"), "Draft");
+        c.click("Settings");
+        c.close();
+        assert.equal(layoutField(c, "Design name").value, "Draft");
+        c.close();
+        assert.ok(first.isConnected, "The discard prompt must stay usable");
+        c.click("Discard and close");
+    } else {
+        if (via === "backdrop") c.close();
+        if (via === "close button") c.click("Close Stream Manager");
+        if (via === "Escape") {
+            c.key("Escape", first);
+            assert.ok(first.querySelector('section[aria-label="Streams"]'));
+            c.key("Escape", first);
+        }
+    }
+    assert.ok(!first.isConnected, "Do not wait for Discord to remove the outgoing modal");
+    assert.equal(c.doc.activeElement, opener, "Closing should restore focus to the opener");
+    c.state.modalExitDelay = 0;
+    c.key("KeyM");
+    const next = manager(c);
+    assert.ok(next?.querySelector('section[aria-label="Streams"]'));
+    await c.advance(1100);
+    assert.equal(manager(c), next, "An old close callback must not dismiss the reopened manager");
+    c.close();
+    assert.equal(manager(c), null);
+});
+
 test("simulated call · compact navigation and labelled switches preserve dependent choices", async t => {
     const c = await call(t);
     c.settings({ borderless: false, compactBar: true, floating: false });
@@ -4874,6 +4913,7 @@ test("simulated call · Layouts is an inline page and starts collapsed even with
         assert.equal(manager(c), root);
         assert.equal(root.querySelector("header"), header);
         assert.ok(!header.hasAttribute("inert"), "The Layouts tab leaves the manager toolbar active");
+        assert.equal(header.querySelector("nav").dataset.swPage, "Layouts");
         assert.equal(header.querySelector('[aria-pressed="true"]').textContent, "Layouts");
         assert.equal(root.querySelector(".vc-sw-underlay, .vc-sw-map"), null);
         assert.equal(custom().open, false);
@@ -4888,6 +4928,7 @@ test("simulated call · Layouts is an inline page and starts collapsed even with
         assert.ok(custom().open);
         assert.match(custom().textContent, /My layout/);
         c.click("Streams");
+        assert.equal(header.querySelector("nav").dataset.swPage, "Streams");
         assert.ok(root.querySelector(".vc-sw-map"));
     }
 });
