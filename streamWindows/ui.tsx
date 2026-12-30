@@ -210,14 +210,15 @@ function VideoStats({ model, tile, w }: StreamProps & { w?: Window; }) {
     React.useEffect(() => {
         const owner = line.current?.ownerDocument.defaultView;
         const page = line.current?.closest("section");
-        if (!owner || line.current?.closest(".vc-sw-underlay")) return;
+        if (!owner || !page || line.current?.closest(".vc-sw-underlay")) return;
         let previous: { video: HTMLVideoElement; frames: number; time: number; } | undefined;
-        function sample() {
+        function sample(tick?: VideoTick) {
             const before = previous;
             previous = undefined;
-            if (!owner || owner.document.hidden || page?.hasAttribute("inert") || !model.active) return setText(unavailable);
+            if (!owner || !tick || !model.active) return setText(unavailable);
             const doc = w && model.liveDocument(w);
-            const video = w ? doc && popoutVideo(doc) : inlineVideo(owner.document.querySelectorAll<HTMLElement>(tileSelector), tile, "stats");
+            const video = w ? doc && popoutVideo(doc) :
+                inlineVideo(tick.tiles ??= owner.document.querySelectorAll<HTMLElement>(tileSelector), tile, "stats");
             if (!video || video.readyState < 2 || !video.videoWidth || !video.videoHeight || video.ended)
                 return setText(unavailable);
             const size = video.videoWidth + " × " + video.videoHeight;
@@ -226,7 +227,7 @@ function VideoStats({ model, tile, w }: StreamProps & { w?: Window; }) {
             try {
                 const { totalVideoFrames, droppedVideoFrames } = video.getVideoPlaybackQuality();
                 const frames = totalVideoFrames - droppedVideoFrames;
-                const time = owner.performance.now();
+                const time = tick.now;
                 if (Number.isFinite(frames) && frames > 0) {
                     if (before?.video === video && frames >= before.frames && time > before.time)
                         rate = String(Math.round(1000 * (frames - before.frames) / (time - before.time)));
@@ -235,9 +236,7 @@ function VideoStats({ model, tile, w }: StreamProps & { w?: Window; }) {
             } catch { /* Some playback paths expose dimensions only. */ }
             setText(size + " · " + rate + " FPS");
         }
-        sample();
-        const timer = owner.setInterval(sample, 1000);
-        return () => owner.clearInterval(timer);
+        return watchStats(page, sample);
     }, [model, tile.key, tile.participantId, w]);
     return <small ref={line} className="vc-sw-stats" data-unavailable={text === unavailable || undefined}
         title={text === unavailable ? "Try grid view or pop out the video to check playback." : "Video resolution and playback rate: " + text}>
@@ -301,13 +300,12 @@ function WebcamArt() {
 // and share one timer across the visible previews in a manager.
 const previewFPS = 30;
 type PreviewFrame = { video: HTMLVideoElement; count: number | undefined; };
-type PreviewTick = {
+type VideoTick = {
     now: number;
-    frames: Map<Window | string, PreviewFrame | undefined>;
+    frames?: Map<Window | string, PreviewFrame | undefined>;
     tiles?: NodeListOf<HTMLElement>;
 };
-type Paint = (tick: PreviewTick) => void;
-const previews = new WeakMap<Window, { paints: Set<Paint>; timer: number; }>();
+type Sample = (tick?: VideoTick) => void;
 
 function previewFrame(video?: HTMLVideoElement): PreviewFrame | undefined {
     if (!video || video.paused || video.ended || video.readyState < 2 || !video.videoWidth || !video.videoHeight) return;
@@ -320,36 +318,58 @@ function previewFrame(video?: HTMLVideoElement): PreviewFrame | undefined {
     return { video, count };
 }
 
-function watchPreview(owner: Window, paint: Paint) {
-    let loop = previews.get(owner);
-    if (!loop) {
-        const paints = new Set<Paint>();
-        const interval = 1000 / previewFPS;
-        let due = owner.performance.now();
-        // Use a clock deadline so rounding to whole milliseconds doesn't accumulate.
-        function schedule(now: number) {
-            due += interval;
-            if (due <= now) due = now + interval; // Skip missed frames after a stall.
-            return owner.setTimeout(tick, Math.ceil(due - now));
-        }
+// One clock per manager page and cadence. A tick owns the DOM lookup and
+// frame cache so no video references are retained between shared samples.
+function videoSampler(interval: number) {
+    const pages = new WeakMap<HTMLElement, ReturnType<typeof start>>();
+    function start(page: HTMLElement) {
+        const doc = page.ownerDocument, owner = doc.defaultView!;
+        const listeners = new Set<Sample>();
+        let timer: number | undefined;
+        let due = 0;
         function tick() {
+            if (!listeners.size) return;
             const now = owner.performance.now();
-            state.timer = schedule(now);
-            const batch: PreviewTick = { now, frames: new Map() };
-            for (const draw of paints) draw(batch);
+            const batch = doc.hidden || page.hasAttribute("inert") ? undefined : { now };
+            if (batch) {
+                // Keep the fractional frame deadline but skip missed ticks after a stall.
+                due += interval;
+                if (due <= now) due = now + interval;
+                timer = owner.setTimeout(tick, Math.ceil(due - now));
+            }
+            for (const sample of listeners) sample(batch);
         }
-        const state = { paints, timer: schedule(due) };
-        loop = state;
-        previews.set(owner, loop);
+        function resume() {
+            owner.clearTimeout(timer);
+            due = owner.performance.now();
+            tick();
+        }
+        const observer = new owner.MutationObserver(resume);
+        observer.observe(page, { attributes: true, attributeFilter: ["inert"] });
+        doc.addEventListener("visibilitychange", resume);
+        return {
+            subscribe(sample: Sample) {
+                listeners.add(sample);
+                if (listeners.size === 1) resume();
+                else sample(doc.hidden || page.hasAttribute("inert") ? undefined : { now: owner.performance.now() });
+                return () => {
+                    if (!listeners.delete(sample) || listeners.size) return;
+                    owner.clearTimeout(timer);
+                    observer.disconnect();
+                    doc.removeEventListener("visibilitychange", resume);
+                    pages.delete(page);
+                };
+            }
+        };
     }
-    loop.paints.add(paint);
-    paint({ now: owner.performance.now(), frames: new Map() });
-    return () => {
-        if (!loop.paints.delete(paint) || loop.paints.size) return;
-        owner.clearTimeout(loop.timer);
-        previews.delete(owner);
+    return (page: HTMLElement, sample: Sample) => {
+        let clock = pages.get(page);
+        if (!clock) pages.set(page, clock = start(page));
+        return clock.subscribe(sample);
     };
 }
+const watchStats = videoSampler(1000);
+const watchPreview = videoSampler(1000 / previewFPS);
 
 function Thumbnail({ model, w, camera, cool, inline }: Props & { w?: Window; camera?: boolean; cool: boolean; inline?: Tile; }) {
     const canvas = React.useRef<HTMLCanvasElement>(null);
@@ -359,9 +379,9 @@ function Thumbnail({ model, w, camera, cool, inline }: Props & { w?: Window; cam
         const owner = target?.ownerDocument.defaultView;
         const key = w ?? inline?.participantId;
         const page = target?.closest("section");
-        if (!target || !owner || !key || (w && !doc) || target.closest(".vc-sw-underlay")) return;
+        if (!target || !owner || !page || !key || (w && !doc) || target.closest(".vc-sw-underlay")) return;
         let stop: (() => void) | undefined;
-        let active = true, visible = !owner.IntersectionObserver;
+        let active = true;
         let previous: PreviewFrame | undefined;
         let settleAt = Infinity;
         const clear = () => {
@@ -370,10 +390,11 @@ function Thumbnail({ model, w, camera, cool, inline }: Props & { w?: Window; cam
             target.hidden = true;
             target.width = 320; // Reset the backing buffer too.
         };
-        const paint = (tick: PreviewTick) => {
-            if (!model.active || page?.hasAttribute("inert") || !target.isConnected || (w && model.liveDocument(w) !== doc)) return clear();
+        const paint = (tick?: VideoTick) => {
+            if (!tick || !model.active || !target.isConnected || (w && model.liveDocument(w) !== doc)) return clear();
             try {
-                const { frames, now } = tick;
+                const frames = tick.frames ??= new Map();
+                const { now } = tick;
                 if (!frames.has(key)) {
                     const video = doc ? popoutVideo(doc) : inline &&
                         inlineVideo(tick.tiles ??= owner.document.querySelectorAll<HTMLElement>(tileSelector), inline, "preview");
@@ -399,8 +420,8 @@ function Thumbnail({ model, w, camera, cool, inline }: Props & { w?: Window; cam
                 target.hidden = false;
             } catch { clear(); }
         };
-        const update = () => {
-            if (visible && !owner.document.hidden) stop ??= watchPreview(owner, paint);
+        const update = (visible: boolean) => {
+            if (visible) stop ??= watchPreview(page, paint);
             else {
                 stop?.();
                 stop = undefined;
@@ -409,15 +430,12 @@ function Thumbnail({ model, w, camera, cool, inline }: Props & { w?: Window; cam
         };
         const observer = owner.IntersectionObserver && new owner.IntersectionObserver(entries => {
             if (!active) return;
-            visible = entries[entries.length - 1].isIntersecting;
-            update();
+            update(entries[entries.length - 1].isIntersecting);
         });
         if (target.parentElement) observer?.observe(target.parentElement);
-        owner.document.addEventListener("visibilitychange", update);
-        update();
+        if (!observer) update(true);
         return () => {
             active = false;
-            owner.document.removeEventListener("visibilitychange", update);
             observer?.disconnect();
             stop?.();
             clear();
@@ -535,8 +553,8 @@ function MoreActions({ name, index, children }: { name: string; index: number; c
         const track = () => {
             observer?.disconnect();
             if (!menu.matches(":popover-open")) return;
-            observer = new Observer(([entry]) => {
-                if (entry.intersectionRatio >= .5 || !menu.matches(":popover-open")) return;
+            observer = new Observer((entries, source) => {
+                if (source !== observer || entries[entries.length - 1].intersectionRatio >= .5 || !menu.matches(":popover-open")) return;
                 menu.hidePopover();
                 if (button === button.ownerDocument.activeElement)
                     button.closest<HTMLElement>('[role="dialog"]')?.focus({ preventScroll: true });

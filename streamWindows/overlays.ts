@@ -148,7 +148,6 @@ export function layerCounts() {
 
 // Discord can replace the entire call layout without changing the RTC
 // participants. Follow media mounts independently of the store updates.
-const callTile = "[data-call-tile],[data-selenium-video-tile]";
 const callView = '[class*="callContainer_"],[class*="videoGrid_"],[class*="pictureInPictureVideo_"]';
 const videoFrame = '[class*="tile_"],[class*="tileSizer_"],[class*="videoWrapper_"]';
 let inlineIds = new Set<string>();
@@ -160,7 +159,8 @@ export function scanInline() {
     const hosts = new Set<HTMLElement>();
     const full = document.fullscreenElement;
     for (const media of document.querySelectorAll("video,canvas")) {
-        let host = media.closest<HTMLElement>(callTile);
+        // Discord can nest a generic call wrapper inside a participant tile.
+        let host = media.closest<HTMLElement>("[data-selenium-video-tile]") ?? media.closest<HTMLElement>("[data-call-tile]");
         if (!host) {
             // Focused views can omit the tile attributes. Keep this fallback
             // inside call UI so a chat attachment cannot gain controls.
@@ -170,7 +170,7 @@ export function scanInline() {
             if (!host || !scope.contains(host)) host = media.parentElement;
         }
         if (!host) continue;
-        const owner = host.getAttribute("data-selenium-video-tile");
+        const owner = host.getAttribute("data-selenium-video-tile") || host.getAttribute("data-call-tile");
         if (owner && !inlineIds.has(owner)) continue;
         // The browser only paints descendants of the fullscreen element.
         if (full && full !== media && full.contains(media) && !full.contains(host) && full instanceof HTMLElement)

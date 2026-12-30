@@ -348,6 +348,54 @@ for (const lag of [0, 40, 66, 180, 300]) test("regression131 · last slide reach
     assert.equal(draws.length, settled, "An idle slide stops repainting");
 });
 
+test("audit131 · previews use the latest intersection and sleep behind Settings", async t => {
+    const c = await call(t, { cameras: [camera] });
+    const owner = c.doc.defaultView, callbacks = [];
+    owner.IntersectionObserver = class {
+        constructor(callback) { callbacks.push(callback); }
+        observe() {}
+        disconnect() {}
+    };
+    c.click("Layouts");
+    for (const callback of callbacks) callback([{ isIntersecting: false }, { isIntersecting: true }]);
+    const timer = t.mock.method(owner, "setTimeout");
+    const frames = () => timer.mock.calls.filter(x => x.arguments[1] <= 34).length;
+    await c.advance(240);
+    assert.ok(frames() >= 6);
+    c.click("Settings");
+    await c.advance(100);
+    const covered = frames();
+    await c.advance(500);
+    assert.equal(frames(), covered);
+    c.click("Close Settings");
+    await c.advance(250);
+    assert.ok(frames() > covered);
+});
+
+test("audit131 · inline statistics share one document scan per second", async t => {
+    const c = await call(t, { shares: ["11", "12", "13", "14"], cameras: [camera] });
+    const query = t.mock.method(c.doc, "querySelectorAll");
+    const reads = () => query.mock.calls.filter(call => call.arguments[0].startsWith("[data-selenium-video-tile]")).length;
+    await c.advance(2100);
+    assert.equal(reads(), 2);
+    c.click("Settings");
+    await c.advance(2100);
+    assert.equal(reads(), 2);
+});
+
+test("audit131 · alternate call tile markers exclude self and unwatched participants", async t => {
+    const c = await call(t, { cameras: [camera] });
+    for (const id of [screen, camera, "self", "55", "66"]) {
+        const tile = c.inline(id);
+        delete tile.dataset.seleniumVideoTile;
+        tile.dataset.callTile = id;
+    }
+    await c.advance(100);
+    assert.ok(c.inline(screen).querySelector(".vc-sw-launch"));
+    assert.ok(c.inline(camera).querySelector(".vc-sw-launch"));
+    assert.equal(c.doc.querySelectorAll(".vc-sw-launch").length, 2);
+});
+
 test("regression131 · inline layout previews share one document scan per frame", async t => {
     const c = await call(t, { cameras: [camera] });
     c.click("Layouts");
