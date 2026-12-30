@@ -117,9 +117,13 @@ async function exercise() {
             show: false, frame: false, thickFrame: true, webPreferences: prefs
         } };
     });
+    let testingHover = visible;
     wc.on("did-create-window", (win, details) => {
         children.set(details.frameName, win);
         win.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
+        // A stationary desktop pointer can enter when the opening grid moves
+        // beneath it. Keep it separate from the two scripted pointer paths.
+        if (testingHover) win.setIgnoreMouseEvents(true);
         if (visible) win.showInactive();
     });
     await host.loadURL(url);
@@ -131,6 +135,8 @@ async function exercise() {
         await wc.executeJavaScript(read("renderer.js"));
         const keys = await run("start(" + visible + ")");
         const [stream, camera] = keys.map(key => children.get(key));
+        testingHover = false;
+        if (visible) for (const win of [stream, camera]) win.setIgnoreMouseEvents(false);
         assert.equal(children.size, 2);
         checkVisibility();
         passed("video");

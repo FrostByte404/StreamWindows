@@ -3267,6 +3267,41 @@ for (const remember of [false, true]) test("regression131 · Electron 44 reopens
     assert.ok(group.windows.every(win => !win.resizes.length), "No forwarded frame margins");
 });
 
+test("regression131 · applying a single slot leaves another pending restore alone", async t => {
+    const { c, frames } = await groupCall(t, 2);
+    c.settings({ remember: true });
+    c.click("Pop out all");
+    await c.advance(1200);
+    c.click("Tile windows");
+    await c.advance(6000);
+    c.click("Return all");
+    await c.advance(800);
+    const measured = delayFirstMeasurement(c, 2, 950);
+    c.click("Pop out all");
+    await c.advance(450);
+    measured();
+    applyTemplate(c, "Single");
+    await c.advance(8000);
+    assert.deepEqual(frames(), [[0, 0, 2560, 1392], [1280, 0, 1280, 1392]]);
+});
+
+test("regression131 · Apply waits for Chromium to publish the visible resize frame", async t => {
+    const { c, frames } = await groupCall(t, 2);
+    const open = c.desk.open;
+    c.desk.open = (...args) => {
+        const win = open(...args);
+        const rect = { x: 1020, y: 526, width: 520, height: 340 };
+        win.setBounds(rect);
+        Object.assign(win.w, { screenX: 0, screenY: 0, outerWidth: 520, outerHeight: 340 });
+        win.w.setTimeout(() => win.setBounds(rect), 220);
+        return win;
+    };
+    applyTemplate(c, "Side by side");
+    await c.advance(8000);
+    assert.match(layoutStatus(c), /Applied Test/);
+    assert.deepEqual(frames(), [[0, 0, 1280, 1392], [1280, 0, 1280, 1392]]);
+});
+
 for (const change of [1, 200]) test("regression131 · resize before fresh grid, width change " + change, async t => {
     const { c, windows, frames } = await freshGroup(t, 2, { wait: 300 });
     const before = windows[0].getBounds();

@@ -123,7 +123,14 @@ export type Opening = {
 };
 export const pending = new Map<string, Opening>();
 
-export const tracked = new Map<string, { tile: Tile; w: Window; doc: Document; syncFullscreen: () => void; dispose: (refresh?: boolean) => void; }>();
+export const tracked = new Map<string, {
+    tile: Tile;
+    w: Window;
+    doc: Document;
+    historyCancelled?: boolean;
+    syncFullscreen: () => void;
+    dispose: (refresh?: boolean) => void;
+}>();
 
 // These actions come from Discord's own call-tile menu. Never dispatch
 // STREAM_WATCH or request a second connection to a stream.

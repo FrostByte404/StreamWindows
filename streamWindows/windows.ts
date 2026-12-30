@@ -101,9 +101,10 @@ function watchWindow(tile: Tile, w: Window) {
     };
     const closing = () => save(true);
     if (remember) {
-        const original = rendererBounds(w), serial = tilingSerial;
+        const original = rendererBounds(w);
+        const canRestore = () => alive && !tracked.get(tile.key)?.historyCancelled && !settings.store.autoTile;
         const restore = (layout?: Layout) => {
-            if (!alive || serial !== tilingSerial || w.closed || fullScreen(w) || settings.store.autoTile) return;
+            if (!canRestore() || w.closed || fullScreen(w)) return;
             if (custom || !first || focusView?.originals.has(w)) return;
             const area = layout?.[tile.key];
             if (!valid(area) || !unchangedOpening(w, original) || displaced.has(w) || placements.has(w) || moves.has(w)) return;
@@ -114,7 +115,7 @@ function watchWindow(tile: Tile, w: Window) {
             if (screen) {
                 afterFirstMeasurement([tile], ready => {
                     const destination = currentDisplay(screen);
-                    if (alive && ready.length && destination && !settings.store.autoTile && !focusView && !displaced.has(w))
+                    if (canRestore() && ready.length && destination && !focusView && !displaced.has(w))
                         placeTile(w, area, destination);
                 }, undefined, "history");
                 return;
@@ -642,9 +643,9 @@ export function afterFirstMeasurement(tiles: Tile[], arrange: (ready: Tile[], pa
     // measurement timeout while a member of the group is still opening.
     const openDeadline = Date.now() + (openingMove ? lookupTimeout : openingTimeout);
     function check(remaining: number) {
-        // Auto-tile reschedules itself on arrival. It must not cancel an
-        // explicit destination unless the new layout includes this window.
-        if (!enabled || generation !== session || (!openingMove && serial !== tilingSerial)) return cancelled?.();
+        // A newer layout replaces the previous layout as a group. Explicit
+        // destinations and remembered positions belong to individual windows.
+        if (!enabled || generation !== session || (mode === "layout" && serial !== tilingSerial)) return cancelled?.();
         let opening = false;
         const ready: Tile[] = [];
         for (const [tile, request] of members) {
@@ -673,7 +674,8 @@ export function afterFirstMeasurement(tiles: Tile[], arrange: (ready: Tile[], pa
                 const doc = liveDocument(w), before = rendererBounds(w);
                 const placement = placements.get(w), move = moves.get(w);
                 observed.set(tile, { w, unchanged: () => liveDocument(w) === doc
-                    && (mode === "layout" ? sameArea(before, rendererBounds(w)) : unchangedOpening(w, before, openingMove))
+                    && (mode === "layout" && !provisional(before)
+                        ? sameArea(before, rendererBounds(w)) : unchangedOpening(w, before, openingMove))
                     && placements.get(w) === placement && moves.get(w) === move });
             }
             const entry = tracked.get(tile.key);
@@ -681,7 +683,7 @@ export function afterFirstMeasurement(tiles: Tile[], arrange: (ready: Tile[], pa
         }
         if (opening && Date.now() < openDeadline) later(() => check(remaining), 100);
         else if (remaining && (ready.length < observed.size || awaitingFirstMeasurement()
-            || (mode !== "layout" && frameRetries-- > 0 && ready.some(tile => refreshingFrame(observed.get(tile)!.w)))))
+            || (frameRetries-- > 0 && ready.some(tile => refreshingFrame(observed.get(tile)!.w)))))
             later(() => check(remaining - 1), 100);
         // Never move an unmounted document. A single-slot Apply must fail,
         // but a manual grid can still arrange the other ready windows.
@@ -739,7 +741,11 @@ export function queueTile() {
 }
 
 export function cancelTiling(claimed?: Iterable<Tile>) {
-    if (claimed) for (const tile of claimed) displayOpenings.delete(tile.key);
+    if (claimed) for (const tile of claimed) {
+        displayOpenings.delete(tile.key);
+        const entry = tracked.get(tile.key);
+        if (entry) entry.historyCancelled = true;
+    }
     tilingSerial++;
     cancelLater(layoutTimer);
     layoutTimer = undefined;

@@ -55,7 +55,7 @@ async function crossBar({ doc, w }) {
         if (!reachable()) throw Error("Control lost during an interior pointer handoff");
         send("pointermove", w.innerWidth / 2, bottom);
         await wait(400);
-        if (!reachable()) throw Error("Center control disappeared");
+        if (!reachable()) throw Error(`Center control disappeared (mounted=${bar.isConnected}, visible=${bar.dataset.visible})`);
         send("pointerleave", -1, bottom);
         await until(() => bar.dataset.visible === "false" && w.getComputedStyle(target).pointerEvents === "none",
             "Hidden bar intercepted a click");
