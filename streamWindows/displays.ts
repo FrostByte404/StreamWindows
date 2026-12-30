@@ -121,8 +121,7 @@ export function isPinned(t: Tile, w = getWindow(t)) {
 // temporarily raised camera also transfers ownership without a flag change.
 export function onPinRequest(key: string, value: boolean) {
     const entry = tracked.get(key);
-    if (!enabled || typeof value !== "boolean" || !entry || getWindow(entry.tile) !== entry.w ||
-        !nativeWindows.has(entry.w) || pendingPin(entry.w) === value) return;
+    if (!enabled || typeof value !== "boolean" || !entry || getWindow(entry.tile) !== entry.w || pendingPin(entry.w) === value) return;
     setPin(entry.tile, value, true);
 }
 export function setPin(t: Tile, value: boolean, fromDiscord = false) {

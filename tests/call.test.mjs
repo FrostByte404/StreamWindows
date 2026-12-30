@@ -2443,6 +2443,22 @@ async function freshGroup(t, count, { wait = 6400, scanDelay = 0, ...options } =
     return group;
 }
 
+for (const unpin of [false, true]) test("simulated call · Discord pin before the first measurement, unpin=" + unpin, async t => {
+    const { c } = await freshGroup(t, 2, { wait: 310, scanDelay: 950 });
+    const win = c.pop(screen), set = win.setAlwaysOnTop;
+    let level;
+    win.setAlwaysOnTop = (value, next) => {
+        level = value ? next : undefined;
+        set(value);
+    };
+    c.discordPin(screen, true);
+    await c.advance(210);
+    if (unpin) c.discordPin(screen, false);
+    await c.advance(3000);
+    assert.equal(win.pinned, !unpin);
+    assert.equal(level, unpin ? undefined : "pop-up-menu");
+});
+
 for (const n of [2, 3]) test("simulated call · Electron 44 fresh group separates " + n + " popouts after the first native snapshot", async t => {
     const { frames } = await freshGroup(t, n);
     assert.equal(new Set(frames().map(([x, y]) => x + "," + y)).size, n);
