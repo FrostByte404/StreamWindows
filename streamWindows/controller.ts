@@ -5,7 +5,7 @@ import { closeModal, Menu, openModal, React, ReactDOM } from "@webpack/common";
 
 import { beginDrag, changeLevel, clearAudio, endDrag, mixer, mixMode, mute, needsAudioPolling, resetAudioLookup, saveLevel, slideLevel, syncAudio, temporary, volumeControls } from "./audio";
 import { checking, checkUpdates, diagnosticReport, health, log, missing, releasePage, stopDiagnostics, trace, updateStatus } from "./diagnostics";
-import { activeDisplayList, adjust, checkFocus, currentDisplay, delayedWindows, desktopAreas, detectDisplays, endFocus, expanded, focusMode, focusView, fullScreen, independentPin, isPinned, minimized, monitors, movable, moveToDisplay, moves, place, placements, positions, resetDisplays, scanDesktop, setPin, snapshot, updateDisplays } from "./displays";
+import { activeDisplayList, adjust, checkFocus, currentDisplay, delayedWindows, desktopAreas, detectDisplays, endFocus, expanded, focusMode, focusView, fullScreen, independentPin, isPinned, minimized, monitors, movable, moveToDisplay, moves, place, placements, positions, rememberForUndo, resetDisplays, scanDesktop, setPin, snapshot, updateDisplays } from "./displays";
 import { fullscreen } from "./fullscreen";
 import { type Area, type CameraCorner, cameraCorners, customSlot, displayFor, exportLayout, importLayout, matchSlots, sameArea, scaleArea, type Slot, slotOwner, template, type Tile, valid } from "./layout";
 import { checkLayers, clearLayers, inlineHosts, inlineObserver, scanInline, stopInline, syncInline, syncLayers } from "./overlays";
@@ -334,6 +334,7 @@ function beforeLayout(matches: Map<Tile, Slot>) {
     if ([...matches.keys()].some(t => pending.has(t.key))) return;
     const session = generation, channel = voiceChannel(), autoTile = settings.store.autoTile;
     const previous = new Map<Tile, Slot>(), opened: Tile[] = [];
+    let captured = 0;
     const targets = new Map<string, Document>();
     const overlays: Overlay[] = [];
     const automaticPins = new Set<string>();
@@ -346,8 +347,11 @@ function beforeLayout(matches: Map<Tile, Slot>) {
         }
         const slot = snapshot(tile, w), doc = liveDocument(w);
         if (!slot || !doc) return;
-        targets.set(tile.key, doc);
+        // Queue all reads before Apply moves either window. A following camera
+        // can move as soon as its share is resized.
         previous.set(tile, slot);
+        void rememberForUndo(w, slot).then(ok => { if (ok) captured++; });
+        targets.set(tile.key, doc);
         if (slot.pin && !independentPin(tile)) automaticPins.add(tile.key);
         const state = nativeWindows.get(w);
         if (state?.overlay) {
@@ -369,7 +373,8 @@ function beforeLayout(matches: Map<Tile, Slot>) {
             if (doc && !targets.has(tile.key)) targets.set(tile.key, doc);
         },
         valid(tiles: Tile[]) {
-            if (session !== generation || channel !== voiceChannel() || targets.size !== matches.size) return false;
+            if (session !== generation || channel !== voiceChannel() || targets.size !== matches.size ||
+                captured !== previous.size) return false;
             const live = new Map(tiles.map(t => [t.key, t]));
             for (const tile of matches.keys()) {
                 const t = live.get(tile.key), w = t && getWindow(t);

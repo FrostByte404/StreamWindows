@@ -2007,6 +2007,24 @@ test("native helper authenticates the opener, rejects ambiguous or replaced chil
     assert.equal(ctx.split(event, handle("11"), 34, 88, "left"), false);
     assert.equal(rect.x, -1360);
     child.getContentBounds = child.getBounds;
+    assert.throws(() => ctx.rememberBounds({ ...event, senderFrame: {} }, handle("11"), 34));
+    const stale = ctx.rememberBounds(event, handle("11"), 34);
+    const saved = ctx.rememberBounds(event, handle("11"), 34);
+    const original = { ...rect };
+    assert.equal(ctx.split(event, handle("11"), 34, 2, "left"), true);
+    const split = { ...rect };
+    const restore = (token, display = 2) => ctx.restoreBounds(event, handle("11"), 34, display, token);
+    assert.throws(() => ctx.restoreBounds(event, handle("11"), 35, 2, saved.token));
+    assert.equal(restore(stale.token), false);
+    assert.equal(restore(saved.token, 0), false);
+    assert.equal(restore({ ...original, x: 100 }), false);
+    displays[2].scaleFactor = 2;
+    assert.equal(restore(saved.token), false);
+    delete displays[2].scaleFactor;
+    assert.deepEqual({ ...rect }, split);
+    assert.equal(restore(saved.token), true);
+    assert.deepEqual({ ...rect }, original);
+    assert.equal(restore(saved.token), false, "Undo is single-use");
     displays[2].workArea = { x: -1463, y: -13, width: 1463, height: 775 };
     for (const [side, left, width] of [["left", -1463, 732], ["right", -731, 731]]) {
         assert.equal(ctx.split(event, handle("11"), 34, 2, side), true);

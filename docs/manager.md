@@ -38,7 +38,7 @@ Choose **Pop out** on one card or **Pop out all** to open both kinds of video. S
 
 **Pop out all** can arrange a fresh group once, even with **Auto-tile** off. It skips that first arrangement if **Remember each call** is on or if a matching streamer default is enabled. **Automation → Auto-tile** keeps rearranging windows as you open and close them.
 
-- Choose **More → Bring forward** to focus a window. **Pin** keeps it above other windows. **Return** puts that video back in the call.
+- Choose **More → Bring forward** to focus a window. **Pin** keeps it above other windows, even after you minimize and restore it. A pinned window can cover the Windows taskbar. Move it clear or choose **Unpin** to reach the taskbar. **Return** puts that video back in the call.
 - **Fullscreen** switches the selected desktop window in or out of fullscreen. Escape also exits. If the desktop helper is unavailable, Discord may require a click on **Enter fullscreen** in the popout. **Restore window** or Escape cancels that prompt.
 - The display menu shows the window’s current display. Choose a different display to center the window there. **Find displays** refreshes the list, including screens with no windows. Menu numbers reflect list order. Check the resolution and coordinates when Windows numbers differ. If the helper is unavailable and display access is denied, only screens currently occupied by Discord or a stream can be listed.
 - **Tile windows** fits two or more windowed videos on each display. If you return one while another opens, the remaining pair can still tile. Restore minimized windows and exit fullscreen first. If the grid is too small, move a video to another monitor or return one to the call.

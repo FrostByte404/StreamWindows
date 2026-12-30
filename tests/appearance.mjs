@@ -238,6 +238,28 @@ test("manager fits the panel and floating controls leave unused video clickable"
         assert.equal(await menu.inputValue(), "Advanced");
     }
     await page.setViewportSize({ width: 1366, height: 768 });
+    const checkAlignment = async width => {
+        await manager(width);
+        const centers = await page.locator(".vc-sw-level input, .vc-sw-voice").evaluateAll(nodes => nodes.map(n => {
+            const range = document.createRange();
+            range.selectNodeContents(n);
+            const rect = n.matches("input") ? n.getBoundingClientRect() : range.getBoundingClientRect();
+            return rect.x + rect.width / 2;
+        }));
+        assert.equal(centers.length, 3);
+        assert.ok(await page.locator(".vc-sw-level button").evaluateAll(nodes =>
+            nodes.every(n => n.scrollWidth <= n.clientWidth + 1)), "Audio controls fit at " + width + "px");
+        assert.ok(Math.max(...centers) - Math.min(...centers) <= 1, "Camera label and volume tracks at " + width + "px: " + centers);
+    };
+    for (const width of [900, 830, 760, 544]) for (const solo of [true, false]) {
+        c.click(solo ? "Solo" : "End solo");
+        await checkAlignment(width);
+    }
+    c.click("Return", c.card("11"));
+    await c.advance(900);
+    await checkAlignment(900);
+    c.click("Pop out", c.card("11"));
+    await c.advance(900);
     await manager(830);
     assert.equal(await fullyVisible(".vc-sw-level input"), 2);
     assert.equal(await fullyVisible(".vc-sw-level span"), 2);

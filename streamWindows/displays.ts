@@ -144,7 +144,7 @@ export function setPin(t: Tile, value: boolean, fromDiscord = false) {
     const sent = fromDiscord || requestPin(t, value);
     invalidate();
     // Allow Discord to finish first, including when the document is still
-    // mounting. The helper only writes if the owned window disagrees.
+    // mounting. The helper confirms the level as well as the pin flag.
     const confirm = async () => {
         if (!current()) return;
         const api = desktop();
@@ -266,6 +266,23 @@ export function place(w: Window, a: Area, destination?: Area) {
     positions.set(w, { last: bounds(w), settleUntil: Date.now() + 600 });
     return true;
 }
+// Only an in-memory Undo slot can carry the helper's single-use token.
+// A portable preset or a slot rescaled for a different monitor never gets one.
+const undoTokens = new WeakMap<Area, number>();
+export async function rememberForUndo(w: Window, slot: Slot) {
+    const api = desktop(), state = nativeWindows.get(w);
+    if (!state || !api?.rememberBounds || !api.restoreBounds) return true;
+    try {
+        const saved = await api.rememberBounds(state.key, state.id);
+        const screen = desktopAreas?.find(a => displayIds.get(a) === saved?.display);
+        if (!saved || !screen || !valid(saved.area)) return false;
+        slot.screen = screen;
+        slot.area = saved.area;
+        undoTokens.set(saved.area, saved.token);
+        return true;
+    } catch { return false; }
+}
+
 // A saved slot and a grid cell both describe outer bounds. Keep a fresh
 // placement identity even when the same preset is applied twice in a row.
 export function placeTile(w: Window, cell: Area, screen: Area, request?: LayoutRequest, gridCell?: GridCell) {
@@ -473,15 +490,27 @@ export function placeTile(w: Window, cell: Area, screen: Area, request?: LayoutR
     // A renderer move with invisible margins can cross the seam before
     // verification runs. Let Electron set the entire cell in one operation.
     const api = desktop(), state = nativeWindows.get(w);
-    if (api?.split && id != null && state?.area &&
+    function commitNative(windowId: number, place: () => Promise<boolean>) {
+        if (!beginPlacement(w, target)) {
+            finish(false);
+            return false;
+        }
+        positions.set(w, { last: before, settleUntil: Date.now() + 600 });
+        void place().then(ok => {
+            if (!current()) return;
+            if (!ok || nativeWindows.get(w)?.id !== windowId) return finish(false);
+            later(() => check(6), 200);
+        }, () => { if (current()) finish(false); });
+        return true;
+    }
+    const undo = undoTokens.get(cell), restore = api?.restoreBounds;
+    if (undo != null && restore && state && id != null)
+        return commitNative(state.id, () => restore(state.key, state.id, id, undo));
+    const split = api?.split;
+    if (split && id != null && state?.area &&
         (state.supportsStreamWindowSplit || state.observed.width > state.area.width || state.observed.height > state.area.height)) {
-        const split = gridCell && gridCell.count <= maxGridCount ? gridCell : templateSplit(screen, cell, !!api.dockCamera);
-        if (split) {
-            if (!beginPlacement(w, target)) {
-                finish(false);
-                return false;
-            }
-            positions.set(w, { last: before, settleUntil: Date.now() + 600 });
+        const shape = gridCell && gridCell.count <= maxGridCount ? gridCell : templateSplit(screen, cell, !!api.dockCamera);
+        if (shape) {
             // A transparent or thin-frame popout has no extra painted edge.
             // A resize frame gives Chromium symmetric invisible side margins.
             // Comparing just the widths mistakes stale outer sizes for a frame.
@@ -491,12 +520,7 @@ export function placeTile(w: Window, cell: Area, screen: Area, request?: LayoutR
             const dx = state.area.left + border - state.observed.left;
             const extra = state.observed.width - state.area.width + 2 * border;
             const resizeFrame = dx > 0 && dx <= 16 && Math.abs(extra - 2 * dx) <= 2;
-            void api.split(state.key, state.id, id, split, resizeFrame).then(ok => {
-                if (!current()) return;
-                if (!ok || nativeWindows.get(w)?.id !== state.id) return finish(false);
-                later(() => check(6), 200);
-            }, () => { if (current()) finish(false); });
-            return true;
+            return commitNative(state.id, () => split(state.key, state.id, id, shape, resizeFrame));
         }
     }
     if (!send()) {

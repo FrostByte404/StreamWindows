@@ -70,7 +70,10 @@ function observe(parent: WebContents) {
         parent.removeListener("did-create-window", remember);
         unwatch();
         for (const move of pendingMoves.values()) if (move.parent === parent) move.cancel();
-        for (const win of BrowserWindow.getAllWindows()) if (edges.get(win)?.parent === parent) releaseEdge(win);
+        for (const win of BrowserWindow.getAllWindows()) {
+            if (edges.get(win)?.parent === parent) releaseEdge(win);
+            if (savedBounds.get(win)?.parent === parent) savedBounds.delete(win);
+        }
     };
     const unwatch = onRendererEnd(parent, stop);
     observed.set(parent, stop);
@@ -128,10 +131,10 @@ export function manager(event: IpcMainInvokeEvent, open: boolean, keys: string[]
             return a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height;
         });
         if (covers && !main.isAlwaysOnTop()) {
-            main.setAlwaysOnTop(true);
-            raised = true;
+            setTopmost(main, true);
+            raised = !main.isDestroyed() && main.isAlwaysOnTop();
         } else if (!covers && raised) {
-            main.setAlwaysOnTop(false);
+            setTopmost(main, false);
             raised = false;
         }
     };
@@ -153,7 +156,7 @@ export function manager(event: IpcMainInvokeEvent, open: boolean, keys: string[]
         managers.delete(parent);
         unwatchMain();
         unwatchParent();
-        if (raised && !main.isDestroyed()) main.setAlwaysOnTop(false);
+        if (raised && !main.isDestroyed()) setTopmost(main, false);
     }
     if (main.isMinimized()) main.restore();
     main.show();
@@ -231,10 +234,13 @@ function available(win: BrowserWindow) {
 }
 
 function setTopmost(win: BrowserWindow, value: boolean, retry = true) {
-    if (win.isAlwaysOnTop() === value) return;
-    win.setAlwaysOnTop(value);
-    // Retry a dropped request once, including the return of a temporary pin.
-    if (retry && !win.isDestroyed() && win.isAlwaysOnTop() !== value) win.setAlwaysOnTop(value);
+    if (!value && !win.isAlwaysOnTop()) return;
+    // Electron reapplies its default behind-taskbar placement on activation.
+    // That can silently drop a pin after a successful readback. Set the level
+    // even when Discord already set the flag, and verify the result once.
+    const apply = () => value ? win.setAlwaysOnTop(true, "pop-up-menu") : win.setAlwaysOnTop(false);
+    apply();
+    if (retry && !win.isDestroyed() && win.isAlwaysOnTop() !== value) apply();
 }
 
 let detachment = 0;
@@ -496,6 +502,10 @@ export function dockCamera(event: IpcMainInvokeEvent, key: string, id: number, s
     return state.dock(stream, streamKey, corner);
 }
 
+function windowArea(rect: Electron.Rectangle, border: number) {
+    return { left: rect.x - border, top: rect.y, width: rect.width + 2 * border, height: rect.height + border };
+}
+
 export function snapshot(event: IpcMainInvokeEvent, keys: string[], cameras: string[] = []) {
     const windows: DesktopWindow[] = [];
     const parent = parentOf(event);
@@ -527,7 +537,7 @@ export function snapshot(event: IpcMainInvokeEvent, keys: string[], cameras: str
             // During a move the grip still needs to see a manual drag.
             ...(snap?.stream && !snap.stream.isDestroyed() && snap.gesture !== "move" ? { attached: true, ...(snap.layout && { overlay: snap.layout, overlayHost: snap.stream.id }) } : snap?.detachedFrom && { detachedFrom: snap.detachedFrom, detachment: snap.detachment }),
             display: screen.getDisplayMatching(rect).id,
-            area: { left: rect.x - border, top: rect.y, width: rect.width + 2 * border, height: rect.height + border }
+            area: windowArea(rect, border)
         });
     }
     managers.get(parent)?.update(matches);
@@ -558,7 +568,7 @@ export function pin(event: IpcMainInvokeEvent, key: string, id: number, value: b
     const snap = cameraSnaps.get(parent)?.cameras.get(win);
     if (snap) snap.borrowed = false;
     // An attached camera may immediately borrow the pin after a manual unpin.
-    const retry = (value || !snap?.stream) && available(win) && win.isVisible();
+    const retry = available(win) && (value || (!snap?.stream && win.isVisible()));
     setTopmost(win, value, retry);
     // On Windows, moveTop() can also show a hidden window.
     if (value && win.isVisible() && !win.isMinimized()) win.moveTop();
@@ -688,6 +698,46 @@ function placeOnDisplay(win: BrowserWindow, destination: Electron.Display, bound
             for (const check of checks) check();
         }
     }
+}
+
+// Apply can follow a resize before Chromium has observed the new frame.
+// Save one native rectangle per popout. Undo can only replay that rectangle.
+let nextUndo = 0;
+const savedBounds = new WeakMap<BrowserWindow, {
+    parent: WebContents; key: string; token: number; rect: Electron.Rectangle;
+    display: number; scale: number; workArea: Electron.Rectangle; border: number; tiled: boolean;
+}>();
+
+export function rememberBounds(event: IpcMainInvokeEvent, key: string, id: number) {
+    const win = target(event, key, id);
+    if (!observed.has(event.sender) || !available(win)) return;
+    const rect = win.getBounds(), display = screen.getDisplayMatching(rect);
+    const origin = splitOrigins.get(win);
+    const border = origin && origin.x === rect.x && origin.y === rect.y ? origin.border : 0;
+    const edge = edges.get(win);
+    const tiled = edge?.width === rect.width && edge.height === rect.height;
+    const token = ++nextUndo;
+    savedBounds.set(win, {
+        parent: event.sender, key, token, rect: { ...rect }, border, tiled,
+        display: display.id, scale: display.scaleFactor, workArea: { ...display.workArea }
+    });
+    return { token, display: display.id, area: windowArea(rect, border) };
+}
+
+export function restoreBounds(event: IpcMainInvokeEvent, key: string, id: number, display: number, token: number) {
+    const win = target(event, key, id), saved = savedBounds.get(win);
+    const destination = screen.getAllDisplays().find(d => d.id === display);
+    if (!saved || saved.parent !== event.sender || saved.key !== key || saved.token !== token || !available(win) ||
+        !destination || saved.display !== display || saved.scale !== destination.scaleFactor ||
+        !sameBounds(saved.workArea, destination.workArea)) return false;
+    savedBounds.delete(win);
+    const { rect, border, tiled } = saved;
+    if (!placeOnDisplay(win, destination, rect)) return false;
+    if (border) splitOrigins.set(win, { x: rect.x, y: rect.y, border });
+    else splitOrigins.delete(win);
+    if (tiled) tileEdge(event.sender, win, rect.width, rect.height);
+    else releaseEdge(win);
+    return true;
 }
 
 // Chromium can forward invisible margins between resizeTo and moveTo.

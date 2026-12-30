@@ -39,9 +39,9 @@ async function preflight(host, area) {
     const pixels = () => result.markerPixels = Number(measure("seam", point.x, point.y));
     const css = await host.webContents.insertCSS("html, body { background: #ff00ff !important; min-height: 100vh; }");
     host.setBackgroundColor("#ff00ff");
-    host.setAlwaysOnTop(true);
     host.show();
     host.focus();
+    host.setAlwaysOnTop(true, "pop-up-menu");
     await until(() => host.isFocused(), "Desktop unavailable: foreground activation denied");
     await waitForSample(() => measure(handle(host)).split(" ").map(Number),
         r => r.length === 4 && r[2] > 0 && r[3] > 0, "no DWM frame", wait);
@@ -56,8 +56,9 @@ async function preflight(host, area) {
     // report the fault before trusting a zero-pixel or foreground result.
     const covers = [-1, 1].map(side => {
         const win = new BrowserWindow({ x: side < 0 ? x - 205 : x + 5, y: y - 100, width: 200, height: 200,
-            frame: false, thickFrame: false, alwaysOnTop: true, backgroundColor: "#234059", show: false });
+            frame: false, thickFrame: false, backgroundColor: "#234059", show: false });
         win.showInactive();
+        win.setAlwaysOnTop(true, "pop-up-menu");
         return win;
     });
     const gap = await waitForSample(pixels, n => n > 0 && n < 33, "could not measure known gap", wait);
@@ -229,12 +230,13 @@ async function exercise() {
             stream.setBounds({ ...a, width: a.width - 64, height: a.height - 48 });
             await until(checkCorner, "Camera did not follow the resized share");
             above(camera, stream);
+            const resized = [stream, camera].map(win => win.getBounds());
             await run("applyPair(false)");
             await until(() => !camera.isAlwaysOnTop(), "Side by side kept the automatic camera pin");
             verifyTile(area, [stream, camera].map(painted), "side by side");
             await run("click('Undo layout')");
-            await until(() => checkCorner() && camera.isAlwaysOnTop() &&
-                Math.abs(stream.getBounds().width - (a.width - 64)) <= 2, "Undo did not restore the camera and share");
+            await until(() => checkCorner() && camera.isAlwaysOnTop(), "Undo did not restore the camera and share");
+            assert.deepEqual([stream, camera].map(win => win.getBounds()), resized, "Undo changed the resized overlay");
             above(camera, stream);
             await run("applyPair(false)");
             await until(() => !camera.isAlwaysOnTop(), "Undo changed an automatic pin into a manual pin");

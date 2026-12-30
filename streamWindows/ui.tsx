@@ -348,7 +348,7 @@ function StreamCard({ tile, model: m, index, selected, select, w, screens, displ
                         </span>
                     </span>
                 </button>
-                {tile.camera ? <small className="vc-sw-voice">Uses voice chat</small> : <Volume model={m} tile={tile} />}
+                {tile.camera ? <div className="vc-sw-voice"><small>Uses voice chat</small></div> : <Volume model={m} tile={tile} />}
                 <select className="vc-sw-display" aria-label={(w ? "Move " : "Pop out ") + name + " to display"} value=""
                     disabled={!!w && !m.movable(w)} aria-disabled={!w && outside || undefined}
                     onChange={e => {

@@ -7,6 +7,13 @@ import { join } from "node:path";
 import { dispatcher, fictionalCall } from "../fictional.mjs";
 import { verifyInputs, verifyRuns, checkSeam, checkOrder, checkShare, suiteCount } from "./contract.mjs";
 
+test("hosted · both Electron entry points parse before launching the simulator", () => {
+    for (const file of ["tests/hosted/main.cjs", "tests/electron/main.cjs"]) {
+        const result = spawnSync(process.execPath, ["--check", file], { encoding: "utf8", windowsHide: true });
+        assert.equal(result.status, 0, result.stderr);
+    }
+});
+
 for (const status of ["passed", "failed"]) test("hosted · locked scratch files preserve " + status + " results", async () => {
     const { finishReport } = await import("./contract.mjs");
     const report = { client: "Vencord", status, integration: "Test", runs: [] };

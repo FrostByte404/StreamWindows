@@ -67,8 +67,8 @@ app.whenReady().then(async () => {
         host.setBounds({ x: center.x - 150, y: center.y - 120, width: 300, height: 240 });
         host.setBackgroundColor("#ff00ff");
         await contents.insertCSS("html, body { background: #ff00ff !important; min-height: 100vh; }");
-        host.setAlwaysOnTop(true);
         host.showInactive();
+        host.setAlwaysOnTop(true, "pop-up-menu");
         host.moveTop();
         await waitForSample(marker, n => n === 33, "test backdrop is obscured", wait);
         host.setAlwaysOnTop(false);
@@ -244,7 +244,8 @@ app.whenReady().then(async () => {
         const extra = children.get(key);
         try {
             extra.setBounds({ x: x + 15, y: y + 50, width: 240, height: 160 });
-            extra.setAlwaysOnTop(true);
+            extra.setAlwaysOnTop(true, "pop-up-menu");
+            assert.ok(extra.isAlwaysOnTop(), "Pinned fixture must be above ordinary windows");
             await contents.executeJavaScript(api + `manager(true, [...window.popouts.keys(), "${key}"])`);
             await until(() => host.isFocused() && host.isAlwaysOnTop(), "Pinned video did not raise manager");
             stream.focus();

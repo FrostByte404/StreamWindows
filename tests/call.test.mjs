@@ -1495,6 +1495,59 @@ test("simulated call · Undo layout can return a new pair and cannot close a rep
     assert.ok(!layoutField(c, "Undo layout"));
 });
 
+for (const delay of [0, 1500]) test("simulated call · Undo restores the resized Electron 44 overlay after " + delay + "ms", async t => {
+    const c = await sideBySide(t);
+    useFramelessBounds(c, "electron44");
+    const stream = c.pop(screen), cam = c.pop(camera);
+    for (const w of [stream, cam]) {
+        w.getContentBounds = w.getBounds;
+        w.setBounds(w.getBounds());
+    }
+    await c.advance(1300);
+    c.click("Layouts");
+    c.click("Apply camera overlay");
+    await c.advance(4700);
+    const rect = stream.getBounds();
+    stream.setBounds({ ...rect, width: rect.width - 64, height: rect.height - 48 });
+    await c.advance(delay);
+    const prior = [stream.getBounds(), cam.getBounds()];
+    c.click("Apply side by side");
+    await c.advance(4300);
+    assert.ok(!cam.pinned);
+    c.click("Undo layout");
+    await c.advance(5000);
+    assert.deepEqual([stream.getBounds(), cam.getBounds()], prior);
+    assert.ok(follows(cam, stream) && cam.pinned);
+});
+
+test("simulated call · Undo does not move a window after native validation rejects its saved bounds", async t => {
+    const { c, stream } = await cameraPair(t);
+    c.click("Layouts");
+    c.click("Apply side by side");
+    await c.advance(4300);
+    const split = stream.getBounds();
+    c.desk.helper.restoreBounds = async () => false;
+    c.click("Undo layout");
+    await c.advance(4300);
+    assert.deepEqual(stream.getBounds(), split);
+    assert.ok(!layoutField(c, "Undo layout"));
+    assert.match(manager(c).textContent, /Could not place/);
+});
+
+test("simulated call · Undo scales the previous slots when the work area changes", async t => {
+    const c = await sideBySide(t);
+    const stream = c.pop(screen);
+    c.click("Layouts");
+    c.click("Apply side by side");
+    await c.advance(4300);
+    c.displays[0].workArea.height -= 48;
+    await c.advance(2000);
+    c.click("Undo layout");
+    await c.advance(4500);
+    const { x, y, width, height } = stream.getBounds();
+    assert.deepEqual([x, y, width, height], [40, 87, 821, 470]);
+});
+
 test("simulated call · Undo layout restores the previous overlay and its automatic pin", async t => {
     const { c, stream, cam } = await cameraPair(t);
     c.click("Layouts");
@@ -5215,6 +5268,90 @@ for (const event of ["restore", "leave-full-screen", "always-on-top-changed"])
         target.emit(event);
         assert.equal(order.at(-1), "camera");
     });
+
+for (const discord of [true, false]) test("simulated call · focus after restore keeps both Windows pins, Discord wrote first=" + discord, async t => {
+    const { c, stream, cam } = await cameraPair(t);
+    c.state.ignorePin = !discord;
+    const levels = new Map();
+    for (const win of [stream, cam]) {
+        const set = win.setAlwaysOnTop;
+        win.setAlwaysOnTop = (value, level) => {
+            levels.set(win, level);
+            set(value);
+        };
+    }
+    cam.dragTo(240, 160);
+    c.click("Pin", c.card(screen));
+    await c.advance(800);
+    assert.ok(stream.pinned && cam.pinned);
+    stream.minimized = true;
+    stream.emit("minimize");
+    stream.minimized = false;
+    stream.emit("restore");
+    // Electron reapplies the behind-taskbar placement before emitting focus.
+    for (const win of [stream, cam]) {
+        if (levels.get(win) !== "pop-up-menu") win.pinned = false;
+        win.emit("focus");
+    }
+    assert.ok(stream.pinned && cam.pinned);
+    cam.dragTo(1640, 420);
+    assert.ok(stream.pinned && !cam.pinned);
+});
+
+for (const close of [true, false]) test("simulated call · manager retries a dropped temporary unpin, close=" + close, async t => {
+    const { c, cam } = await cameraPair(t);
+    const main = c.desk.host;
+    const levels = [];
+    const set = main.setAlwaysOnTop;
+    let releases = 0;
+    main.setAlwaysOnTop = (value, level) => {
+        if (value) levels.push(level);
+        else if (++releases === 1) return;
+        set(value);
+    };
+    cam.pinned = true;
+    c.key("KeyM");
+    await c.advance(500);
+    assert.ok(main.pinned);
+    assert.deepEqual(levels, ["pop-up-menu"], "A successful manager pin needs no retry");
+    if (close) c.close();
+    else cam.pinned = false;
+    await c.advance(2000);
+    assert.ok(!main.pinned);
+    assert.equal(releases, 2);
+});
+
+for (const hidden of [true, false]) test("simulated call · a dropped Windows pin needs a verified retry, hidden=" + hidden, async t => {
+    const { c, stream, cam } = await cameraPair(t);
+    const main = c.desk.host;
+    c.state.ignorePin = true;
+    stream.visible = cam.visible = !hidden;
+    const retries = [];
+    for (const win of [stream, cam, main]) {
+        const set = win.setAlwaysOnTop.bind(win);
+        let drop = true;
+        win.setAlwaysOnTop = (value, level) => {
+            // Electron 44 can announce a pin that Windows immediately discarded.
+            if (value && drop) {
+                drop = false;
+                return win.emit("always-on-top-changed", {}, true);
+            }
+            if (value) retries.push(win.id);
+            set(value, level);
+        };
+    }
+    cam.dragTo(240, 160);
+    c.click("Pin", c.card(screen));
+    await c.advance(800);
+    assert.ok(stream.pinned && cam.pinned);
+    assert.equal(main.pinned, !hidden);
+    assert.deepEqual(retries.sort(), (hidden ? [stream, cam] : [stream, cam, main]).map(w => w.id).sort());
+    assert.equal(stream.isVisible(), !hidden);
+    assert.equal(cam.isVisible(), !hidden);
+    c.click("Unpin", c.card(screen));
+    await c.advance(800);
+    assert.ok(!stream.pinned && !cam.pinned && !main.pinned);
+});
 
 test("simulated call · hidden popouts stay hidden during snap, pin and restore", async t => {
     const { c, stream, cam } = await cameraPair(t);
