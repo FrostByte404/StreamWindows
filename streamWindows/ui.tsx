@@ -413,7 +413,7 @@ function Thumbnail({ model, w, camera, cool, inline }: Props & { w?: Window; cam
                 const { video, count } = frame;
                 // The decoded count can advance before drawImage sees the new
                 // picture. Recheck once after a quiet spell on the shared clock.
-                if (count !== undefined && previous?.video === video && previous.count === count) {
+                if (count !== undefined && previous && previous.video === video && previous.count === count) {
                     if (now < settleAt) return;
                     settleAt = Infinity;
                 } else if (count !== undefined) settleAt = now + 500;

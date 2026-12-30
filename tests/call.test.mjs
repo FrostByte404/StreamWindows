@@ -3371,16 +3371,16 @@ test("regression131 · Apply waits for Chromium to publish the visible resize fr
     assert.deepEqual(frames(), [[0, 0, 1280, 1392], [1280, 0, 1280, 1392]]);
 });
 
-for (const change of [1, 200]) test("regression131 · resize before fresh grid, width change " + change, async t => {
+for (const index of [0, 1]) for (const change of [1, 200]) test("regression131 · resize before fresh grid, window " + index + ", width change " + change, async t => {
     const { c, windows, frames } = await freshGroup(t, 2, { wait: 300 });
-    const before = windows[0].getBounds();
+    const before = windows[index].getBounds();
     const resized = { ...before, width: before.width + change };
-    windows[0].setBounds(resized);
+    windows[index].setBounds(resized);
     await c.advance(6400);
     if (change === 1) assert.deepEqual(frames(), [[0, 0, 1280, 1392], [1280, 0, 1280, 1392]]);
     else {
-        assert.deepEqual(windows[0].getBounds(), resized, "A manual resize cancels the initial grid");
-        assert.equal(windows[1].getBounds().x, 80);
+        assert.deepEqual(windows[index].getBounds(), resized, "A manual resize cancels the initial grid");
+        assert.equal(windows[1 - index].getBounds().x, 80);
     }
 });
 

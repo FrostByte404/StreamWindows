@@ -743,7 +743,7 @@ export function initialGrid(tiles: Tile[]) {
         // Apply can cancel the batch before the last window even opens.
         if (opened.size === tiles.length && serial === tilingSerial && !settings.store.remember)
             scheduleGrid(arrange, () => tiles.every(t => tracked.get(t.key)?.w === opened.get(t))
-                && (frameRetries-- <= 0 || ![...opened.values()].some(refreshingFrame)));
+                && (frameRetries-- <= 0 || ![...opened.values()].some(w => refreshingFrame(w))));
     };
 }
 export function queueTile() {
