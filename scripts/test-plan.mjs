@@ -1,15 +1,31 @@
 import { execFileSync } from "node:child_process";
-import { mkdirSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { suiteCount } from "../tests/hosted/contract.mjs";
+
+export function domTools(root, env) {
+    return env.STREAMWINDOWS_DOM_ROOT || [join(root, "dist", "dom-tools"), root]
+        .find(dir => existsSync(join(dir, "node_modules", "jsdom")));
+}
+
+export const typeTest = "the client type-checks every staged StreamWindows module";
+export function verifyTypeTest(tap) {
+    // Node can emit "ok 1 - test.mjs" when no test name actually matched.
+    if (suiteCount(tap) !== 1 || !tap.split(/\r?\n/).includes("ok 1 - " + typeTest))
+        throw Error("Missing client type check");
+}
+
+const plugin = new Set(readFileSync(new URL("../plugin-files.txt", import.meta.url), "utf8")
+    .trim().split(/\r?\n/).map(name => "streamWindows/" + name));
 
 // The renderer imports the window, layout, voice and preference modules.
 // Keep that shared graph together. Unclassified inputs can affect packaging,
 // generated files or the test host, so use the broader local check.
 export function plan(files, quick) {
-    if (!files.length || files.some(file => !/^(streamWindows\/[\w-]+\.(tsx?|css)|test\.mjs|tests\/(call\.test|appearance)\.mjs)$/.test(file)))
+    if (!files.length || files.some(file => !plugin.has(file) && !["test.mjs", "tests/call.test.mjs", "tests/appearance.mjs"].includes(file)))
         return "full";
     // Never filter out the file that was edited, including large call matrices.
-    if (files.includes("tests/appearance.mjs")) return "feature";
+    if (files.includes("tests/appearance.mjs") || files.includes("streamWindows/style.css")) return "feature";
     if (quick && !files.includes("tests/call.test.mjs")) return "fast";
     return files.some(f => f.startsWith("streamWindows/")) ? "feature" : "plugin";
 }

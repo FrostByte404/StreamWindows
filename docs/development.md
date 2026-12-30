@@ -89,6 +89,23 @@ Keep the names of all packaged plugin files in [plugin-files.txt](../plugin-file
 
 Both commands check the minified module graph for cycles and run 250 open and return rounds with garbage collection enabled. The full suite reads each historical fixture from Git using [release.json](../release.json). It checks upgrades and restores without switching branches or running old setup scripts. A shallow clone may lack the required commits. Use a full clone with tags for these checks.
 
+### Choose a regression tier
+
+| Tier | Command | Coverage |
+| --- | --- | --- |
+| 1 · Development | `node scripts/check.mjs --quick` | Unit and component tests, static import checks, recent call regressions and the hosted contract. CSS or visual test edits require Chromium. Edits to the call matrix run the matrix. |
+| 2 · Feature | `node scripts/check.mjs --feature` | All related call scenarios and integration tests. Plugin edits also run Chromium. |
+| 3 · Windows | `node scripts/verify-windows.mjs` | Strict full suite, 250-cycle endurance test, client TypeScript checks, bundle checks and two visible Electron runs per client with independent profiles. |
+| 4 · Local release check | `node scripts/verify-windows.mjs --qualify` | Tier 3 plus performance checks and a fresh installer. Runs the EXE alone in a temporary folder and compares SHA-256 with the packaged file. |
+
+Tiers 1 and 2 compare the working tree with HEAD. Supply a base commit after the flag for a branch comparison. The plugin shares state across modules, so selection keeps the renderer group together. New, removed, untracked, shared, unknown or unchanged inputs use the full local suite with the browser. For a specific area, use `--call`, `--plugin`, `--appearance` or `--electron`. Run `node scripts/check.mjs --strict` on Windows to require DOM, Chromium and history without launching client simulations. Local checks with no flag allow optional dependencies to be absent.
+
+For tiers 3 and 4 use a clean commit, complete Git history, [DOM and Chromium tools](#simulated-discord-calls), and [standalone Electron](#windows-electron-placement-check). Set `STREAMWINDOWS_VENCORD_ROOT` and `STREAMWINDOWS_EQUICORD_ROOT` to absolute paths of two freshly built, isolated checkouts containing this exact plugin. Never use the checkout connected to Discord. The runner reads the builds, opens temporary synthetic windows and verifies the revision and cleanup in each JSON report. Source and bundle markers alone cannot establish when a client was built. Always run the [release checklist](#prepare-a-windows-release) separately, including the pinned and latest client matrix, hosted desktop checks, artifact download and live checks.
+
+The installer and migration workers read one batch of manifests and one batch of historical blobs. With enough CPUs they split the same file using complementary filters. Each test writes to its own checkout. Browser tests share Chromium processes by launch options, with a new context per page. The desktop styles each get a fresh copy of the compiled probe. Run tests that change global DOM state serially inside a worker.
+
+For a standalone performance check, set `STREAMWINDOWS_DOM_ROOT` and `STREAMWINDOWS_TEST_ROOT` to the absolute DOM tools directory containing esbuild and run `node --expose-gc tests/performance.mjs`. Use the development build of React for profiling. The JSON in `dist/performance.json` separates simulated milliseconds from actual elapsed and CPU milliseconds. Compare the same Node version, host, client tools and workload. CI checks deterministic operation counts against the observed bounds for three repetitions. Timing and post-GC heap deltas include the fictional host. They are diagnostics, not Discord decoding or GPU measurements.
+
 ### Run simulated calls on GitHub
 
 1. Open [Windows call simulator](https://github.com/FrostByte404/StreamWindows/actions/workflows/simulator.yml). With [write access](https://docs.github.com/en/actions/how-tos/manage-workflow-runs/manually-run-a-workflow), choose **Run workflow**, select the branch and start it. GitHub runs both jobs on hosted Windows desktops. Your computer can be offline.
@@ -135,7 +152,7 @@ The browser mounts the React layout editor to exercise native scrolling, slot ch
 
 The [design references](../tests/design/) use the fictional call, Windows fonts and one image pixel per CSS pixel. The tests check the Studio and Cinema dimensions with the enlarged 16:9 layout previews and compare 21 complete manager views pixel for pixel. These include a saved split before a call, every Settings category, the empty map, one camera, three popouts, both layout editors, compact views and the light theme. The version label is fixed for the comparison. General also has a separate 730 × 380 reference from the original preview. It covers the title, navigation, rows and switches, omitting the live background and demo-only footer. Only that comparison allows a difference of up to five RGB levels per channel for edge smoothing.
 
-Missing or changed references fail the test. Inspect the actual image and pink differences in `dist/design-diffs/`. Check Windows fonts and Chromium versions before diagnosing a mismatch. Keep the original preview reference independent of the plugin. For an approved design change, review each changed view against the new design before replacing its corresponding PNG in `tests/design/`. Neither the check nor the guide screenshot command updates these files. Never use screenshots of a live call as test data.
+Missing or changed references fail the test. Inspect the expected image, actual image and pink differences in `dist/design-diffs/`. A missing reference produces only an actual image. Check Windows fonts and Chromium versions before diagnosing a mismatch. Keep the original preview reference independent of the plugin. For an approved design change, review each changed view against the new design before replacing its corresponding PNG in `tests/design/`. Neither the check nor the guide screenshot command updates these files. Never use screenshots of a live call as test data.
 
 The command `node scripts/check.mjs --call` compiles the current renderer and Electron helper in memory. It fails if the test tools are missing. It looks for React and jsdom in `dist/dom-tools` and the repository root. Set `STREAMWINDOWS_DOM_ROOT` to use another directory. `STREAMWINDOWS_TEST_ROOT` still takes priority for esbuild.
 

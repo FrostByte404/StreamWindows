@@ -57,6 +57,9 @@ Use Git, Node.js 24 and esbuild from the repository root. See [local development
 
 | Command | Coverage |
 | --- | --- |
+| `node scripts/check.mjs --quick` or `--feature` | Changed-file development checks. Pass a base commit for branch comparisons. See [regression tiers](docs/development.md#choose-a-regression-tier). |
+| `node scripts/check.mjs --strict` | Complete local Windows tests with required DOM, history, Chromium and no skips |
+| `node scripts/verify-windows.mjs` or `--qualify` | Two isolated built clients on Windows. Qualification adds the simulated performance budgets and standalone EXE. Always run the release workflows separately. |
 | `node scripts/check.mjs --plugin` | Plugin tests, plus React and simulated call tests with the DOM dependencies |
 | `node scripts/check.mjs` | The plugin suite plus installer tests, including simulated installs and upgrades from Git history |
 | `node scripts/check.mjs --call` | Simulated call tests only. Requires the DOM dependencies |

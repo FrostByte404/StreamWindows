@@ -7,6 +7,16 @@ import { desktop, dom, renderer, timeline } from "./desktop.mjs";
 import { dispatcher, fictionalCall, share, windowKey } from "./fictional.mjs";
 export { share, windowKey };
 
+// Node keeps after hooks for the life of the suite. Detach each closed
+// desktop from its hook so the two VM contexts and documents can be collected.
+function afterCall(t, dispose) {
+    t.after(() => {
+        const clean = dispose;
+        dispose = undefined;
+        return clean();
+    });
+}
+
 export async function call(t, { shares = ["11"], cameras = [], audio = "gain", helper = true } = {}) {
     const clock = timeline(), errors = [];
     const desk = desktop(clock, errors);
@@ -21,7 +31,7 @@ export async function call(t, { shares = ["11"], cameras = [], audio = "gain", h
             sync(() => plugin.stop());
         }
     }
-    t.after(async () => {
+    afterCall(t, async () => {
         try {
             stop();
             modal.unmount();

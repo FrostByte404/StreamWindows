@@ -258,7 +258,11 @@ test("auto-open is opt-in and waits until the selected stream is active", () => 
 });
 test("stopping cancels timers, restores blocked tiles and removes shortcuts", () => {
     const f = fixture(true);
-    f.press("KeyP"); f.plugin.stop(); f.flush();
+    f.press("KeyP");
+    assert.ok(f.timers.size > 0, "Opening must still be pending");
+    f.plugin.stop();
+    assert.equal(f.timers.size, 0, "Shutdown must cancel pending callbacks before they can run");
+    f.flush();
     assert.equal(f.popped.size, 0); assert.equal(f.press("KeyP"), false);
 });
 test("an ended stream cannot be opened from a stale menu", () => {

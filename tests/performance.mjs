@@ -26,17 +26,23 @@ function check(row, videos) {
             row.label + " trial " + row.trial + " " + key + " " + row[key] + " exceeds " + max);
     }
     if (row.label === "idle" || row.label === "disabled")
-        limit({ timers: 0, ipc: 0, reads: 0, commits: 0, mutations: 0 });
+        limit({ timers: 0, ipc: 0, scans: 0, commits: 0, mutations: 0 });
     if (row.label === "disabled" || row.label.startsWith("stop"))
         limit({ subscriptions: 0, timers: 0 });
     if (row.label.endsWith(" inline")) {
         assert.ok(row.reads > 0, "Video sampling was not exercised");
-        limit({ reads: 10, timers: 2, ipc: 7, commits: 2 * videos });
+        limit({ scans: 10, timers: 2, ipc: 7, commits: 2 * videos });
     }
     if (row.label === "settings" || row.label === "empty")
-        limit({ reads: 0, commits: 0, timers: 1, ipc: 7 });
-    if (row.label === "open pair") limit({ ipc: 3, commits: 10 });
-    if (row.label === "tile") limit({ ipc: 6, commits: 5 });
+        limit({ scans: 0, commits: 0, timers: 1, ipc: 7 });
+    if (row.label === "open pair" || row.label === "tile")
+        assert.ok(row.ipc && row.commits, "Missing IPC or React samples during " + row.label);
+    if (row.label === "open pair") limit({ ipc: 3, commits: 10, scans: 3 });
+    if (row.label === "tile") limit({ ipc: 6, commits: 5, scans: 1 });
+    if (row.label === "mixed popped" || row.label === "layouts")
+        limit({ ipc: 6, commits: 0, scans: 0, timers: 3 });
+    if (row.label === "return") limit({ ipc: 1, commits: 6, scans: 5 });
+    if (row.label === "start") limit({ ipc: 1, timers: 0, subscriptions: 5 });
 }
 
 async function run(trial, count, camera = false) {
@@ -45,7 +51,7 @@ async function run(trial, count, camera = false) {
     try {
         const c = await call({ after: fn => cleanup.push(fn) }, { shares, cameras: camera ? ["11"] : [] });
         const { clock, desk, doc } = c;
-        let ipc = 0, reads = 0, mutations = 0;
+        let ipc = 0, reads = 0, scans = 0, mutations = 0;
         for (const [name, method] of Object.entries(desk.helper)) {
             desk.helper[name] = function (...args) {
                 ipc++;
@@ -54,6 +60,7 @@ async function run(trial, count, camera = false) {
         }
         const query = doc.querySelectorAll;
         doc.querySelectorAll = function (selector) {
+            scans++;
             if (selector.startsWith("[data-selenium-video-tile]")) reads++;
             return query.call(this, selector);
         };
@@ -61,7 +68,7 @@ async function run(trial, count, camera = false) {
         observer.observe(doc, { childList: true, subtree: true, attributes: true, characterData: true });
 
         async function sample(label, ms, action) {
-            ipc = reads = mutations = commits = 0;
+            ipc = reads = scans = mutations = commits = 0;
             global.gc();
             const heap = process.memoryUsage().heapUsed, cpu = process.cpuUsage(), start = performance.now();
             action?.();
@@ -69,7 +76,7 @@ async function run(trial, count, camera = false) {
             const elapsed = performance.now() - start, delta = process.cpuUsage(cpu);
             global.gc();
             const row = {
-                trial, label, ms, ipc, reads, mutations, commits, timers: clock.pending,
+                trial, label, ms, ipc, reads, scans, mutations, commits, timers: clock.pending,
                 subscriptions: c.stores.reduce((total, s) => total + s.listeners.size, 0),
                 cpuMS: (delta.user + delta.system) / 1000, elapsed, heapKB: (process.memoryUsage().heapUsed - heap) / 1024
             };
@@ -122,14 +129,16 @@ async function run(trial, count, camera = false) {
     }
 }
 
+let status = "failed";
 try {
     for (let trial = 1; trial <= 3; trial++) {
         for (const count of [0, 1, 2, 4, 8]) await run(trial, count);
         await run(trial, 1, true);
     }
+    status = "passed";
     console.log(rows.length + " simulated workload samples passed. Measurements in dist/performance.json");
 } finally {
     client.createRoot = createRoot;
     mkdirSync("dist", { recursive: true });
-    writeFileSync("dist/performance.json", JSON.stringify({ node: process.version, platform: process.platform, rows }, null, 2));
+    writeFileSync("dist/performance.json", JSON.stringify({ status, node: process.version, platform: process.platform, rows }, null, 2));
 }

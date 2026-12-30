@@ -8,11 +8,14 @@ import { isAbsolute, join } from "node:path";
 import { clientRevision, inspect, verifyRenderer } from "../installer.mjs";
 import manifest from "../release.json" with { type: "json" };
 import { verifyRuns } from "../tests/hosted/contract.mjs";
+import { domTools, typeTest, verifyTypeTest } from "./test-plan.mjs";
 
 const qualify = process.argv[2] === "--qualify";
 if (process.platform !== "win32" || process.argv.length !== (qualify ? 3 : 2))
     throw Error("On Windows run node scripts/verify-windows.mjs [--qualify] from a clean project root.");
 const env = { ...process.env };
+env.STREAMWINDOWS_DOM_ROOT = domTools(process.cwd(), env);
+if (!env.STREAMWINDOWS_DOM_ROOT) throw Error("Install the DOM test tools before Windows verification.");
 delete env.STREAMWINDOWS_TEST_UI;
 delete env.STREAMWINDOWS_SCREENSHOTS;
 const source = clientRevision(".");
@@ -41,7 +44,10 @@ for (const { name, path, revision } of targets) {
     checkSource();
     env.STREAMWINDOWS_TEST_ROOT = path;
     env.STREAMWINDOWS_CHECK_TYPES = "1";
-    node("--expose-gc", "--test", "--test-name-pattern=^the client type-checks", "test.mjs");
+    const tap = execFileSync(process.execPath, ["--expose-gc", "--test", "--test-reporter=tap",
+        "--test-name-pattern=^" + typeTest + "$", "test.mjs"], { env, encoding: "utf8" });
+    verifyTypeTest(tap);
+    console.log(name + " passed TypeScript validation");
     node("tests/hosted/run.mjs", name, "--existing", "--desktop");
     const report = JSON.parse(readFileSync(join("dist", "simulator", name + ".json"), "utf8"));
     if (report.status !== "passed" || report.client !== name || report.pluginCommit !== source ||
