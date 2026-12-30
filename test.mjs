@@ -2906,7 +2906,7 @@ test("a failed first profile read preserves unmigrated settings only for the ori
     f.plugin.stop();
 });
 
-test("position history writes once after a drag and saves the final move on close", async () => {
+test("position history preserves the first move, coalesces a drag and flushes on close", async () => {
     const f = fixture();
     await settled();
     f.plugin.settings.store.remember = true;
@@ -2928,8 +2928,9 @@ test("position history writes once after a drag and saves the final move on clos
     const moving = writes.length;
     tick();
     tick();
-    assert.equal(moving, 0);
-    assert.equal(writes.length, 1);
+    assert.equal(moving, 1);
+    assert.equal(writes.length, 2);
+    assert.equal(f.db.get("StreamWindows:v1:self")[handle("11")].left, 240);
     win.moveTo(320, 120);
     inside(f, "model").run("return", inside(f, "watched()[0]"));
     f.flush();

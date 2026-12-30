@@ -98,13 +98,13 @@ function watchWindow(tile: Tile, w: Window) {
             candidate = undefined;
             return;
         }
-        // Moving and resizing can change every poll. Persist the first stable
-        // rectangle, or the exact last one if the window closes mid-gesture.
-        if (!force && (!candidate || !sameArea(candidate, area))) {
+        // Save the first move immediately. During a continuous drag, skip
+        // intermediate rectangles and flush on the first stable poll or close.
+        if (!force && candidate && !sameArea(candidate, area)) {
             candidate = area;
             return;
         }
-        candidate = undefined;
+        candidate = candidate ? undefined : area;
         written = true;
         last = area;
         DataStore.update<Layout>(db, old => {

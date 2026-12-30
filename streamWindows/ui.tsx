@@ -215,6 +215,8 @@ function VideoStats({ model, tile, w }: StreamProps & { w?: Window; }) {
         function sample(tick?: VideoTick) {
             const before = previous;
             previous = undefined;
+            // Keep the last label behind Settings without sampling a hidden feed.
+            if (!tick && page?.hasAttribute("inert")) return;
             if (!owner || !tick || !model.active) return setText(unavailable);
             const doc = w && model.liveDocument(w);
             const video = w ? doc && popoutVideo(doc) :
