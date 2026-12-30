@@ -1261,17 +1261,52 @@ function HealthNotice({ model }: Props) {
     </div>;
 }
 
+function usePanelHeight(view: Page | SettingsPage) {
+    const panel = React.useRef<HTMLDivElement>(null);
+    const previousHeight = React.useRef(0);
+    // Measure on navigation only. A second click starts at the current animated height.
+    function measure() {
+        const root = panel.current;
+        if (root?.ownerDocument.defaultView?.matchMedia?.("(prefers-reduced-motion: no-preference)").matches)
+            previousHeight.current = root.offsetHeight;
+    }
+    React.useLayoutEffect(() => {
+        const root = panel.current;
+        const from = previousHeight.current;
+        previousHeight.current = 0;
+        if (!root || !from) return;
+        const to = root.offsetHeight;
+        if (from === to) return;
+        const timing = { duration: 220, easing: "cubic-bezier(.2, .8, .25, 1)" };
+        const pane = root.querySelector("section, [role=tabpanel]");
+        // Keep the content width stable while the container grows.
+        const clip = from < to && pane && pane.scrollHeight <= pane.clientHeight
+            ? pane.animate({ overflowY: ["hidden", "hidden"] }, timing) : null;
+        // Settings raises the minimum height, so let the shell grow into that space.
+        const resize = root.animate({ height: [from + "px", to + "px"], minHeight: ["0px", "0px"] }, timing);
+        return () => {
+            resize.cancel();
+            clip?.cancel();
+        };
+    }, [view]);
+    return { panel, measure };
+}
+
 function SettingsDialog({ model, initial, close }: Props & { initial: SettingsPage; close(): void; }) {
     const [page, setPage] = useState(initial);
+    const { panel, measure } = usePanelHeight(page);
     const pressedOutside = React.useRef(false);
     function select(next: SettingsPage) {
-        if (page !== next) model.clearStatus();
+        if (page === next) return;
+        measure();
+        model.clearStatus();
         setPage(next);
     }
     return <div className="vc-sw-shade"
         onPointerDown={e => { pressedOutside.current = e.target === e.currentTarget; }}
         onClick={e => { if (pressedOutside.current && e.target === e.currentTarget) close(); }}>
-        <div className="vc-sw-settings" role="dialog" aria-modal="true" aria-labelledby="vc-sw-settings-title" tabIndex={-1}>
+        <div ref={panel} id="vc-sw-settings-dialog" className="vc-sw-settings" role="dialog"
+            aria-modal="true" aria-labelledby="vc-sw-settings-title" tabIndex={-1}>
             <div className="vc-sw-settings-title">
                 <h2 id="vc-sw-settings-title">Settings</h2>
                 <IconButton icon="close" label="Close Settings" onClick={close} />
@@ -1341,27 +1376,7 @@ function ManagerPanel({ model, modalProps, dialog }: ManagerProps) {
     const gear = React.useRef<HTMLButtonElement>(null);
     const [draft, setDraft] = useState<Draft | null>(null);
     const [discard, askDiscard] = useState<"manager" | "editor" | null>(null);
-    const panel = React.useRef<HTMLDivElement>(null);
-    const previousHeight = React.useRef(0);
-    // Measure only on a tab change. A second click starts from the current animated height.
-    React.useLayoutEffect(() => {
-        const root = panel.current;
-        const from = previousHeight.current;
-        previousHeight.current = 0;
-        if (!root || !from) return;
-        const to = root.offsetHeight;
-        if (from === to) return;
-        const timing = { duration: 220, easing: "cubic-bezier(.2, .8, .25, 1)" };
-        const pane = root.querySelector("section");
-        // A temporary scrollbar would narrow the preview until the last animation frame.
-        const clip = from < to && pane && pane.scrollHeight <= pane.clientHeight
-            ? pane.animate({ overflowY: ["hidden", "hidden"] }, timing) : null;
-        const resize = root.animate({ height: [from + "px", to + "px"] }, timing);
-        return () => {
-            resize.cancel();
-            clip?.cancel();
-        };
-    }, [page]);
+    const { panel, measure } = usePanelHeight(settings ?? page);
     React.useEffect(() => {
         const root = panel.current;
         if (!root) return;
@@ -1382,9 +1397,7 @@ function ManagerPanel({ model, modalProps, dialog }: ManagerProps) {
     });
     function select(next: Page) {
         if (next === page) return;
-        const root = panel.current;
-        if (root?.ownerDocument.defaultView?.matchMedia?.("(prefers-reduced-motion: no-preference)").matches)
-            previousHeight.current = root.offsetHeight;
+        measure();
         model.clearStatus();
         setCustomOpen(false);
         setPage(next);
@@ -1395,6 +1408,7 @@ function ManagerPanel({ model, modalProps, dialog }: ManagerProps) {
         setDraft(next);
     }
     function showSettings(next: SettingsPage | null) {
+        measure();
         model.clearStatus();
         setSettings(next);
     }
@@ -1457,7 +1471,8 @@ function ManagerPanel({ model, modalProps, dialog }: ManagerProps) {
                 </nav>
                 <div className="vc-sw-utilities">
                     <button ref={gear} type="button" className="vc-sw-icon" aria-label="Settings" title="Settings"
-                        aria-haspopup="dialog" aria-expanded={!!settings} onClick={() => showSettings("General")}
+                        aria-haspopup="dialog" aria-expanded={!!settings} aria-controls={settings ? "vc-sw-settings-dialog" : undefined}
+                        onClick={() => showSettings("General")}
                         onKeyDown={e => {
                             if (e.altKey || e.ctrlKey || e.metaKey || e.nativeEvent.isComposing) return;
                             if (e.key !== "ArrowDown" && e.key !== "ArrowUp") return;

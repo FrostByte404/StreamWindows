@@ -222,6 +222,10 @@
     & button.vc-sw-icon[aria-pressed="true"] { color: var(--sw-accent); }
     & button.vc-sw-icon[aria-pressed="true"] svg { fill: currentColor; }
     & .vc-sw-utilities button.vc-sw-icon { width: 36px; }
+    & :is(.vc-sw-utilities, .vc-sw-settings-title) button.vc-sw-icon:is(:hover, :focus-visible) {
+        background: var(--sw-selected);
+        color: var(--sw-accent);
+    }
     & kbd { padding: 2px 5px; border-radius: 5px; border: 1px solid var(--sw-border); font: inherit; }
     & details { margin-top: 12px; }
     & summary { font-size: 13px; font-weight: 600; padding: 6px 4px; cursor: pointer; }
@@ -258,10 +262,15 @@
 }
 
 #vc-stream-windows-manager {
-    &[data-settings], &[data-layout-sheet] { min-height: min(596px, 100dvh - 32px); }
+    --sw-sheet-height: min(596px, 100dvh - 32px);
+    &[data-settings], &[data-layout-sheet] { min-height: var(--sw-sheet-height); }
     & .vc-sw-shade {
         position: absolute;
         inset: 0;
+        /* Lay out Settings at its final size while the manager grows around it. */
+        align-self: unsafe center;
+        height: 100%;
+        min-height: var(--sw-sheet-height);
         z-index: 3;
         display: grid;
         grid-template: minmax(0, 1fr) / minmax(0, 1fr);
@@ -363,16 +372,35 @@
 
 @container stream-manager (max-width: 740px) {
     #vc-stream-windows-manager {
-        & .vc-sw-settings { width: calc(100% - 16px); max-height: 96%; padding: 15px; gap: 10px; }
+        /* The compact categories sit above the content. Keep their position as pages change. */
+        & .vc-sw-settings {
+            width: calc(100% - 16px);
+            height: 520px;
+            max-height: 96%;
+            padding: 15px;
+            gap: 10px;
+            @media (max-height: 480px) { padding-block: 8px; gap: 6px; }
+        }
         & .vc-sw-preferences {
-            display: block;
+            grid-template: auto minmax(0, 1fr) / minmax(0, 1fr);
+            gap: 12px;
             max-height: none;
-            overflow: auto;
-            overscroll-behavior: contain;
-            & [role="tablist"] { flex-flow: row wrap; justify-content: flex-start; gap: 4px; border: 0; padding: 0 0 12px; }
-            & [role="tab"] { padding: 0 9px; min-height: 34px; font-size: 13px; border: 1px solid var(--sw-border); }
+            & [role="tablist"] {
+                display: grid;
+                grid-template-columns: repeat(auto-fit, minmax(min(92px, 100%), 1fr));
+                gap: 4px;
+                border: 0;
+                padding: 0;
+            }
+            & [role="tab"] { justify-content: center; padding: 0 7px; min-height: 34px; font-size: 13px; border: 1px solid var(--sw-border); }
             & [role="tab"] svg { display: none; }
-            & [role="tabpanel"] { overflow: visible; padding: 0; }
+            & [role="tabpanel"] { padding: 0; }
+            /* Keep the selected page visible beside the categories on short screens. */
+            @media (max-height: 480px) {
+                grid-template: minmax(0, 1fr) / 110px minmax(0, 1fr);
+                & [role="tablist"] { display: flex; padding-right: 6px; }
+                & [role="tab"] { justify-content: flex-start; }
+            }
         }
     }
 }
@@ -1022,7 +1050,8 @@
 
 @media (prefers-reduced-motion: no-preference) {
     #vc-stream-windows-manager {
-        --sw-motion: 220ms cubic-bezier(.2, .8, .25, 1);
+        --sw-ease: cubic-bezier(.2, .8, .25, 1);
+        --sw-motion: 220ms var(--sw-ease);
         & nav {
             position: relative;
             isolation: isolate;
@@ -1040,12 +1069,22 @@
             transition: transform var(--sw-motion);
         }
         & nav[data-sw-page="Layouts"]::before { transform: translateX(calc(100% + var(--sw-tab-gap))); }
-        & nav button { transition: color 150ms ease, background-color 120ms ease; }
+        & nav button, & [role="tab"], & button.vc-sw-icon, & .vc-sw-switch {
+            transition: color 150ms ease, background-color 120ms ease;
+        }
         & nav button[aria-pressed="true"]:enabled { background: transparent; box-shadow: none; }
         & section { animation: vc-sw-enter var(--sw-motion); }
         & section[aria-label="Streams"] { --sw-enter-x: -8px; }
+        & .vc-sw-shade { animation: vc-sw-dim 110ms var(--sw-ease); }
+        & .vc-sw-settings { animation: vc-sw-rise var(--sw-motion); }
+        & [role="tabpanel"] { animation: vc-sw-reveal 160ms var(--sw-ease); }
+        & input[role="switch"] { transition: background-color 150ms var(--sw-ease); }
+        & input[role="switch"]::before { transition: transform 150ms var(--sw-ease); }
     }
 }
+@keyframes vc-sw-dim { from { background-color: transparent; backdrop-filter: blur(0); } }
+@keyframes vc-sw-rise { from { opacity: 0; transform: translateY(8px); } }
+@keyframes vc-sw-reveal { from { opacity: .5; } }
 @keyframes vc-sw-enter {
     from { opacity: .45; transform: translateX(var(--sw-enter-x, 8px)); }
     to { opacity: 1; transform: none; }

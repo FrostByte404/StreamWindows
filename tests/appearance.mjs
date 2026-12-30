@@ -59,6 +59,13 @@ async function mountManager(t, browserOptions = {}) {
                 render();
             };
             model.diagnosticReport = () => "Fixture report";
+            model.labels = { manager: "Stream Manager", open: "Pop out all", grid: "Tile windows",
+                return: "Return all", home: "Bring here", fullscreen: "Fullscreen in popout" };
+            model.defaults = model.profile.keys = { manager: "Ctrl+Alt+M", open: "Ctrl+Alt+P", grid: "Ctrl+Alt+G",
+                return: "Ctrl+Alt+R", home: "Ctrl+Alt+H", fullscreen: "F11" };
+            model.keyLabel = key => key;
+            model.setting = key => !!model.options[key];
+            model.changeSetting = (key, value) => { model.options[key] = value; render(); };
             window.addDefault = () => {
                 model.profile.friends = [{ owner: "11", area: { width: 640, height: 360 } }];
                 model.titleFor = () => "Alex";
@@ -103,16 +110,24 @@ async function mountManager(t, browserOptions = {}) {
     return { page, errors };
 }
 
+async function settle(panel) {
+    await panel.evaluate(async el => {
+        // A replaced theme transition can go idle without resolving its finished promise.
+        const deadline = performance.now() + 3000;
+        while (el.getAnimations({ subtree: true }).some(a => a.pending || a.playState === "running")) {
+            if (performance.now() > deadline) throw Error("Manager animation did not settle");
+            await new Promise(requestAnimationFrame);
+        }
+    });
+}
+
 test("tab motion follows selection, reverses on rapid clicks and respects reduced motion", async t => {
     const { page, errors } = await mountManager(t, { ignoreDefaultArgs: ["--hide-scrollbars"] });
     await page.setViewportSize({ width: 1280, height: 960 });
     // Discord can still be scaling its own modal when the first tab is clicked.
     await page.locator("main").evaluate(n => n.style.transform = "scale(.85)");
     const panel = page.getByRole("dialog");
-    const settle = () => panel.evaluate(async el => {
-        await Promise.allSettled(el.getAnimations({ subtree: true }).map(a => a.finished));
-    });
-    await settle();
+    await settle(panel);
     const start = await panel.boundingBox();
     const mid = await panel.evaluate(async el => {
         const nav = el.querySelector("nav");
@@ -176,7 +191,7 @@ test("tab motion follows selection, reverses on rapid clicks and respects reduce
             await new Promise(requestAnimationFrame);
         }
     });
-    await settle();
+    await settle(panel);
     assert.equal(await panel.locator("nav [aria-pressed=true]").innerText(), "Streams");
     assert.ok(Math.abs((await panel.boundingBox()).height * .85 - start.height) < 1);
     await page.emulateMedia({ reducedMotion: "reduce" });
@@ -186,6 +201,191 @@ test("tab motion follows selection, reverses on rapid clicks and respects reduce
     await page.setViewportSize({ width: 340, height: 480 });
     await page.locator("summary").first().click();
     assert.ok(await panel.locator("section").evaluate(n => n.scrollHeight > n.clientHeight && n.scrollTop > 0));
+    assert.deepEqual(errors, []);
+});
+
+test("Settings opens smoothly with the manager and can close before the first transition ends", async t => {
+    const { page, errors } = await mountManager(t);
+    const manager = page.getByRole("dialog", { name: "Stream Manager" });
+    const gear = page.getByRole("button", { name: "Settings", exact: true });
+    const settings = page.getByRole("dialog", { name: "Settings", exact: true });
+    await settle(manager);
+    const start = await manager.boundingBox();
+    const mid = await gear.evaluate(async button => {
+        button.click();
+        await Promise.resolve();
+        const root = button.closest('[role="dialog"]');
+        const dialog = root.querySelector('[role="dialog"]');
+        const animations = root.getAnimations({ subtree: true });
+        for (const a of animations) {
+            a.pause();
+            a.currentTime = 40;
+        }
+        const shade = getComputedStyle(dialog.parentElement);
+        return {
+            height: root.offsetHeight, opacity: Number(getComputedStyle(dialog).opacity),
+            blur: parseFloat(shade.backdropFilter.match(/[\d.]+/)?.[0]), shade: Number(shade.opacity),
+            overflow: getComputedStyle(root).overflow, scroll: root.scrollTop,
+            offset: new DOMMatrix(getComputedStyle(dialog).transform).m42,
+            focus: document.activeElement.textContent, inert: button.closest("header").inert
+        };
+    });
+    assert.ok(mid.blur >= 4 && mid.shade === 1, "Blur the manager before the new labels become legible");
+    assert.ok(mid.opacity > 0 && mid.opacity < 1, "Fade in the dialog independently of the backdrop");
+    assert.ok(mid.offset > 0 && mid.offset <= 10, "The dialog settles into position");
+    assert.ok(["hidden", "clip"].includes(mid.overflow) && mid.scroll === 0, "The backdrop stays inside the growing manager");
+    assert.equal(mid.focus, "General");
+    assert.ok(mid.inert);
+    await page.keyboard.press("Escape");
+    assert.equal(await settings.count(), 0);
+    assert.ok(await gear.evaluate(n => n === document.activeElement));
+    await gear.press("Enter");
+    await settle(manager);
+    const end = await manager.boundingBox();
+    assert.ok(start.height < mid.height && mid.height < end.height, "The shell grows without jumping");
+    assert.equal(await settings.count(), 1);
+    await page.keyboard.press("Escape");
+    await settle(manager);
+    assert.deepEqual(await manager.boundingBox(), start);
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await gear.press("ArrowUp");
+    assert.equal(await page.evaluate(() => document.activeElement.textContent), "Advanced");
+    assert.equal(await manager.evaluate(el => el.getAnimations({ subtree: true }).length), 0);
+    assert.deepEqual(errors, []);
+});
+
+test("Settings categories keep their targets steady while content changes height", async t => {
+    const { page, errors } = await mountManager(t, { ignoreDefaultArgs: ["--hide-scrollbars"] });
+    const manager = page.getByRole("dialog", { name: "Stream Manager" });
+    const settings = page.getByRole("dialog", { name: "Settings", exact: true });
+    await page.getByRole("button", { name: "Settings", exact: true }).click();
+    await settle(manager);
+    const start = await settings.boundingBox();
+    const general = settings.getByRole("tab", { name: "General" });
+    const top = (await general.boundingBox()).y;
+    const mid = await settings.getByRole("tab", { name: "Shortcuts" }).evaluate(async tab => {
+        tab.click();
+        await Promise.resolve();
+        const dialog = tab.closest('[role="dialog"]');
+        for (const a of dialog.getAnimations({ subtree: true })) {
+            a.pause();
+            a.currentTime = a.effect.getTiming().duration / 4;
+        }
+        const pane = dialog.querySelector('[role="tabpanel"]');
+        return {
+            height: dialog.getBoundingClientRect().height, width: pane.clientWidth,
+            top: dialog.querySelector('[role="tab"]').getBoundingClientRect().top,
+            opacity: Number(getComputedStyle(pane).opacity)
+        };
+    });
+    await settings.evaluate(el => el.getAnimations({ subtree: true }).forEach(a => a.finish()));
+    const end = await settings.boundingBox();
+    assert.ok(start.height < mid.height && mid.height < end.height, "Ease between category heights");
+    assert.ok(mid.opacity > 0 && mid.opacity < 1);
+    assert.ok(Math.abs(mid.top - top) < 1);
+    assert.equal(mid.width, await settings.getByRole("tabpanel").evaluate(n => n.clientWidth));
+    await general.focus();
+    for (const key of ["Home", "End", "ArrowUp", "Home"]) await page.keyboard.press(key);
+    await settle(manager);
+    assert.equal(await settings.getByRole("tabpanel", { name: "General" }).count(), 1);
+    assert.ok(await general.evaluate(el => el === document.activeElement));
+    assert.deepEqual(await settings.boundingBox(), start);
+    assert.deepEqual(errors, []);
+});
+
+test("Settings keeps its controls aligned during entry and compact category changes", async t => {
+    const { page, errors } = await mountManager(t, { ignoreDefaultArgs: ["--hide-scrollbars"] });
+    const manager = page.getByRole("dialog", { name: "Stream Manager" });
+    const settings = page.getByRole("dialog", { name: "Settings", exact: true });
+    await settle(manager);
+    const first = await manager.evaluate(async root => {
+        root.querySelector('[aria-label="Settings"]').click();
+        await Promise.resolve();
+        const animations = root.getAnimations({ subtree: true });
+        for (const a of animations) { a.pause(); a.currentTime = 0; }
+        const width = root.querySelector('[role="tabpanel"]').clientWidth;
+        for (const a of animations) a.finish();
+        return width;
+    });
+    assert.equal(first, await settings.getByRole("tabpanel").evaluate(n => n.clientWidth),
+        "No flash of scrollbars when the manager starts smaller than Settings");
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    for (const width of [352, 372, 402, 418, 482, 563, 645, 768]) {
+        await page.setViewportSize({ width, height: 630 });
+        const shifted = await settings.getByRole("tab").evaluateAll(async tabs => {
+            const positions = () => tabs.map(tab => {
+                const { x, y, width } = tab.getBoundingClientRect();
+                return [x, y, width].join();
+            }).join();
+            const before = positions();
+            for (const tab of tabs) {
+                tab.click();
+                await Promise.resolve();
+                if (positions() !== before) return tab.textContent;
+            }
+        });
+        assert.equal(shifted, undefined, "Settings moved its targets at " + width);
+    }
+    assert.deepEqual(errors, []);
+});
+
+test("Settings remains usable when the compact header and categories take most of the height", async t => {
+    const { page, errors } = await mountManager(t, { ignoreDefaultArgs: ["--hide-scrollbars"] });
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    const gear = page.getByRole("button", { name: "Settings", exact: true });
+    for (const [width, height] of [[345, 250], [352, 300], [600, 215], [418, 375], [418, 630]]) {
+        await page.setViewportSize({ width, height });
+        await gear.press("ArrowUp");
+        const pane = page.getByRole("tabpanel", { name: "Advanced" });
+        assert.ok(await pane.evaluate(n => {
+            const heading = n.querySelector("h3").getBoundingClientRect();
+            const version = n.querySelector("strong").getBoundingClientRect();
+            const bounds = n.getBoundingClientRect();
+            return heading.top >= bounds.top && version.bottom <= bounds.bottom;
+        }), "Read the heading and version without scrolling at " + width + " × " + height);
+        if (width === 345) {
+            for (const tab of await page.getByRole("tab").all()) {
+                await tab.click({ timeout: 1500 });
+                assert.equal(await tab.getAttribute("aria-selected"), "true");
+            }
+        }
+        const report = page.getByRole("button", { name: "Preview report" });
+        await report.scrollIntoViewIfNeeded({ timeout: 1500 });
+        assert.ok(await report.evaluate(n => {
+            const r = n.getBoundingClientRect();
+            return document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2) === n;
+        }), "Report button reachable at " + width + " × " + height);
+        await page.keyboard.press("Escape");
+        assert.ok(await gear.evaluate(n => n === document.activeElement));
+    }
+    assert.deepEqual(errors, []);
+});
+
+test("Settings switches apply immediately and ease to the latest selection", async t => {
+    const { page, errors } = await mountManager(t);
+    const manager = page.getByRole("dialog", { name: "Stream Manager" });
+    await page.getByRole("button", { name: "Settings", exact: true }).click();
+    await settle(manager);
+    const pin = page.getByRole("switch", { name: "Pin new popouts" });
+    const thumb = () => pin.evaluate(input => new DOMMatrix(getComputedStyle(input, "::before").transform).m41);
+    assert.equal(await thumb(), 0);
+    const mid = await pin.evaluate(input => {
+        input.click();
+        for (const a of input.getAnimations({ subtree: true })) {
+            a.pause();
+            a.currentTime = a.effect.getTiming().duration / 4;
+        }
+        return new DOMMatrix(getComputedStyle(input, "::before").transform).m41;
+    });
+    assert.ok(await pin.isChecked());
+    assert.ok(mid > 0 && mid < 15, "Switch thumb travels with the track");
+    await pin.press("Space");
+    await settle(manager);
+    assert.equal(await thumb(), 0);
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await pin.press("Space");
+    assert.equal(await thumb(), 15);
+    assert.equal(await manager.evaluate(n => n.getAnimations({ subtree: true }).length), 0);
     assert.deepEqual(errors, []);
 });
 
@@ -205,6 +405,7 @@ test("layout editor survives native scrolling, slot changes and unmount", async 
     const close = settings.getByRole("button", { name: "Close Settings" });
     await gear.press("ArrowDown");
     await settings.waitFor({ timeout: 1500 });
+    await settle(page.locator("#vc-stream-windows-manager"));
     assert.equal(await settings.getByRole("switch").count(), 3);
     const box = await settings.boundingBox(), left = await tabs.boundingBox(), right = await panel.boundingBox();
     const parent = await page.locator("#vc-stream-windows-manager").boundingBox();
@@ -234,6 +435,7 @@ test("layout editor survives native scrolling, slot changes and unmount", async 
     await gear.click();
     for (const [name, height] of [["Appearance", 446], ["Windows", 450], ["Automation", 450], ["Advanced", 446]]) {
         await tabs.getByRole("tab", { name }).click();
+        await settle(settings);
         assert.ok(Math.abs((await settings.boundingBox()).height - height) < 1, name + " matches the preview at desktop width");
         if (name === "Windows") assert.match(await panel.innerText(), /1 connected · 2560 × 1392/);
     }

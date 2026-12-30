@@ -56,6 +56,8 @@ Switch between **Streams** and **Layouts** using the same header. Check that **C
 
 Switch tabs quickly in both directions. Check that the purple highlight settles over the selected tab, the panel resizes smoothly and the smaller previews keep their 16:9 proportions. Repeat with Windows animation effects disabled. Tab changes should be immediate.
 
+Open **Settings** from both tabs. Check that the background dims and the panel settles without a scrollbar flash. Switch between **General** and **Shortcuts** with the mouse and arrow keys. In a narrow window, check that the category buttons stay in their columns. Press **Escape** during opening and reopen immediately. Check that focus returns to the gear and your draft survives. With Windows animations off, categories and switches should change immediately.
+
 In the percentage editor, check that the blurred header ignores clicks and that Tab and Shift+Tab stay in the active controls. Check **Undo placement**, then use **×** or **Escape** to return to Layouts and try Settings again.
 
 From **Streams**, dismiss the manager by clicking the dimmed background, using **×** and pressing **Escape**. It should disappear immediately and stay open if you reopen it during Discord’s exit animation. Check that the first dismissal closes Settings and that an unfinished design still prompts before discard.

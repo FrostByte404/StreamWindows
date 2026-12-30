@@ -4732,6 +4732,7 @@ test("simulated call · Settings dialog opens on General and restores focus and 
     c.input(name, "In progress");
     c.click(gear);
     assert.equal(dialog().getAttribute("aria-modal"), "true");
+    assert.ok(c.doc.getElementById(gear.getAttribute("aria-controls")) === dialog(), "The gear controls the current dialog");
     assert.ok(name.closest("[inert]"));
     assert.equal(gear.getAttribute("aria-expanded"), "true");
     assert.equal(active().textContent, "General");
@@ -4753,6 +4754,7 @@ test("simulated call · Settings dialog opens on General and restores focus and 
     assert.ok(c.key("Escape", active()));
     assert.equal(dialog(), null);
     assert.equal(gear.getAttribute("aria-expanded"), "false");
+    assert.equal(gear.hasAttribute("aria-controls"), false);
     assert.equal(active(), gear);
     assert.equal(name.closest("[inert]"), null);
     assert.equal(root.querySelector('[aria-label="Design name"]'), name);

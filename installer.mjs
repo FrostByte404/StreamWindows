@@ -328,6 +328,13 @@ const tabs131 = new Map([
     ["style.css","ceb8559b6ab757ed108c25718f8e82e5fadb004a6dc5a81fcc0b071764ec55ee"],
     ["ui.tsx","6c12ca65aae368434f685d3e5d747dfbd0bced15d28fc28af0647b1e21bf9476"]
 ]);
+// Animated main tabs (c3b96e3), before the Settings transition.
+const motion131 = new Map([
+    ...tabs131,
+    ["controller.ts","65eae53f9c1a4d8a7946bccb8bb8edb6ef68b435d0f5662ede9428f3eb660abd"],
+    ["style.css","83a9a5eec44d6ae9c422bdba0bfa947b92cfa79502e794898399ac6fee91c01c"],
+    ["ui.tsx","2ef7cff03d8b1ae1aacafaa952a5952ebb6914792c8bebe2225189aa1e35e106"]
+]);
 const preview112b = new Map([
     ["index.ts", "b5fa602ee0569b3621f904fa2148f9171aca405037f7e5a4ff8ee1745dc0dcf5"],
     ["layout.ts", "a112e736fa86299400c501f1e5fc0bba5dc5a3d49e1d0fba0f04a1e3942e34f9"],
@@ -453,6 +460,7 @@ const previews111 = [preview111, preview111b, preview111c, preview111d, preview1
 // New releases need one entry here. Keep the original labels for saved backups.
 export const currentVersion = "1.3.1";
 const releases = new Map([
+    ["1.3.1-rc6", motion131],
     ["1.3.1-rc5", tabs131],
     ["1.3.1-rc4", layouts131],
     ["1.3.1-rc3", studio131],
@@ -741,9 +749,9 @@ export function verifyRenderer(name, dist, action = "install") {
     const version = build.label.split("-")[0].replaceAll(".", "\\.");
     const edgeMoves = bundle.includes("alignStreamWindowEdges");
     // Each 1.3.1 candidate added one marker. Reject missing and out-of-order markers.
-    const stage = ["snapshot131rc1", "snapshot131rc2", "snapshot131rc3", "snapshot131rc4", "snapshot131rc5", "install"].indexOf(action);
+    const stage = ["snapshot131rc1", "snapshot131rc2", "snapshot131rc3", "snapshot131rc4", "snapshot131rc5", "snapshot131rc6", "install"].indexOf(action);
     const features = [edgeMoves, bundle.includes("vc-sw-standby"), bundle.includes("data-layout-sheet"),
-        bundle.includes("vc-sw-layouts"), bundle.includes("data-sw-page")];
+        bundle.includes("vc-sw-layouts"), bundle.includes("data-sw-page"), bundle.includes("vc-sw-settings-dialog")];
     if (!grip || !manager || !new RegExp("StreamWindows " + version + "(?![.\\d])").test(bundle)
         || natives.size !== 1 || !natives.has("SW_NATIVE_" + build.marker)
         || renderers.size !== 1 || !renderers.has("SW_RENDERER_" + build.marker)

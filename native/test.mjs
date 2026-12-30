@@ -43,6 +43,7 @@ const menuCandidate = "1.3.1-rc2";
 const studioCandidate = "1.3.1-rc3";
 const layoutsCandidate = "1.3.1-rc4";
 const tabsCandidate = "1.3.1-rc5";
+const motionCandidate = "1.3.1-rc6";
 const upgrades = {
     "0.5.0": legacy, "0.7.0": legacy, "0.8.0": previous, "0.9.0": recent,
     "1.0.0": stable, "1.1.0": currentRelease, "1.1.1-test": preview, "1.1.1": process.env.STREAMWINDOWS_RELEASE111,
@@ -52,11 +53,12 @@ const upgrades = {
     [studioCandidate]: process.env.STREAMWINDOWS_TEST131C,
     [layoutsCandidate]: process.env.STREAMWINDOWS_TEST131D,
     [tabsCandidate]: process.env.STREAMWINDOWS_TEST131E,
+    [motionCandidate]: process.env.STREAMWINDOWS_TEST131F,
     ...releaseFixtures
 };
 const fixtureFor = version => upgrades[version];
 const baseBundle = "data-sw-idle vc-stream-windows-grip vc-stream-windows-manager StreamWindows 1.3.1 SW_RENDERER_131_RELEASE";
-const bundle = baseBundle + " alignStreamWindowEdges vc-sw-standby data-layout-sheet vc-sw-layouts data-sw-page";
+const bundle = baseBundle + " alignStreamWindowEdges vc-sw-standby data-layout-sheet vc-sw-layouts data-sw-page vc-sw-settings-dialog";
 const patcher = "SW_NATIVE_131_RELEASE alignStreamWindowEdges";
 function releasedBundle(version) {
     const marker = version.replaceAll(".", "") + "_RELEASE";
@@ -1451,7 +1453,8 @@ for (const [candidate, action, markers] of [
     [menuCandidate, "snapshot131rc2", " alignStreamWindowEdges"],
     [studioCandidate, "snapshot131rc3", " alignStreamWindowEdges vc-sw-standby"],
     [layoutsCandidate, "snapshot131rc4", " alignStreamWindowEdges vc-sw-standby data-layout-sheet"],
-    [tabsCandidate, "snapshot131rc5", " alignStreamWindowEdges vc-sw-standby data-layout-sheet vc-sw-layouts"]
+    [tabsCandidate, "snapshot131rc5", " alignStreamWindowEdges vc-sw-standby data-layout-sheet vc-sw-layouts"],
+    [motionCandidate, "snapshot131rc6", " alignStreamWindowEdges vc-sw-standby data-layout-sheet vc-sw-layouts data-sw-page"]
 ]) for (const name of ["Vencord", "Equicord"]) test(name + " upgrades and restores " + candidate, { skip: !fixtureFor(candidate) }, t => {
     const f = updateFixture(t, name);
     const dir = join(f.root, "dist");
@@ -1467,7 +1470,7 @@ for (const [candidate, action, markers] of [
     assert.equal(installedVersion(files), "Older or incomplete");
     verifyRenderer(name, dir, action);
     assert.throws(() => verifyRenderer(name, dir), /Unexpected StreamWindows/);
-    for (const other of ["snapshot131rc1", "snapshot131rc2", "snapshot131rc3", "snapshot131rc4", "snapshot131rc5"])
+    for (const other of ["snapshot131rc1", "snapshot131rc2", "snapshot131rc3", "snapshot131rc4", "snapshot131rc5", "snapshot131rc6"])
         if (other !== action) assert.throws(() => verifyRenderer(name, dir, other), /Unexpected StreamWindows/);
     f.update();
     verifyRenderer(name, dir);
