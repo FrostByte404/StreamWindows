@@ -1203,7 +1203,7 @@ for (const helper of [true, false]) for (const mounted of [true, false]) {
         c.click("Layouts");
         c.input(c.doc.querySelector('[aria-label="Layout name"]'), "Unpinned");
         c.click("Save current");
-        c.click("Streams");
+        c.click("Back to streams");
         c.click("Return all");
         await c.advance(450);
 
@@ -1232,7 +1232,7 @@ async function savedPair(t, helper, pinned, webcam = false) {
     c.click("Layouts");
     c.input(manager(c).querySelector('[aria-label="Layout name"]'), "Pair");
     c.click("Save current");
-    c.click("Streams");
+    c.click("Back to streams");
     c.click("Return all");
     await c.advance(450);
     return { c, second, saved };
@@ -1448,7 +1448,7 @@ test("simulated call · independent camera and share defaults, layout beats Pin 
     c.input(c.doc.querySelector('[aria-label="Layout name"]'), "Across monitors");
     c.click("Save current");
     counts(c, { streamerDefaults: 2, layouts: 1 });
-    c.click("Streams");
+    c.click("Back to streams");
     c.click("Return all");
     await c.advance();
     await popAll(c);
@@ -1468,7 +1468,7 @@ test("simulated call · independent camera and share defaults, layout beats Pin 
     assert.ok(scans.mock.callCount() <= 12, scans.mock.callCount() + " participant scans during Apply");
     await c.advance(1600);
     verify();
-    c.click("Streams");
+    c.click("Back to streams");
     move(c, screen, 0);
     assert.equal(c.pop(screen).w.screen.availLeft, 0);
     c.click("Layouts");
@@ -1505,7 +1505,7 @@ async function sideBySide(t, { right = false, frame = false } = {}) {
     c.input(manager(c).querySelector('[aria-label="Design name"]'), "Two");
     c.input(manager(c).querySelector('[aria-label="Template for display 1"]'), "Side by side");
     c.click("Save layout");
-    c.click("Streams");
+    c.click("Back to streams");
     for (const [i, id] of [screen, camera].entries()) {
         const win = c.pop(id);
         win.setBounds({ x: right && i ? 2700 : i * 1100 + 40, y: 90, width: 821, height: 487 });
@@ -1526,7 +1526,7 @@ async function sideBySide(t, { right = false, frame = false } = {}) {
 function applyTwo(c) {
     c.click("Layouts");
     c.click("Apply");
-    c.click("Streams");
+    c.click("Back to streams");
 }
 const layoutStatus = c => manager(c).querySelector("footer").textContent;
 
@@ -1586,7 +1586,7 @@ test("simulated call · Undo layout can return a new pair and cannot close a rep
     assert.equal(c.windows.size, 0);
     c.click("Apply side by side");
     await c.advance(4200);
-    c.click("Streams");
+    c.click("Back to streams");
     c.click("Return", c.card(camera));
     await c.advance(1000);
     c.click("Pop out", c.card(camera));
@@ -1677,7 +1677,7 @@ for (const action of ["pin other", "move other", "timeout", "pin target", "retur
     c.click("Apply side by side");
     await c.advance(75);
     assert.equal(reads, 2);
-    c.click("Streams");
+    c.click("Back to streams");
     if (action === "move other") move(c, third, 1);
     else if (action === "return target") c.click("Return", c.card(screen));
     else c.click("Pin", c.card(action === "pin target" ? screen : third));
@@ -1745,7 +1745,7 @@ for (const action of ["drag", "return", "timeout"]) test("simulated call · dela
     assert.deepEqual(stream.getBounds(), before);
     if (action === "drag") stream.dragTo(180, 200);
     if (action === "return") {
-        c.click("Streams");
+        c.click("Back to streams");
         c.click("Return all");
     }
     await c.advance(4500);
@@ -1876,7 +1876,7 @@ for (const pinned of [true, false]) test("simulated call · Undo restores a manu
     c.click("Layouts");
     c.click("Apply camera overlay");
     await c.advance(4500);
-    c.click("Streams");
+    c.click("Back to streams");
     const cam = c.pop(camera), host = c.pop(screen);
     if (pinned) c.click("Pin", c.card(screen));
     c.click("Unpin", c.card(camera));
@@ -1890,7 +1890,7 @@ for (const pinned of [true, false]) test("simulated call · Undo restores a manu
     assert.match(layoutStatus(c), /Restored/);
     assert.ok(follows(cam, host));
     assert.equal(cam.pinned, pinned);
-    c.click("Streams");
+    c.click("Back to streams");
     assert.ok(c.card(camera).querySelector('[aria-label="Pin"]'));
 });
 
@@ -1986,7 +1986,7 @@ test("simulated call · Undo layout keeps newer display feedback while the place
     c.click("Apply side by side");
     await c.advance(4200);
     c.click("Undo placement");
-    c.click("Streams");
+    c.click("Back to streams");
     c.click("Find displays");
     await c.advance(4400);
     assert.deepEqual(stream.getBounds(), before);
@@ -2000,7 +2000,7 @@ for (const failure of ["refused", "timeout"]) test("simulated call · camera att
     c.click("Apply camera overlay");
     await c.advance(8000);
     assert.match(layoutStatus(c), /Could not (attach|confirm)/);
-    c.click("Streams");
+    c.click("Back to streams");
     assert.ok(layoutField(c, "Undo placement"));
     assert.doesNotMatch(layoutStatus(c), /Layout applied/i);
 });
@@ -2110,7 +2110,7 @@ for (const action of ["move", "pin"]) test("simulated call · Undo layout respec
     c.click("Layouts");
     c.click("Apply side by side");
     await c.advance(700);
-    c.click("Streams");
+    c.click("Back to streams");
     if (action === "pin") c.click("Pin", c.card(camera));
     else {
         selectSource(c, screen);
@@ -2173,7 +2173,7 @@ test("simulated call · layout preview reads only selected live videos and clear
         await c.advance(700);
         assert.equal(canvas.hidden, true);
     }
-    c.click("Streams");
+    c.click("Back to streams");
     assert.ok(!preview.isConnected);
 });
 
@@ -2235,7 +2235,7 @@ for (const corner of ["Top left", "Top right", "Bottom left", "Bottom right"]) {
             assert.equal(b.y, a.y + (corner.startsWith("Bottom") ? a.height - b.height : 0));
         }
         check();
-        c.click("Streams");
+        c.click("Back to streams");
         assert.equal(manager(c).querySelector(".vc-sw-feed[data-overlay]")?.dataset.overlay, corner);
         host.setBounds({ x: 60, y: 70, width: 1000, height: 700 });
         await c.advance(1500);
@@ -2295,7 +2295,7 @@ test("simulated call · built-in side by side drops an overlay pin after returni
     c.click("Apply camera overlay");
     await c.advance(4500);
     assert.ok(c.pop(camera).pinned);
-    c.click("Streams");
+    c.click("Back to streams");
     c.click("Return", c.card(camera));
     await c.advance(1300);
     assert.equal(c.windows.size, 1);
@@ -2327,7 +2327,7 @@ for (const pin of ["automatic", "existing", "manual", "borrowed"]) {
         await c.advance(4100);
         assert.ok(cam.pinned && follows(cam, stream));
         if (pin === "manual") {
-            c.click("Streams");
+            c.click("Back to streams");
             c.click("Unpin", c.card(camera));
             await c.advance(600);
             c.click("Pin", c.card(camera));
@@ -2359,7 +2359,7 @@ test("simulated call · built-in camera overlay can change share, corner and sca
     assert.equal(cam.getBounds().x, c.displays[1].workArea.x);
     assert.equal(cam.getBounds().y, c.displays[1].workArea.y);
     assert.ok(!follows(cam, old) && follows(cam, next));
-    c.click("Streams");
+    c.click("Back to streams");
     c.click("Return", c.card(share("12")));
     await c.advance(1600);
     assert.equal(c.pop(camera), cam);
@@ -2372,7 +2372,7 @@ test("simulated call · built-in camera overlay cancels cleanly during Return al
     c.click("Layouts");
     c.click("Apply camera overlay");
     await c.advance(150);
-    c.click("Streams");
+    c.click("Back to streams");
     c.click("Return all");
     await c.advance(7000);
     assert.equal(c.windows.size, 0);
@@ -2432,7 +2432,7 @@ for (const pinned of [false, true]) test("simulated call · Discord can repin an
     c.click("Layouts");
     c.click("Apply camera overlay");
     await c.advance(4000);
-    c.click("Streams");
+    c.click("Back to streams");
     c.discordPin(camera, false);
     await c.advance(900);
     assert.ok(cam.pinned, "A camera over a pinned share temporarily borrows its pin");
@@ -2831,7 +2831,7 @@ function saveTemplate(c, mode) {
 function applyTemplate(c, mode) {
     saveTemplate(c, mode);
     c.click("Apply");
-    c.click("Streams");
+    c.click("Back to streams");
 }
 
 for (const delay of [650, 4450]) test("simulated call · Tile windows includes a third popout arriving after " + delay + " ms", async t => {
@@ -3033,7 +3033,7 @@ for (const repeat of [false, true]) test("simulated call · Tile windows " +
 test("simulated call · Four-grid saved at 175% and applied at 100% keeps exact painted edges", async t => {
     const { c, frames } = await groupCall(t, 4, { monitor: display(70, 0, 0, [2560, 1392], 1.75) });
     saveTemplate(c, "Four-grid");
-    c.click("Streams");
+    c.click("Back to streams");
     c.displays[0] = c.state.destination = display(70, 0, 0, [2560, 1392], 1);
     c.click("Find displays");
     await c.advance(1200);
@@ -3213,7 +3213,7 @@ async function loadingSplit(t, mode, applyAfter = 300) {
     c.input(manager(c).querySelector('[aria-label="Design name"]'), "Two");
     c.input(manager(c).querySelector('[aria-label="Template for display 1"]'), "Side by side");
     c.click("Save layout");
-    c.click("Streams");
+    c.click("Back to streams");
     c.click("Pop out all");
     await c.advance(applyAfter);
     applyTwo(c);
@@ -3437,10 +3437,14 @@ for (const stale of [false, true]) test("simulated call · both pins survive Sav
     c.click("Layouts");
     c.input(manager(c).querySelector('[aria-label="Layout name"]'), "Both pinned");
     c.click("Save current");
+    const preview = manager(c).querySelector(".vc-sw-saved-map");
+    assert.equal(preview.querySelectorAll("[data-pinned]").length, 2);
+    assert.equal(preview.querySelectorAll(".vc-sw-webcam").length, 1);
+    assert.equal(preview.querySelector("canvas,video"), null);
     c.click("Export");
     const saved = JSON.parse(manager(c).querySelector('[aria-label="Layout JSON"]').value);
     assert.deepEqual(saved.windows.map(slot => slot.pin), [true, true]);
-    c.click("Streams");
+    c.click("Back to streams");
     c.click("Unpin", c.card(camera));
     await c.advance(1800);
     checkPin(c, screen, true);
@@ -4705,7 +4709,7 @@ test("simulated call · pre-call design and single-video actions", async t => {
     c.input(pane().querySelector('[aria-label="Template for display 1"]'), "Single");
     c.click("Save layout");
     assert.ok([...pane().querySelectorAll("small")].some(n => n.textContent === "1 window"));
-    c.click("Streams");
+    c.click("Back to streams");
     c.watch("11");
     await c.advance();
     assert.match(pane().querySelector(".vc-sw-count").textContent, /1 video\b.*1 display\b/);
@@ -4856,6 +4860,36 @@ test("simulated call · audio settings list only independent share connections b
     assert.ok(help && !help.open && (levels[1].compareDocumentPosition(help) & 4));
     assert.match(help.textContent, /Gain.*Percent/i);
     assert.doesNotMatch(pane.textContent, /Camera 11/);
+});
+
+test("simulated call · layout sheets block the header until the sheet closes", async t => {
+    const c = await call(t);
+    c.click("Pop out");
+    await c.advance(1500);
+    const header = manager(c).querySelector("header");
+    const locked = () => header.hasAttribute("inert");
+    c.click("Layouts");
+    assert.ok(locked());
+    c.click("Design layout");
+    assert.ok(locked());
+    c.input(layoutField(c, "Design name"), "Draft");
+    c.click("Templates and slots");
+    assert.ok(!locked(), "The full editor still has normal navigation");
+    c.click("Percentages");
+    assert.ok(locked());
+    c.click("Close layout editor");
+    assert.ok(locked(), "The discard prompt must keep the header locked");
+    c.click("Keep editing");
+    assert.ok(locked());
+    assert.equal(layoutField(c, "Design name").value, "Draft");
+    c.click("Close layout editor");
+    c.click("Discard and close");
+    assert.ok(locked());
+    c.click("Back to streams");
+    assert.ok(!locked());
+    c.click("Settings");
+    c.click("Close Settings");
+    assert.ok(!locked());
 });
 
 test("simulated call · the design table edits a draft in percentages without moving the real windows", async t => {
@@ -5029,7 +5063,7 @@ test("simulated call · freeing a quarter retires the full display warning", asy
     c.click("Add custom slot");
     assert.equal(count(), 4);
     c.click("Cancel");
-    c.click("Streams");
+    c.click("Back to streams");
     await c.advance(1000);
     assert.doesNotMatch(layoutStatus(c), /No room/);
 });

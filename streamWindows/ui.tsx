@@ -200,7 +200,7 @@ function Landscape({ cool }: { cool: boolean; }) {
         {cool ? <>
             <path fill="#62ebda" opacity=".32" d="M45 110Q144 75 160 38T295 0H188Q165 5 140 41T45 110Z" />
             <path fill="#b3ffd6" opacity=".35" d="M104 91Q180 56 211 45T320 9V0Q273 24 210 40T104 91Z" />
-            <path fill="#dffff1" d="M86 25a23 23 0 1 0 19 32A26 26 0 0 1 86 25Z" />
+            <path className="vc-sw-moon" fill="#dffff1" d="M86 25a23 23 0 1 0 19 32A26 26 0 0 1 86 25Z" />
             <path fill="#4f9bb0" d="M0 101l42-41 59 45 33-27 40 34 96-54 50 44v78H0Z" />
             <path fill="#32658e" d="M78 143l68-73 12 5 37-45 71 76 54-38v112H78Z" />
             <path fill="#80d9d9" d="M195 30l13 47-10-6-22 36-2-19-34 44-62 11 68-73 12 5z" />
@@ -565,6 +565,15 @@ type Draft = { slots: Slot[]; name: string; editing?: Preset; selected?: number;
 type Design = { draft: Draft | null; edit(draft: Draft | null): void; };
 const noSlotRoom = "No room on this display. Resize or remove a slot first.";
 
+function previewPosition(area: Area, screen: Area) {
+    return {
+        left: (area.left - screen.left) * 100 / screen.width + "%",
+        top: (area.top - screen.top) * 100 / screen.height + "%",
+        width: area.width * 100 / screen.width + "%",
+        height: area.height * 100 / screen.height + "%"
+    };
+}
+
 function PercentField({ label, value, commit, markDirty }: {
     label: string; value: number; commit(n: number): void; markDirty(): void;
 }) {
@@ -688,9 +697,7 @@ function Editor({ model: m, draft, edit, screens, onSave }: Props & {
                                     if (id) assign(i, id);
                                 }}
                                 onClick={() => draft.percent ? edit({ ...draft, selected: i, percent: false }) : select(i)}
-                                style={{ left: (a.left - screen.left) * 100 / screen.width + "%",
-                                    top: (a.top - screen.top) * 100 / screen.height + "%",
-                                    width: a.width * 100 / screen.width + "%", height: a.height * 100 / screen.height + "%" }}>
+                                style={previewPosition(a, screen)}>
                                 {source && <Thumbnail key={source.key} model={m} inline={source} w={m.getWindow(source)} camera={source.camera} cool={i % 2 === 1} />}
                                 <span>{i + 1} · {label}{s.pin && " · Pinned"}</span>
                             </button>;
@@ -823,7 +830,28 @@ function Editor({ model: m, draft, edit, screens, onSave }: Props & {
     </>;
 }
 
+function SavedPreview({ slots }: { slots: Slot[]; }) {
+    // Use the saved desktop, even when a display is unplugged. Never sample live video here.
+    const left = Math.min(...slots.map(s => s.screen.left));
+    const top = Math.min(...slots.map(s => s.screen.top));
+    const width = Math.max(...slots.map(s => s.screen.left + s.screen.width)) - left;
+    const height = Math.max(...slots.map(s => s.screen.top + s.screen.height)) - top;
+    const desktop = { left, top, width, height };
+    const aspectRatio = width / height;
+    // Draw insets last without changing assignment order or borrowing a pin.
+    const layers = slots.slice().sort((a, b) => b.area.width * b.area.height - a.area.width * a.area.height);
+    return <div className="vc-sw-saved-map" aria-hidden="true">
+        <div style={{ aspectRatio, [aspectRatio >= 16 / 9 ? "width" : "height"]: "100%" }}>
+            {layers.map(({ area, owner, pin }, i) =>
+                <span key={i} style={previewPosition(area, desktop)} data-pinned={pin || undefined}>
+                    {owner.startsWith("camera:") ? <WebcamArt /> : <Landscape cool={i % 2 === 1} />}
+                </span>)}
+        </div>
+    </div>;
+}
+
 function LayoutRow({ model: m, preset, edit, share, screens }: Props & { screens: Area[]; preset: Preset; edit(draft: Draft): void; share(text: string): void; }) {
+    const preview = React.useMemo(() => <SavedPreview slots={preset.slots} />, [preset.slots]);
     const [confirm, setConfirm] = useState<"update" | "delete" | ReturnType<Model["captureLayout"]> | null>(null);
     const partial = confirm && typeof confirm === "object" ? confirm : null;
     const fewer = partial && partial.slots.length < preset.slots.length;
@@ -841,27 +869,34 @@ function LayoutRow({ model: m, preset, edit, share, screens }: Props & { screens
         setConfirm(null);
     }
     return (
-        <Row title={preset.name} hint={preset.slots.length + (preset.slots.length === 1 ? " window" : " windows")}>
-            {confirm ? <>
-                {partial && <span role="alert">
-                    {`Replace ${preset.slots.length} saved ${preset.slots.length === 1 ? "slot" : "slots"} with ${partial.slots.length}? ` +
-                        (partial.skipped ? `Skipped ${partial.skipped} open ${partial.skipped === 1 ? "window" : "windows"}. ` : "") +
-                        "Cancel to keep the original."}
-                </span>}
-                <button onClick={commit}>{partial ? (fewer ? "Save fewer windows" : "Save partial layout")
-                    : confirm === "update" ? "Replace layout" : "Delete layout"}</button>
-                {/* Reuse the initiating button so keyboard focus stays on Cancel and returns with it. */}
-                <button key={confirm === "delete" ? "delete" : "update"} onClick={() => setConfirm(null)}>Cancel</button>
-            </> : <>
-                <SlotWarning model={m} screens={screens} slots={preset.slots} />
-                <button onClick={() => m.act(() => m.applyPreset(preset))}>Apply</button>
-                <button onClick={() => edit({ ...preset, editing: preset })}>Edit / rename</button>
-                <button onClick={() => edit({ slots: preset.slots, name: preset.name.slice(0, 31) + " copy" })}>Duplicate</button>
-                <button onClick={() => share(m.exportLayout(preset.slots))}>Export</button>
-                <button key="update" onClick={() => setConfirm("update")}>Update</button>
-                <button key="delete" onClick={() => setConfirm("delete")}>Delete</button>
-            </>}
-        </Row>
+        <div role="group" aria-label={preset.name} className="vc-sw-saved vc-sw-card">
+            {preview}
+            <div className="vc-sw-actions">
+                <strong>{preset.name}</strong>
+                <small>{preset.slots.length + (preset.slots.length === 1 ? " window" : " windows")}</small>
+            </div>
+            {!confirm && <SlotWarning model={m} screens={screens} slots={preset.slots} />}
+            <div className="vc-sw-actions">
+                {confirm ? <>
+                    {partial && <span role="alert">
+                        {`Replace ${preset.slots.length} saved ${preset.slots.length === 1 ? "slot" : "slots"} with ${partial.slots.length}? ` +
+                            (partial.skipped ? `Skipped ${partial.skipped} open ${partial.skipped === 1 ? "window" : "windows"}. ` : "") +
+                            "Cancel to keep the original."}
+                    </span>}
+                    <button onClick={commit}>{partial ? (fewer ? "Save fewer windows" : "Save partial layout")
+                        : confirm === "update" ? "Replace layout" : "Delete layout"}</button>
+                    {/* Reuse the initiating button so keyboard focus stays on Cancel and returns with it. */}
+                    <button key={confirm === "delete" ? "delete" : "update"} onClick={() => setConfirm(null)}>Cancel</button>
+                </> : <>
+                    <button className="vc-sw-primary" onClick={() => m.act(() => m.applyPreset(preset))}>Apply</button>
+                    <button onClick={() => edit({ ...preset, editing: preset })}>Edit / rename</button>
+                    <button onClick={() => edit({ slots: preset.slots, name: preset.name.slice(0, 31) + " copy" })}>Duplicate</button>
+                    <button onClick={() => share(m.exportLayout(preset.slots))}>Export</button>
+                    <button key="update" onClick={() => setConfirm("update")}>Update</button>
+                    <button key="delete" onClick={() => setConfirm("delete")}>Delete</button>
+                </>}
+            </div>
+        </div>
     );
 }
 
@@ -1026,16 +1061,14 @@ function Layouts({ model: m, draft, edit }: Props & Design) {
             }} />
             <details className="vc-sw-custom" open={expanded} onToggle={e => setExpanded(e.currentTarget.open)}>
                 <summary>Custom layouts</summary>
-                <div className="vc-sw-actions">
-                    <button onClick={() => setTransfer("")}>Import</button>
-                    <button onClick={() => void m.detectDisplays()}>Find displays</button>
-                </div>
                 <p>Design a layout with custom slots or save your open windows and pins. Applying a layout turns off Auto-tile.</p>
                 <div className="vc-sw-actions">
                     <input type="text" maxLength={36} value={name} placeholder="Layout name" aria-label="Layout name"
                         onChange={e => setName(e.currentTarget.value)}
                         onKeyDown={e => { if (e.key === "Enter" && !e.nativeEvent.isComposing) save(); }} />
                     <button className="vc-sw-primary" onClick={save}>Save current</button>
+                    <button onClick={() => setTransfer("")}>Import</button>
+                    <button onClick={() => void m.detectDisplays()}>Find displays</button>
                 </div>
                 {m.profile.presets.map(p => <LayoutRow screens={screens} key={p.name} model={m} preset={p} edit={edit} share={setTransfer} />)}
                 <h3>Streamer defaults</h3>
@@ -1294,7 +1327,8 @@ export function Manager({ model, modalProps, dialog }: ManagerProps) {
     // navigation inside the manager without moving focus off a surviving control.
     React.useEffect(() => {
         const root = settings ? panel.current?.querySelector<HTMLElement>(".vc-sw-settings") : panel.current;
-        if (root && root.ownerDocument.hasFocus() && root.ownerDocument.activeElement === root.ownerDocument.body)
+        const active = root?.ownerDocument.activeElement;
+        if (root && root.ownerDocument.hasFocus() && (active === root.ownerDocument.body || active?.closest("[inert]")))
             root.focus({ preventScroll: true });
     });
     function select(next: Page) {
@@ -1321,7 +1355,8 @@ export function Manager({ model, modalProps, dialog }: ManagerProps) {
         };
     }, [dialog, settings, draft?.dirty]);
     const layouts = page === "Layouts" && !draft;
-    const table = page === "Layouts" && draft?.percent && !discard;
+    const table = page === "Layouts" && draft?.percent;
+    const layoutSheet = layouts || table;
     function closeTable() {
         if (draft?.dirty) askDiscard("editor");
         else edit(null);
@@ -1332,7 +1367,7 @@ export function Manager({ model, modalProps, dialog }: ManagerProps) {
     return (
         <div id="vc-stream-windows-manager" ref={panel} tabIndex={-1}
             role="dialog" aria-modal="true" aria-labelledby="vc-sw-title"
-            data-layouts={layouts || table || undefined} data-settings={settings ? true : undefined}
+            data-layout-sheet={layoutSheet || undefined} data-settings={settings ? true : undefined}
             onKeyDown={e => {
                 if (e.defaultPrevented || e.nativeEvent.isComposing) return;
                 if (e.key === "Escape") {
@@ -1348,14 +1383,14 @@ export function Manager({ model, modalProps, dialog }: ManagerProps) {
                 const scope = e.currentTarget.querySelector<HTMLElement>(".vc-sw-settings") ?? e.currentTarget;
                 const focusable = [...scope.querySelectorAll<HTMLElement>(
                     "button:enabled, input:enabled, select:enabled, textarea:enabled, summary, a[href], [tabindex='0']"
-                )].filter(n => n.tabIndex >= 0 && !n.closest('[aria-hidden="true"]') && n.checkVisibility());
+                )].filter(n => n.tabIndex >= 0 && !n.closest('[inert], [aria-hidden="true"]') && n.checkVisibility());
                 const first = focusable[0], last = focusable.at(-1);
                 if (first && last && (e.target === scope || e.target === (e.shiftKey ? first : last))) {
                     e.preventDefault();
                     (e.shiftKey ? last : first).focus();
                 }
             }}>
-            <header {...covered}>
+            <header {...(settings || layoutSheet ? backdrop : undefined)}>
                 <h1 id="vc-sw-title"><BrandIcon />Stream Manager</h1>
                 <nav aria-label="Stream Manager pages">
                     {mainPages.map(name => (
@@ -1385,13 +1420,13 @@ export function Manager({ model, modalProps, dialog }: ManagerProps) {
                     <IconButton icon="close" label="Close Stream Manager" onClick={() => modalProps.onClose()} />
                 </div>
             </header>
-            {(layouts || table) && model.ready &&
+            {layoutSheet && model.ready &&
                 <div className="vc-sw-underlay" aria-hidden="true" {...backdrop}>
                     <ErrorBoundary><Streams model={model} design={() => select("Layouts")} /></ErrorBoundary>
                 </div>}
             <section key={page} aria-label={page} {...covered}>
                 <h2>{table ? "Design layout" : page}</h2>
-                {table && <IconButton label="Close layout editor" icon="close" onClick={closeTable} />}
+                {table && !discard && <IconButton label="Close layout editor" icon="close" onClick={closeTable} />}
                 {layouts && <IconButton label="Back to streams" icon="close" onClick={() => select("Streams")} />}
                 <ErrorBoundary>
                     {!settings && !!model.health.length && <HealthNotice model={model} />}
@@ -1414,8 +1449,10 @@ export function Manager({ model, modalProps, dialog }: ManagerProps) {
                 ? <>{model.status || "Previous layout available."}
                     <button className="vc-sw-undo" aria-label="Undo placement" title="Restore the previous window positions and pins" onClick={event => {
                         const button = event.currentTarget;
-                        if (button === button.ownerDocument.activeElement)
-                            button.closest("#vc-stream-windows-manager")?.querySelector<HTMLButtonElement>("nav [aria-pressed=true]")?.focus({ preventScroll: true });
+                        if (button === button.ownerDocument.activeElement) {
+                            const target = layoutSheet ? "section button:enabled" : "nav [aria-pressed=true]";
+                            panel.current?.querySelector<HTMLButtonElement>(target)?.focus({ preventScroll: true });
+                        }
                         model.act(model.undoLayout);
                     }}>Undo placement</button></>
                 : model.status}</footer>

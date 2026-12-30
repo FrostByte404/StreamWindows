@@ -16,7 +16,7 @@ async function until(check, message) {
 const card = (label = "Stream 11") => [...document.querySelectorAll(".vc-sw-row strong")]
     .find(n => n.textContent === label)?.closest(".vc-sw-card");
 const button = (label, root) => [...root.querySelectorAll("button")].find(b =>
-    !b.disabled && (b.textContent === label || b.getAttribute("aria-label") === label));
+    !b.disabled && !b.closest("[inert]") && (b.textContent === label || b.getAttribute("aria-label") === label));
 export async function click(label, inShare = false) {
     const control = () => button(label, inShare ? card() : document);
     await until(control, "Missing enabled control " + label);
@@ -75,8 +75,8 @@ export async function applyPair(overlay) {
     await until(() => model.status.startsWith("Applied " + name) || model.status.startsWith("Could not"),
         "Built-in layout did not finish");
     if (!model.status.startsWith("Applied " + name)) throw Error("Built-in layout failed: " + name);
-    await click("Streams");
-    await until(() => card("Camera 11"), "Camera card missing after layout");
+    await click("Back to streams");
+    await until(() => !document.querySelector("header[inert]") && card("Camera 11"), "Camera card missing after layout");
     await until(() => !!document.querySelector('.vc-sw-feed[data-overlay="Bottom right"]') === overlay,
         "The monitor map did not reflect the camera layout");
 }

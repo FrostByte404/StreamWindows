@@ -6,7 +6,7 @@ Join a call with a live camera or start watching someone else’s screen share. 
 
 Before joining a call, open **Streams** to see the detected displays. The numbers below each screen show the usable work area in logical pixels, accounting for Windows scaling and the taskbar. Choose **Find displays** to refresh the map or **Design a layout** to plan your windows. When a live camera or watched share appears, you can select a display on the map to open it there.
 
-Stream Manager has two tabs, **Streams** and **Layouts**. The **Settings** cog opens **General** over your current tab. Choose from seven categories on the left, or above the controls in a narrow window. Use the arrow keys to switch categories. Changes apply immediately. Press **Escape** or click the panel’s **×** to return to your previous view, including any unfinished layout. **Advanced** shows the plugin version.
+Stream Manager has two tabs, **Streams** and **Layouts**. The **Settings** cog opens **General** from Streams or the full **Templates and slots** editor. Choose from seven categories on the left, or above the controls in a narrow window. Use the arrow keys to switch categories. Changes apply immediately. Press **Escape** or click the panel’s **×** to return to your previous view, including any unfinished layout. **Advanced** shows the plugin version.
 
 [Shortcuts](#default-shortcuts) · [Webcam snapping](#snap-a-webcam-to-a-share) · [Popout controls](#popout-controls) · [Layouts](#save-a-layout-or-a-streamer-default) · [Audio](#focus-mode-and-the-stream-mixer) · [Diagnostics](#updates-and-diagnostics)
 
@@ -70,6 +70,8 @@ Turning off **Floating controls** leaves the launcher and compact handle availab
 
 For a repeatable setup, arrange the windows and pins, then open **Layouts → Custom layouts**, enter a name and click **Save current**. You can store up to 24 layouts. Use **Update** to replace a saved arrangement.
 
+Each saved layout shows a miniature of its window positions across the saved displays. An accent outline marks pinned windows. These previews use illustrations, so they work before a call without storing any video frames.
+
 Next time, start watching the shares you want, then choose **Apply**. StreamWindows matches saved camera and share assignments first. It fills unused slots with other available videos and leaves extras in place. Applying a layout turns off **Auto-tile**. It never starts watching a new share.
 
 To remember one person’s window across calls, choose **More → Set default** on their open stream. Use **Update default** to change it or **Forget** under **Layouts** to remove it. Up to 50 streamer defaults are saved. Use the manager’s **Pin** control to save the pin state consistently.
@@ -98,7 +100,7 @@ Choose a corner directly in the preview or use the **Camera corner** menu. Use T
 
 ![The Layouts panel with Side by side and Camera over stream](builtins.png)
 
-If you unplug the selected display, choose a new destination before applying a layout. Press Escape or the **Layouts** panel’s close button to return to **Streams**.
+If you unplug the selected display, choose a new destination before applying a layout. While **Layouts** or the percentage editor is open, the blurred header is inactive. Press **Escape** or use the panel’s **×** to go back one step. **Undo placement** remains available after applying a layout.
 
 Choose **Undo placement** in **Streams** or **Layouts** to restore the last arrangement, including pins, maximized windows and camera attachments. This returns only videos the layout opened. Saved layouts stay intact. Finish opening windows and exit Focus mode before applying if you want to undo a move.
 

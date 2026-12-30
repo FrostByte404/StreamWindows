@@ -877,13 +877,14 @@ componentTest("manager navigates all nine pages, saves layouts, edits keys and r
     input.props.onChange({currentTarget:{value:"Gaming"}});
     click("Save current");click("Apply");
     assert.equal(f.db.get("StreamWindows:manager:self").presets[0].name,"Gaming");
+    click("Back to streams");
     for(const tab of ["General","Appearance","Windows","Automation","Audio","Advanced","Shortcuts"]){
         selectSetting(manager,tab);assert.ok(manager().some(e=>e.type==="h3"&&e.props.children===tab));
     }
     click("Ctrl+Alt+M");
     button("Press keys…").props.onKeyDown({key:"L",nativeEvent:{code:"KeyL",ctrlKey:true,shiftKey:true},preventDefault(){},stopPropagation(){}});
     assert.ok(button("Ctrl+Shift+L"));
-    click("Close Settings");click("Streams");click("Return all");f.flush();
+    click("Close Settings");click("Return all");f.flush();
     assert.equal(f.windows.size,0);
     f.plugin.stop();
 });
@@ -2998,7 +2999,8 @@ async function withManager(block, testBody) {
         ctx.closeModal=()=>{modal.render(null);ctx.afterClose();};
     });
     const m=inside(f,"model"), sync=ReactDOM.flushSync;
-    const button=name=>[...document.querySelectorAll("button")].find(b=>b.textContent===name);
+    const button=name=>[...document.querySelectorAll("button")].find(b=>
+        !b.closest("[inert]") && (b.textContent===name || b.getAttribute("aria-label")===name));
     const click=name=>sync(()=>button(name).click());
     try {
         await settled(); f.flush(); sync(()=>m.openManager());
@@ -3101,7 +3103,7 @@ managerTest("layout drafts survive switching pages and are discarded by Cancel",
         assert.ok(button("Remove slot"));
         assert.equal(document.querySelector('[aria-label="Selected slot"]').value,"1");
         assert.equal(button("Pin").getAttribute("aria-pressed"),"true");
-        click("Cancel"); click("Streams"); click("Layouts");
+        click("Cancel"); click("Back to streams"); click("Layouts");
         assert.ok(button("Design layout"));
     });
 });

@@ -309,6 +309,13 @@ const menu131 = new Map([
     ["ui.tsx","bed909a2cbf970c8369e582941a424e35f6aaf74cfa91192637273e24b0b884c"],
     ["windowState.ts","3e95d3d520eb67721ee9f80f7fc9167d1b97c1cdd37e82904114fc2d595ddbb7"]
 ]);
+// The Studio build (596ecc2) introduced the idle map, before the Layouts header lock.
+const studio131 = new Map([
+    ...menu131,
+    ["controller.ts","2c8034bbd71fab5e29288c7ef4dfaf62512cd2c5b484b7f6cff7a7cc18a3c5bf"],
+    ["style.css","fee9d9ffb7429f234948743b0a78dd31817c389fc3b12ba57a7a84d3c0cebd2f"],
+    ["ui.tsx","44b4c71a69b98ad9fff459c846b135d562c0dc643ed6746da53126b637e25bc4"]
+]);
 const preview112b = new Map([
     ["index.ts", "b5fa602ee0569b3621f904fa2148f9171aca405037f7e5a4ff8ee1745dc0dcf5"],
     ["layout.ts", "a112e736fa86299400c501f1e5fc0bba5dc5a3d49e1d0fba0f04a1e3942e34f9"],
@@ -434,6 +441,7 @@ const previews111 = [preview111, preview111b, preview111c, preview111d, preview1
 // New releases need one entry here. Keep the original labels for saved backups.
 export const currentVersion = "1.3.1";
 const releases = new Map([
+    ["1.3.1-rc3", studio131],
     ["1.3.1-rc2", menu131],
     ["1.3.1-rc1", candidate131],
     ["1.3.0-stable", shipped130],
@@ -719,14 +727,16 @@ export function verifyRenderer(name, dist, action = "install") {
     const version = build.label.split("-")[0].replaceAll(".", "\\.");
     const edgeMoves = bundle.includes("alignStreamWindowEdges");
     const standby = bundle.includes("vc-sw-standby");
+    const layoutSheet = bundle.includes("data-layout-sheet");
     if (!grip || !manager || !new RegExp("StreamWindows " + version + "(?![.\\d])").test(bundle)
         || natives.size !== 1 || !natives.has("SW_NATIVE_" + build.marker)
         || renderers.size !== 1 || !renderers.has("SW_RENDERER_" + build.marker)
         || bundle.includes("supportsStreamWindowSplit") !== helper.includes("supportsStreamWindowSplit")
         || edgeMoves !== helper.includes("alignStreamWindowEdges")
-        || (action === "install" && (!edgeMoves || !standby))
-        || (action === "snapshot131rc1" && (edgeMoves || standby))
-        || (action === "snapshot131rc2" && (!edgeMoves || standby))
+        || (action === "install" && (!edgeMoves || !standby || !layoutSheet))
+        || (action === "snapshot131rc1" && (edgeMoves || standby || layoutSheet))
+        || (action === "snapshot131rc2" && (!edgeMoves || standby || layoutSheet))
+        || (action === "snapshot131rc3" && (!edgeMoves || !standby || layoutSheet))
         || (build.idle !== undefined && bundle.includes("data-sw-idle") !== build.idle))
         throw unexpected();
 }

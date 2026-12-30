@@ -67,7 +67,7 @@ test("layout editor survives native scrolling, slot changes and unmount", async 
             };
             window.addPreset = () => {
                 const screen = model.monitors()[0];
-                model.profile.presets = [{ name: "Full display", slots: [{ area: screen, screen }] }];
+                model.profile.presets = [{ name: "Full display", slots: [{ area: screen, screen, owner: "", pin: false }] }];
                 render();
             };
             window.offerUndo = () => {
@@ -193,13 +193,28 @@ test("layout editor survives native scrolling, slot changes and unmount", async 
     }
     await page.setViewportSize({ width: 1280, height: 720 });
     await click("Layouts");
+    assert.equal(await page.getByRole("dialog", { name: "Stream Manager" }).count(), 1, "A covered header still names the manager");
     const focusText = () => page.evaluate(() => document.activeElement.textContent);
     const inside = () => page.getByRole("dialog").evaluate(root => root.contains(document.activeElement));
-    await page.getByRole("button", { name: "Streams", exact: true }).focus();
+    const back = page.getByRole("button", { name: "Back to streams" });
+    const header = page.locator("header");
+    const buttons = await header.locator("button").all();
+    assert.equal(buttons.length, 4);
+    for (const button of buttons) {
+        const label = await button.getAttribute("aria-label");
+        const { x, y, width, height } = await button.boundingBox();
+        await page.mouse.move(x + width / 2, y + height / 2);
+        const blurred = await header.evaluate(h => getComputedStyle(h).filter !== "none");
+        await page.mouse.down();
+        await page.mouse.up();
+        assert.ok(await back.isVisible() && !(await settings.isVisible()), label + " activated behind Layouts");
+        assert.ok(blurred && !await button.evaluate(b => b.matches(":hover")), label + " revealed on hover");
+    }
+    await back.focus();
     await page.keyboard.press("Shift+Tab");
     assert.equal(await focusText(), "Custom layouts");
     await page.keyboard.press("Tab");
-    assert.equal(await focusText(), "Streams");
+    assert.ok(await back.evaluate(n => n === document.activeElement));
     await page.getByText("Custom layouts", { exact: true }).click();
     assert.ok(await page.getByRole("button", { name: "Save current" }).isVisible());
     await click("Import");
@@ -275,8 +290,8 @@ test("layout editor survives native scrolling, slot changes and unmount", async 
     await undo.focus({ timeout: 2000 });
     await page.keyboard.press("Enter");
     await undo.waitFor({ state: "detached", timeout: 2000 });
-    assert.ok(await page.locator("nav [aria-pressed=true]").evaluate(n => n === document.activeElement));
-    await click("Streams");
+    assert.ok(await back.evaluate(n => n === document.activeElement));
+    await click("Back to streams");
     for (const selector of [".vc-sw-monitor", ".vc-sw-display"]) {
         await page.evaluate(() => window.testMap());
         await page.getByText("Pop out", { exact: true }).waitFor({ timeout: 2000 });
@@ -292,7 +307,7 @@ test("layout editor survives native scrolling, slot changes and unmount", async 
     await click("Layouts");
     assert.equal(await page.getByRole("group", { name: "Monitor map" }).count(), 0);
     await page.addStyleTag({ content: ".vc-sw-underlay { interactivity: auto !important }" });
-    await page.getByRole("button", { name: "Close Stream Manager" }).focus();
+    await page.getByRole("dialog").focus();
     await page.keyboard.press("Tab");
     assert.equal(await page.evaluate(() => document.activeElement.getAttribute("aria-label")), "Back to streams");
     assert.ok(await page.locator(".vc-sw-underlay button").first().evaluate(el => {
@@ -346,6 +361,61 @@ test("idle monitor map fits the panel and leaves the layout actions reachable", 
         for (const name of ["Design a layout", "Find displays"])
             await page.getByRole("button", { name, exact: true }).click({ trial: true, timeout: 1500 });
     }
+});
+
+test("layout cards show full-size previews and saved positions before a call", async t => {
+    const c = await call(t, { shares: [] });
+    c.click("Design a layout");
+    c.input(c.doc.querySelector('[aria-label="Design name"]'), "Even split");
+    c.input(c.doc.querySelector('[aria-label="Template for display 1"]'), "Side by side");
+    c.click("Save layout");
+    const browser = await chromium.launch({ args: ["--mute-audio"] });
+    t.after(() => browser.close());
+    const page = await browser.newPage({ viewport: { width: 1280, height: 999 } });
+    const html = snapshot(c.doc.querySelector("#vc-stream-windows-manager"));
+    await page.setContent(base + "<style>" + css + "</style><main>" + html + "</main>");
+    const sizes = await page.locator(".vc-sw-pair-art").evaluateAll(nodes => nodes.map(n => [n.offsetWidth, n.offsetHeight]));
+    assert.deepEqual(sizes, [[288, 162], [288, 162]]);
+    const saved = page.getByRole("group", { name: "Even split" });
+    assert.equal(await saved.count(), 1);
+    const frames = await saved.locator(".vc-sw-saved-map span").evaluateAll(nodes => nodes.map(n => n.getBoundingClientRect().toJSON()));
+    assert.equal(frames.length, 2);
+    assert.ok(frames[0].width >= 50 && Math.abs(frames[0].width - frames[1].width) <= 1);
+    assert.ok(Math.abs(frames[0].right - frames[1].left) <= 1 && frames[0].top === frames[1].top);
+    for (const width of [1280, 696, 480, 340]) {
+        await page.setViewportSize({ width, height: 720 });
+        assert.ok(await page.locator("section").evaluate(el => el.scrollWidth <= el.clientWidth + 1), "Layout overflow at " + width);
+        for (const name of ["Apply", "Edit / rename", "Duplicate", "Export", "Update", "Delete"])
+            await saved.getByRole("button", { name, exact: true }).click({ trial: true, timeout: 1500 });
+    }
+});
+
+test("saved overlay shows the camera even when only its full-size share is pinned", async t => {
+    const c = await call(t, { cameras: ["11"] });
+    c.click("Pop out all");
+    await c.advance(2200);
+    c.click("Pin", c.card(share("11")));
+    const screen = c.displays[0].workArea;
+    c.pop(share("11")).setBounds(screen);
+    c.pop("11").setBounds({ x: screen.x + screen.width - 480, y: screen.y, width: 480, height: 270 });
+    await c.advance(1600);
+    c.click("Layouts");
+    c.click(c.doc.querySelector(".vc-sw-custom summary"));
+    c.input(c.doc.querySelector('[aria-label="Layout name"]'), "Corner");
+    c.click("Save current");
+    const browser = await chromium.launch({ args: ["--mute-audio"] });
+    t.after(() => browser.close());
+    const page = await browser.newPage();
+    const html = snapshot(c.doc.querySelector("#vc-stream-windows-manager"));
+    await page.setContent(base + "<style>" + css + "</style><main>" + html + "</main>");
+    const map = page.getByRole("group", { name: "Corner", exact: true }).locator(".vc-sw-saved-map");
+    assert.equal(await map.locator("[data-pinned] .vc-sw-landscape").count(), 1);
+    const camera = map.locator(".vc-sw-webcam");
+    await camera.scrollIntoViewIfNeeded({ timeout: 1500 });
+    assert.ok(await camera.evaluate(el => {
+        const r = el.getBoundingClientRect();
+        return el.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2));
+    }), "The full-size window covered the saved camera preview");
 });
 
 for (const state of ["camera only", "volume disabled", "connection unavailable"]) {
@@ -415,14 +485,18 @@ test("manager owns its desktop width, header and active video background", async
         const previews = panel.locator("canvas");
         assert.ok(await previews.count() >= 2);
         await previews.evaluateAll(nodes => nodes.forEach(n => { n.hidden = false; }));
-        assert.equal(await panel.locator(".vc-sw-scene:visible").count(), 0, "Live frames cover fallback artwork");
+        assert.equal(await panel.locator(".vc-sw-scene:has(+ canvas):visible").count(), 0, "Live frames cover fallback artwork");
+        if (tab === "Layouts") {
+            assert.equal(await panel.locator(".vc-sw-saved-map canvas").count(), 0);
+            assert.equal(await panel.locator(".vc-sw-saved-map .vc-sw-scene:visible").count(), 2);
+        }
         await previews.evaluateAll(nodes => nodes.forEach(n => { n.hidden = true; }));
         assert.ok(await panel.locator(".vc-sw-scene:visible").count() >= 2);
         await page.setViewportSize({ width: 1366, height: 768 });
         assert.equal(await panel.getAttribute("role"), "dialog");
         assert.equal(await panel.locator("header h1").textContent({ timeout: 1000 }), "Stream Manager");
         assert.equal(await panel.locator("header .vc-sw-brand:visible").count(), 1);
-        assert.equal(await panel.getByRole("button", { name: "Close Stream Manager" }).count(), 1);
+        assert.equal(await panel.locator("header").evaluate(el => el.inert), tab === "Layouts");
         if (tab === "Streams") {
             assert.equal((await panel.boundingBox()).width, 931);
             const rows = await panel.locator(".vc-sw-tools button").evaluateAll(nodes =>
@@ -517,7 +591,7 @@ test("manager fits the panel and floating controls leave unused video clickable"
         const cards = sheet.querySelector(".vc-sw-pairs").getBoundingClientRect();
         return [box.width, box.height, box.y - root.y, cards.width, cards.height, cards.y - box.y].map(Math.round);
     });
-    assert.deepEqual(layout, [680, 447, 74, 640, 265, 118], "Studio layout sheet and two preset cards");
+    assert.deepEqual(layout, [680, 525, 57, 640, 343, 118], "Layout sheet with full-height previews");
     c.click("Back to streams");
     const fullyVisible = selector => page.locator(selector).evaluateAll(nodes => {
         const { top, bottom } = document.querySelector("section").getBoundingClientRect();
@@ -806,7 +880,7 @@ test("Studio and Cinema design references · disconnected manager and fictional 
     await c.advance();
     c.settings({ audio: true, borderless: false });
     c.click("Layouts");
-    c.click("Streams");
+    c.click("Back to streams");
     async function compare(name, actual, tolerance = 0) {
         checked.push(name + ".png");
         const reference = new URL("./design/" + name + ".png", import.meta.url);
@@ -841,7 +915,7 @@ test("Studio and Cinema design references · disconnected manager and fictional 
         // Measurements taken from Studio + Cinema at 1 CSS pixel per pixel, before its gallery zoom.
         const sheet = name.startsWith("settings-") ? ".vc-sw-settings" : "section";
         const size = {
-            streams: [931, 596], builtins: [680, 447], editor: [680, 490],
+            streams: [931, 596], builtins: [680, 525], editor: [680, 490],
             "settings-general": [760, 446], "settings-appearance": [760, 446],
             "settings-windows": [760, 450], "settings-automation": [760, 450],
             "settings-audio": [760, 446], "settings-shortcuts": [760, 515], "settings-advanced": [760, 446]
@@ -865,6 +939,16 @@ test("Studio and Cinema design references · disconnected manager and fictional 
     await capture("idle");
     await capture("idle-light", { light: true });
     await capture("idle-compact", { width: 380 });
+    c.click("Design a layout");
+    c.input(c.doc.querySelector('[aria-label="Design name"]'), "Even split");
+    c.input(c.doc.querySelector('[aria-label="Template for display 1"]'), "Side by side");
+    c.click("Save layout");
+    c.click("Back to streams");
+    c.click("Layouts");
+    await capture("saved");
+    c.click("Delete");
+    c.click("Delete layout");
+    c.click("Back to streams");
     c.state.cameras = ["11"];
     c.change();
     await c.advance(1200);
@@ -905,7 +989,7 @@ test("Studio and Cinema design references · disconnected manager and fictional 
     c.doc.defaultView.HTMLCanvasElement.prototype.getContext = () => null;
     c.click("Layouts");
     await capture("builtins");
-    c.click("Streams");
+    c.click("Back to streams");
     await c.advance(2400);
     await capture("streams");
     await capture("streams-light", { light: true });
