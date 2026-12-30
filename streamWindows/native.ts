@@ -793,16 +793,30 @@ export function rememberBounds(event: IpcMainInvokeEvent, key: string, id: numbe
     return { token, display: display.id, area: windowArea(rect, border), raw: border ? windowArea(rect, 0) : undefined };
 }
 
-export function restoreBounds(event: IpcMainInvokeEvent, key: string, id: number, display: number, token: number) {
+export async function restoreBounds(event: IpcMainInvokeEvent, key: string, id: number, display: number, token: number) {
     const win = target(event, key, id), saved = savedBounds.get(win);
-    const destination = screen.getAllDisplays().find(d => d.id === display);
-    if (!saved || saved.parent !== event.sender || saved.key !== key || saved.token !== token || !available(win) ||
-        !destination || saved.display !== display || saved.scale !== destination.scaleFactor ||
-        !sameBounds(saved.workArea, destination.workArea)) return false;
+    if (!saved || saved.parent !== event.sender || saved.key !== key || saved.token !== token ||
+        saved.display !== display || !available(win)) return false;
+    const findDisplay = () => screen.getAllDisplays().find(d => d.id === display &&
+        d.scaleFactor === saved.scale && sameBounds(d.workArea, saved.workArea));
+    const destination = findDisplay();
+    if (!destination) return false;
     savedBounds.delete(win);
-    const { rect, border, tiled } = saved;
-    if (!placeOnDisplay(win, destination, saved.normal ?? rect)) return false;
-    if (saved.normal) setMaximized(win, true);
+    const { rect, border, tiled, normal } = saved;
+    if (!placeOnDisplay(win, destination, normal ?? rect)) return false;
+    if (normal) {
+        // Windows maximizes on the current display. A cross-DPI move can
+        // still be in flight when setBounds returns.
+        const arrived = () => {
+            const actual = win.getBounds();
+            return matchesBounds(actual, normal) && screen.getDisplayMatching(actual).id === display;
+        };
+        if (!arrived()) {
+            if (!await waitForMove(win, event.sender) || !available(win) || win.isMaximized() ||
+                match(event.sender, [key]).get(key) !== win || !findDisplay() || !arrived()) return false;
+        }
+        setMaximized(win, true);
+    }
     recordFrame(event.sender, win, rect, border, tiled);
     return true;
 }

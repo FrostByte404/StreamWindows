@@ -333,7 +333,7 @@ app.whenReady().then(async () => {
         assert.ok(native.split(event, keys[1], camera.id, home.id, "right"));
         await until(() => !camera.isMaximized(), "Split did not restore the camera");
         assert.ok(host.isFocused(), "Split moved focus away from the manager");
-        assert.ok(native.restoreBounds(event, keys[1], camera.id, saved.display, saved.token));
+        assert.ok(await native.restoreBounds(event, keys[1], camera.id, saved.display, saved.token));
         await until(() => camera.isMaximized(), "Undo left the camera windowed");
         await wait(300);
         assert.ok(host.isFocused(), "Undo moved focus away from the manager");

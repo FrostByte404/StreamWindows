@@ -1262,8 +1262,11 @@ test("v1.3.1 Windows metadata, filename and launcher match the plugin release", 
         "START-HERE.txt", ".github/workflows/native.yml"]) {
         const text = releaseFile(path);
         assert.match(text, /1\.3\.1\b/, path);
-        for (const version of text.match(/1\.(?:1\.5|2\.\d+)\b/g) ?? [])
+        for (const version of text.match(/\d+\.\d+\.\d+\b/g) ?? []) {
+            // The installer's update smoke test simulates this older build.
+            if (path === "native/windows/Installer.cs" && version === "1.1.4") continue;
             assert.ok(!old.has(version), path + " still references " + version);
+        }
     }
     assert.match(releaseFile("native/windows/Installer.cs"), /AssemblyVersion\("1\.3\.1\.0"\)/);
     assert.ok(releaseFile("native/windows/package.cmd").includes("StreamWindows-1.3.1-Windows.exe"));

@@ -78,7 +78,11 @@ async function exercise() {
     local.setPermissionRequestHandler((_wc, _permission, done) => done(false));
     local.setPermissionCheckHandler(() => false);
     local.webRequest.onBeforeRequest((r, done) => done({ cancel: r.url !== url && r.url !== "about:blank" }));
-    local.protocol.handle("https", () => new Response('<!doctype html><main></main><div id="modal"></div>', {
+    // Discord overlays the call. A modal in normal flow pushes the lower
+    // camera preview offscreen in the small window used for priority checks.
+    local.protocol.handle("https", () => new Response(`<!doctype html>
+        <style>#modal { position: fixed; inset: 0; display: flex; pointer-events: none; }</style>
+        <main></main><div id="modal"></div>`, {
         headers: { "Content-Type": "text/html", "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'; media-src blob:" }
     }));
     const prefs = { session: local, backgroundThrottling: false, sandbox: true, contextIsolation: true, nodeIntegration: false };

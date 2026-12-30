@@ -6161,6 +6161,47 @@ test("simulated call · a split snapshot reads the Electron window state once", 
     assert.equal(minimized.mock.callCount(), 1);
 });
 
+for (const action of ["arrive", "drag", "disconnect", "new layout", "never arrive"]) {
+    test("simulated call · maximized Undo waits for the saved display · " + action, async t => {
+        const c = await call(t);
+        const home = display(70, 0, 0, [2560, 1392], 1);
+        const saved = display(71, 2560, 0, [2560, 1350], 1.5);
+        c.displays.splice(0, c.displays.length, home, saved);
+        c.settings({ autoTile: false, aspect: false, snap: false });
+        await popAll(c);
+        const win = c.pop(screen), api = c.desk.helper, key = windowKey(screen);
+        const set = win.setBounds, normal = { x: 2660, y: 120, width: 650, height: 400 };
+        let maximized = true;
+        const attempts = [];
+        win.isMaximized = () => maximized;
+        win.getNormalBounds = () => normal;
+        win.unmaximize = () => { maximized = false; set(normal); };
+        win.maximize = () => {
+            attempts.push(win.getBounds());
+            maximized = true;
+            set(win.getBounds().x < saved.workArea.x ? home.workArea : saved.workArea);
+        };
+        set(saved.workArea);
+        const snapshot = await api.rememberBounds(key, win.id);
+        assert.ok(await api.split(key, win.id, home.id, "left"));
+        assert.ok(!maximized);
+        win.setBounds = rect => {
+            win.setBounds = set;
+            if (action !== "never arrive") win.w.setTimeout(() => set(rect), 60);
+        };
+        const restoring = api.restoreBounds(key, win.id, saved.id, snapshot.token);
+        await c.advance(75);
+        if (action === "drag") win.dragTo(300, 200);
+        if (action === "disconnect") c.displays.pop();
+        if (action === "new layout") await api.split(key, win.id, home.id, "right");
+        await c.advance(300);
+        const success = action === "arrive";
+        assert.deepEqual(attempts, success ? [normal] : []);
+        assert.equal(await restoring, success);
+        if (success) assert.deepEqual(win.getBounds(), saved.workArea);
+    });
+}
+
 for (const scenario of ["external accent", "rounded Undo", "maximized Undo"]) test("simulated call · split preserves " + scenario, async t => {
     const { c, cam } = await cameraPair(t);
     const api = c.desk.helper, key = windowKey(camera), display = c.displays[0];
