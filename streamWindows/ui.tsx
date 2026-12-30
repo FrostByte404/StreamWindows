@@ -169,18 +169,38 @@ function popoutVideo(doc: Document) {
     return videos?.length === 1 ? videos[0] : undefined;
 }
 
-function inlineVideo(doc: Document, tile: Tile) {
+const tileSelector = "[data-selenium-video-tile],[data-call-tile]";
+function inlineVideo(tiles: NodeListOf<HTMLElement>, tile: Tile, purpose: "stats" | "preview") {
     // A user's share and camera have different participant IDs. Never guess
     // from the name, tile order or the one video left in a focused call.
-    const selector = "[data-selenium-video-tile],[data-call-tile]";
     if (!tile.participantId) return;
-    const matches = [...doc.querySelectorAll<HTMLElement>(selector)]
-        .filter(host => (host.dataset.seleniumVideoTile || host.dataset.callTile) === tile.participantId);
-    // A call wrapper and its inner tile can identify the same video.
-    const videos = matches[0]?.querySelectorAll("video");
-    if (videos?.length !== 1) return;
-    const video = videos[0];
-    if (matches.every(host => host.contains(video)) && video.closest(selector) === matches.at(-1)) return video;
+    // Nested markers may describe one tile. Two separate tiles with the
+    // same ID are ambiguous, even if only one has finished loading.
+    let host: HTMLElement | undefined;
+    for (const candidate of tiles) {
+        const { seleniumVideoTile, callTile } = candidate.dataset;
+        if ((seleniumVideoTile || callTile) !== tile.participantId) continue;
+        if (host && !host.contains(candidate)) return;
+        host = candidate;
+    }
+    if (!host) return;
+    // Stats can ignore an unready placeholder. Keep live pixels behind
+    // the stricter single-video rule, including during a feed transition.
+    const videos = host.querySelectorAll("video");
+    if (purpose === "preview" && videos.length !== 1) return;
+    let active: HTMLVideoElement | undefined;
+    for (const video of videos) {
+        if (video.readyState < 2 || !video.videoWidth || !video.videoHeight || video.ended) continue;
+        if (active) return;
+        // Empty wrappers don't assert ownership. A conflicting marker does.
+        for (let node = video.closest<HTMLElement>(tileSelector); node; node = node.parentElement?.closest<HTMLElement>(tileSelector) ?? null) {
+            const { seleniumVideoTile, callTile } = node.dataset;
+            if ((seleniumVideoTile && seleniumVideoTile !== tile.participantId) ||
+                (callTile && callTile !== tile.participantId)) return;
+        }
+        active = video;
+    }
+    return active;
 }
 
 function VideoStats({ model, tile, w }: StreamProps & { w?: Window; }) {
@@ -197,7 +217,7 @@ function VideoStats({ model, tile, w }: StreamProps & { w?: Window; }) {
             previous = undefined;
             if (!owner || owner.document.hidden || page?.hasAttribute("inert") || !model.active) return setText(unavailable);
             const doc = w && model.liveDocument(w);
-            const video = w ? doc && popoutVideo(doc) : inlineVideo(owner.document, tile);
+            const video = w ? doc && popoutVideo(doc) : inlineVideo(owner.document.querySelectorAll<HTMLElement>(tileSelector), tile, "stats");
             if (!video || video.readyState < 2 || !video.videoWidth || !video.videoHeight || video.ended)
                 return setText(unavailable);
             const size = video.videoWidth + " × " + video.videoHeight;
@@ -281,8 +301,12 @@ function WebcamArt() {
 // and share one timer across the visible previews in a manager.
 const previewFPS = 30;
 type PreviewFrame = { video: HTMLVideoElement; count: number | undefined; };
-type PreviewFrames = Map<Window | string, PreviewFrame | undefined>;
-type Paint = (frames: PreviewFrames) => void;
+type PreviewTick = {
+    now: number;
+    frames: Map<Window | string, PreviewFrame | undefined>;
+    tiles?: NodeListOf<HTMLElement>;
+};
+type Paint = (tick: PreviewTick) => void;
 const previews = new WeakMap<Window, { paints: Set<Paint>; timer: number; }>();
 
 function previewFrame(video?: HTMLVideoElement): PreviewFrame | undefined {
@@ -303,23 +327,23 @@ function watchPreview(owner: Window, paint: Paint) {
         const interval = 1000 / previewFPS;
         let due = owner.performance.now();
         // Use a clock deadline so rounding to whole milliseconds doesn't accumulate.
-        function schedule() {
-            const now = owner.performance.now();
+        function schedule(now: number) {
             due += interval;
             if (due <= now) due = now + interval; // Skip missed frames after a stall.
             return owner.setTimeout(tick, Math.ceil(due - now));
         }
         function tick() {
-            state.timer = schedule();
-            const frames: PreviewFrames = new Map();
-            for (const draw of paints) draw(frames);
+            const now = owner.performance.now();
+            state.timer = schedule(now);
+            const batch: PreviewTick = { now, frames: new Map() };
+            for (const draw of paints) draw(batch);
         }
-        const state = { paints, timer: schedule() };
+        const state = { paints, timer: schedule(due) };
         loop = state;
         previews.set(owner, loop);
     }
     loop.paints.add(paint);
-    paint(new Map());
+    paint({ now: owner.performance.now(), frames: new Map() });
     return () => {
         if (!loop.paints.delete(paint) || loop.paints.size) return;
         owner.clearTimeout(loop.timer);
@@ -339,20 +363,31 @@ function Thumbnail({ model, w, camera, cool, inline }: Props & { w?: Window; cam
         let stop: (() => void) | undefined;
         let visible = !owner.IntersectionObserver;
         let previous: PreviewFrame | undefined;
+        let settleAt = Infinity;
         const clear = () => {
             previous = undefined;
             if (target.hidden) return;
             target.hidden = true;
             target.width = 320; // Reset the backing buffer too.
         };
-        const paint = (frames: PreviewFrames) => {
+        const paint = (tick: PreviewTick) => {
             if (!model.active || page?.hasAttribute("inert") || !target.isConnected || (w && model.liveDocument(w) !== doc)) return clear();
             try {
-                if (!frames.has(key)) frames.set(key, previewFrame(doc ? popoutVideo(doc) : inline && inlineVideo(owner.document, inline)));
+                const { frames, now } = tick;
+                if (!frames.has(key)) {
+                    const video = doc ? popoutVideo(doc) : inline &&
+                        inlineVideo(tick.tiles ??= owner.document.querySelectorAll<HTMLElement>(tileSelector), inline, "preview");
+                    frames.set(key, previewFrame(video));
+                }
                 const frame = frames.get(key);
                 if (!frame) return clear();
                 const { video, count } = frame;
-                if (count !== undefined && previous?.video === video && previous.count === count) return;
+                // The decoded count can advance before drawImage sees the new
+                // picture. Recheck once after a quiet spell on the shared clock.
+                if (count !== undefined && previous?.video === video && previous.count === count) {
+                    if (now < settleAt) return;
+                    settleAt = Infinity;
+                } else if (count !== undefined) settleAt = now + 500;
                 const context = target.getContext("2d");
                 if (!context) return clear();
                 const scale = Math.min(target.width / video.videoWidth, target.height / video.videoHeight);
@@ -480,6 +515,15 @@ function MoreActions({ name, index, children }: { name: string; index: number; c
     const list = React.useRef<HTMLDivElement>(null);
     const trigger = React.useRef<HTMLButtonElement>(null);
     const target = React.version?.startsWith("18.") ? { popovertarget: id } : { popoverTarget: id };
+    function reveal(button: HTMLButtonElement) {
+        const pane = button.closest("section")?.getBoundingClientRect();
+        const rect = button.getBoundingClientRect();
+        if (!pane || (rect.top >= pane.top && rect.bottom <= pane.bottom)) return;
+        // Keep the source name with its actions when there is room for both.
+        const card = button.closest(".vc-sw-card");
+        const anchor = card && card.getBoundingClientRect().height <= pane.height ? card : button;
+        anchor.scrollIntoView?.({ block: "nearest", inline: "nearest", behavior: "instant" });
+    }
     // A top-layer popover can keep accepting Enter after its row scrolls out of view.
     React.useEffect(() => {
         const menu = list.current, button = trigger.current;
@@ -524,7 +568,8 @@ function MoreActions({ name, index, children }: { name: string; index: number; c
         const next = current < 0 ? (step === 1 ? 0 : -1) : (current + step) % buttons.length;
         buttons.at(next)?.focus();
     }}>
-        <button ref={trigger} type="button" className="vc-sw-icon" {...target} aria-label={"More actions for " + name} title="More actions">
+        <button ref={trigger} type="button" className="vc-sw-icon" {...target} aria-label={"More actions for " + name} title="More actions"
+            onClick={e => reveal(e.currentTarget)}>
             <Icon icon="more" />
         </button>
         <div id={id} ref={list} popover="auto" role="group" tabIndex={-1} aria-label={name + " actions"}
@@ -1832,34 +1877,47 @@ function ManagerButton({ model: m, host, w }: Props & { host: HTMLElement; w?: W
     </>;
 }
 
+// Discord can replace a portal while the pointer is resting on its controls.
+// A document also survives settings rebinds. Never transfer a captured drag.
+const approaching = new WeakSet<Document>();
+
 // A portal keeps controls in the same document as the video, including
 // when Discord makes app-mount the fullscreen element.
 function PopoutControls({ tile, model: m, host, w }: StreamProps & { host: HTMLElement; w: Window; }) {
+    const doc = host.ownerDocument;
     const floating = m.options.floating;
     const full = m.fullScreen(w);
     const gripIdle = usePointerIdle(m.config.borderless && !full ? host : null, "grip", m);
-    const [hover, setHover] = useState(false);
+    const [hover, setHover] = useState(floating && approaching.has(doc));
     const [dragging, setDragging] = useState(false);
     // Observe proximity without covering the video with a transparent hit target.
     React.useEffect(() => {
         if (!floating) {
+            approaching.delete(doc);
             setHover(false);
             setDragging(false);
             return;
         }
-        const doc = w.document;
-        let shown = false;
+        let shown = approaching.has(doc);
         let timer: number | undefined;
         function show(next: boolean) {
+            if (shown === next && timer === undefined) return;
             if (timer !== undefined) {
                 w.clearTimeout(timer);
                 timer = undefined;
             }
+            if (next) approaching.add(doc);
+            else approaching.delete(doc);
             if (shown === next) return;
             shown = next;
             setHover(next);
         }
         const hide = () => show(false);
+        function deferHide(delay: number) {
+            if (!shown || timer !== undefined) return;
+            approaching.delete(doc);
+            timer = w.setTimeout(hide, delay);
+        }
         const move = (e: PointerEvent) => {
             // Approach anywhere along the bottom. The compact bar wraps to two rows.
             const height = w.innerHeight;
@@ -1867,22 +1925,32 @@ function PopoutControls({ tile, model: m, host, w }: StreamProps & { host: HTMLE
             const depth = Math.min(height - 12, 144, Math.max(w.innerWidth < 266 ? 110 : 96, height * .15));
             if (bottom <= depth) show(true);
             else if (bottom > depth + 40) hide();
-            else if (shown && timer === undefined) timer = w.setTimeout(hide, 300);
+            else deferHide(300);
+        };
+        const leave = (e: PointerEvent) => {
+            if ((e.relatedTarget as Node | null)?.ownerDocument === doc) return;
+            // Native hit testing can interrupt delivery over a windowed bar.
+            // Give an interior handoff one short grace period, never an exit.
+            if (e.clientX > 0 && e.clientX < w.innerWidth && e.clientY > 0 && e.clientY < w.innerHeight) deferHide(1500);
+            else hide();
         };
         doc.addEventListener("pointerenter", move);
-        doc.addEventListener("pointermove", move, { capture: true, passive: true });
+        w.addEventListener("pointermove", move, { capture: true, passive: true });
+        w.addEventListener("pointerover", move, { capture: true, passive: true });
         doc.addEventListener("pointercancel", hide, true);
-        doc.addEventListener("pointerleave", hide);
+        doc.addEventListener("pointerleave", leave);
         w.addEventListener("blur", hide);
         return () => {
             if (timer !== undefined) w.clearTimeout(timer);
+            if (!m.active || !m.options.floating) approaching.delete(doc);
             doc.removeEventListener("pointerenter", move);
-            doc.removeEventListener("pointermove", move, true);
+            w.removeEventListener("pointermove", move, true);
+            w.removeEventListener("pointerover", move, true);
             doc.removeEventListener("pointercancel", hide, true);
-            doc.removeEventListener("pointerleave", hide);
+            doc.removeEventListener("pointerleave", leave);
             w.removeEventListener("blur", hide);
         };
-    }, [floating, w]);
+    }, [floating, doc, m, w]);
     const level = floating && m.options.audio && !tile.camera ? m.level(tile) : null;
     return <>
         {m.options.button && <ManagerButton model={m} host={host} w={w} />}
@@ -1899,7 +1967,7 @@ function PopoutControls({ tile, model: m, host, w }: StreamProps & { host: HTMLE
             <style>{controlsCSS}</style>
             <div className="vc-sw-controls" role="group" aria-label="Stream controls" data-visible={hover || dragging}
                 onClick={e => e.stopPropagation()} onDoubleClick={e => e.stopPropagation()}>
-                <div style={{ backgroundColor: "rgba(19,22,32," + m.profile.opacity / 100 + ")" }}>
+                <div className="vc-sw-control-strip" style={{ backgroundColor: "rgba(19,22,32," + m.profile.opacity / 100 + ")" }}>
                     <WindowButtons model={m} tile={tile} w={w} floating />
                     {level != null && <>
                         <VolumeSlider model={m} tile={tile} level={level} onDragging={setDragging} />
@@ -1932,9 +2000,9 @@ const controlsCSS = `
 .vc-sw-controls,.vc-sw-controls * {pointer-events:none!important}
 /* Keep a contrast floor on white video even with a translucent control surface. */
 .vc-sw-controls {background:transparent;border-radius:12px}
-.vc-sw-controls:is(:has(:focus-visible),[data-visible="true"]) {background:rgba(19,22,32,.5)}
-.vc-sw-controls>div {display:flex;align-items:center;gap:4px;border-radius:12px;padding:5px;opacity:0;box-shadow:0 2px 10px #0003,inset 0 0 0 1px #ffffff26}
-.vc-sw-controls:is(:has(:focus-visible),[data-visible="true"])>div {opacity:1}
+.vc-sw-controls:is(:has(:focus-visible),[data-visible="true"]) {background:rgba(19,22,32,.5);-webkit-app-region:no-drag!important;app-region:no-drag!important}
+.vc-sw-control-strip {display:flex;align-items:center;gap:4px;border-radius:12px;padding:5px;opacity:0;box-shadow:0 2px 10px #0003,inset 0 0 0 1px #ffffff26}
+.vc-sw-controls:is(:has(:focus-visible),[data-visible="true"])>.vc-sw-control-strip {opacity:1}
 .vc-sw-controls:is(:has(:focus-visible),[data-visible="true"]) :is(button,input) {pointer-events:auto!important;-webkit-app-region:no-drag;app-region:no-drag}
 .vc-sw-controls input {width:100px;min-width:36px;height:30px;margin:0;accent-color:#b7b3ff;cursor:pointer}
 .vc-sw-controls span {min-width:39px;text-align:right;font-variant-numeric:tabular-nums}
@@ -1949,11 +2017,11 @@ const controlsCSS = `
     .vc-sw-controls button {transition:background-color 120ms ease}
 }
 @media (max-width:265px) {
-    .vc-sw-controls>div {display:grid;grid-template-columns:repeat(3,auto);justify-items:center}
+    .vc-sw-control-strip {display:grid;grid-template-columns:repeat(3,auto);justify-items:center}
     .vc-sw-controls input {width:70px}
 }
 @media (forced-colors:active) {
-    .vc-sw-controls>div {background:Canvas!important;color:CanvasText;border:1px solid}
+    .vc-sw-control-strip {background:Canvas!important;color:CanvasText;border:1px solid}
     .vc-sw-controls [aria-pressed="true"] {outline:2px solid Highlight}
 }
 `;

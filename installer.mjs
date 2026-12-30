@@ -348,6 +348,11 @@ const controls131 = new Map([
     ["ui.tsx","403a421ad34bc95cfe47d774b1038cc07b4ad8a16b79b2cc299df09082a8a2c5"],
     ["windows.ts","4ddf5d2a3af1c1b3278dbd208199b1d7aeed455a5bbeef4d6ef4619041d6cedf"]
 ]);
+// The 30 FPS preview in e739f55 predates the windowed control strip.
+const previews131 = new Map([
+    ...controls131,
+    ["ui.tsx","0b4db5d673a3ca36684aecd9a1de14f710d6c660db6aca6ef339696e3c88dd82"]
+]);
 const preview112b = new Map([
     ["index.ts", "b5fa602ee0569b3621f904fa2148f9171aca405037f7e5a4ff8ee1745dc0dcf5"],
     ["layout.ts", "a112e736fa86299400c501f1e5fc0bba5dc5a3d49e1d0fba0f04a1e3942e34f9"],
@@ -473,6 +478,7 @@ const previews111 = [preview111, preview111b, preview111c, preview111d, preview1
 // New releases need one entry here. Keep the original labels for saved backups.
 export const currentVersion = "1.3.1";
 const releases = new Map([
+    ["1.3.1-rc9", previews131],
     ["1.3.1-rc8", controls131],
     ["1.3.1-rc7", settings131],
     ["1.3.1-rc6", motion131],
@@ -764,10 +770,10 @@ export function verifyRenderer(name, dist, action = "install") {
     const version = build.label.split("-")[0].replaceAll(".", "\\.");
     const edgeMoves = bundle.includes("alignStreamWindowEdges");
     // Each 1.3.1 candidate added one marker. Reject missing and out-of-order markers.
-    const stage = ["snapshot131rc1", "snapshot131rc2", "snapshot131rc3", "snapshot131rc4", "snapshot131rc5", "snapshot131rc6", "snapshot131rc7", "snapshot131rc8", "install"].indexOf(action);
+    const stage = ["snapshot131rc1", "snapshot131rc2", "snapshot131rc3", "snapshot131rc4", "snapshot131rc5", "snapshot131rc6", "snapshot131rc7", "snapshot131rc8", "snapshot131rc9", "install"].indexOf(action);
     const features = [edgeMoves, bundle.includes("vc-sw-standby"), bundle.includes("data-layout-sheet"),
         bundle.includes("vc-sw-layouts"), bundle.includes("data-sw-page"), bundle.includes("vc-sw-settings-dialog"),
-        bundle.includes("vc-sw-tile-hint"), bundle.includes("data-sw-preview-fps")];
+        bundle.includes("vc-sw-tile-hint"), bundle.includes("data-sw-preview-fps"), bundle.includes("vc-sw-control-strip")];
     if (!grip || !manager || !new RegExp("StreamWindows " + version + "(?![.\\d])").test(bundle)
         || natives.size !== 1 || !natives.has("SW_NATIVE_" + build.marker)
         || renderers.size !== 1 || !renderers.has("SW_RENDERER_" + build.marker)

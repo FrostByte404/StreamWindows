@@ -34,6 +34,34 @@ async function advancing(video, blue) {
     const [, g, b] = sample(120);
     if (blue ? b < g + 25 : g < b + 25) throw Error("Synthetic video source mismatch");
 }
+
+// Drive the real portals in the synthetic popouts. The events are simulated,
+// but Chromium must paint the bar and hit the slider or button at the end.
+async function crossBar({ doc, w }) {
+    const bar = doc.querySelector(".vc-sw-controls");
+    const target = bar.querySelector("input") ?? bar.querySelector("button");
+    const send = (type, clientX, clientY) => doc.body.dispatchEvent(new w.PointerEvent(type, { bubbles: true, clientX, clientY }));
+    const reachable = () => {
+        const r = target.getBoundingClientRect();
+        return w.getComputedStyle(bar.firstElementChild).opacity === "1"
+            && target.contains(doc.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2));
+    };
+    for (const side of [0, 1]) {
+        const bottom = w.innerHeight - 30;
+        send("pointermove", side ? w.innerWidth - 4 : 4, bottom);
+        await until(reachable, "Bottom corner did not reveal a reachable control");
+        send("pointerleave", w.innerWidth / 2, bottom);
+        await wait(60);
+        if (!reachable()) throw Error("Control lost during an interior pointer handoff");
+        send("pointermove", w.innerWidth / 2, bottom);
+        await wait(400);
+        if (!reachable()) throw Error("Center control disappeared");
+        send("pointerleave", -1, bottom);
+        await until(() => bar.dataset.visible === "false" && w.getComputedStyle(target).pointerEvents === "none",
+            "Hidden bar intercepted a click");
+    }
+}
+
 export async function start(visible) {
     connect(plugin);
     await until(() => document.querySelectorAll(".vc-sw-launch").length === 2, "Expected two launchers");
@@ -55,6 +83,7 @@ export async function start(visible) {
                 return canvas.parentElement.textContent.includes("Camera") ? b > g + 25 : g > b + 25;
             });
         }, "Monitor map did not show both synthetic video feeds");
+        await Promise.all([...windows.values()].map(crossBar));
     }
     model.changeSetting("floating", false);
     await until(() => [...windows.values()].every(w => w.doc.querySelector(".vc-sw-launch") &&
@@ -79,6 +108,21 @@ export async function applyPair(overlay) {
     await until(() => document.querySelector('section[aria-label="Streams"]') && card("Camera 11"), "Camera card missing after layout");
     await until(() => !!document.querySelector('.vc-sw-feed[data-overlay="Bottom right"]') === overlay,
         "The monitor map did not reflect the camera layout");
+}
+
+export async function prepareReopen(remember) {
+    model.changeSetting("remember", remember);
+    await applyPair(false);
+    await wait(1500);
+}
+
+export async function reopenPair() {
+    await click("Return all");
+    await until(() => windows.size === 0 && !call.popped.size, "Return all did not release the split");
+    await wait(800);
+    await click("Pop out all");
+    await until(() => windows.size === 2 && [...windows.values()].every(w => w.doc.querySelector(".vc-sw-launch")),
+        "The pair did not reopen");
 }
 
 export async function loseRow() {

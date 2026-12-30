@@ -144,6 +144,36 @@ test("simulated call · playback readings distinguish one person's camera and sh
     assert.match(c.card(camera).textContent, /Video stats unavailable/);
 });
 
+for (const mode of ["placeholder", "wrapper", "canvas", "unmarked", "conflict", "two ready"]) {
+    test("regression131 · inline share and webcam statistics with " + mode, async t => {
+        const c = await call(t, { cameras: [camera] });
+        const ids = [screen, camera];
+        for (const id of ids) {
+            const host = c.inline(id), video = host.querySelector("video");
+            const ready = node => Object.defineProperties(node, {
+                readyState: { value: 4 }, paused: { value: false },
+                videoWidth: { value: id === screen ? 1280 : 640 }, videoHeight: { value: id === screen ? 720 : 360 }
+            });
+            ready(video);
+            if (mode === "placeholder") host.prepend(c.doc.createElement("video"));
+            if (mode === "wrapper") video.parentElement.dataset.callTile = "";
+            if (mode === "canvas") video.replaceWith(c.doc.createElement("canvas"));
+            if (mode === "conflict") video.parentElement.dataset.callTile = "other";
+            if (mode === "two ready") host.append(ready(c.doc.createElement("video")));
+            if (mode === "unmarked") {
+                delete host.dataset.seleniumVideoTile;
+                host.className = "videoWrapper_mock";
+            }
+        }
+        await c.advance(2500);
+        assert.equal(c.doc.querySelectorAll(".vc-sw-launch").length, 2);
+        for (const id of ids) {
+            const match = mode === "placeholder" || mode === "wrapper";
+            assert.match(c.card(id).textContent, match ? id === screen ? /1280 × 720/ : /640 × 360/ : /Video stats unavailable/);
+        }
+    });
+}
+
 test("simulated call · inline playback accepts an exact call tile and rejects ambiguous owners", async t => {
     const c = await call(t, { cameras: [camera] });
     const host = c.inline(camera);
@@ -279,16 +309,56 @@ test("simulated call · the map samples fast video at 30 FPS without repainting 
     const video = videos[0];
     video.getVideoPlaybackQuality = () => ({ totalVideoFrames: 777, droppedVideoFrames: 1 });
     await c.advance(300);
-    assert.equal(draws[0], steady + 1);
+    assert.equal(draws[0], steady + 1, "No repeated paints while waiting for presentation");
+    await c.advance(300);
+    assert.equal(draws[0], steady + 2, "One final paint after the decoded frame settles");
     Object.defineProperty(video, "paused", { value: true });
     await c.advance(100);
     Object.defineProperty(video, "paused", { value: false });
     await c.advance(100);
-    assert.equal(draws[0], steady + 2, "Resuming redraws even if the counter stayed the same");
+    assert.equal(draws[0], steady + 3, "Resuming redraws even if the counter stayed the same");
     // The popout can drop a presentation while the manager can still sample the video.
     video.getVideoPlaybackQuality = () => ({ totalVideoFrames: 778, droppedVideoFrames: 2 });
     await c.advance(100);
-    assert.equal(draws[0], steady + 3, "A new source frame is not a duplicate when the presented count is unchanged");
+    assert.equal(draws[0], steady + 4, "A new source frame is not a duplicate when the presented count is unchanged");
+});
+
+for (const lag of [0, 40, 66, 180, 300]) test("regression131 · last slide reaches the monitor map with a presentation lag of " + lag, async t => {
+    const c = await call(t);
+    c.click("Pop out");
+    await c.advance(1000);
+    const video = c.pop(screen).doc.querySelector("video");
+    let count = 1, presented = 1;
+    const draws = [];
+    c.doc.defaultView.HTMLCanvasElement.prototype.getContext = () => ({
+        fillRect() {}, drawImage(source) { if (source === video) draws.push(presented); }
+    });
+    Object.defineProperties(video, { readyState: { value: 4 }, paused: { value: false } });
+    video.getVideoPlaybackQuality = () => ({ totalVideoFrames: count, droppedVideoFrames: 0 });
+    await c.advance(100);
+    assert.equal(draws.at(-1), 1);
+    count++;
+    if (lag) await c.advance(lag);
+    presented++;
+    await c.advance(1000);
+    assert.equal(draws.at(-1), 2);
+    const settled = draws.length;
+    assert.ok(settled <= 3, "At most one trailing paint");
+    await c.advance(3000);
+    assert.equal(draws.length, settled, "An idle slide stops repainting");
+});
+
+test("regression131 · inline layout previews share one document scan per frame", async t => {
+    const c = await call(t, { cameras: [camera] });
+    c.click("Layouts");
+    const queries = t.mock.method(c.doc, "querySelectorAll");
+    const count = () => queries.mock.calls.filter(call => call.arguments[0].startsWith("[data-selenium-video-tile]")).length;
+    await c.advance(600);
+    assert.ok(count() >= 17 && count() <= 19, "Expected one call grid scan per tick, got " + count());
+    c.close();
+    const closed = count();
+    await c.advance(650);
+    assert.equal(count(), closed);
 });
 
 test("simulated call · shared layout previews stop while hidden and on close", async t => {
@@ -322,6 +392,34 @@ test("simulated call · shared layout previews stop while hidden and on close", 
     await c.advance(700);
     assert.equal(draws, closed);
 });
+
+for (const id of [screen, camera]) for (const change of ["steady", "rounding", "restore", "drag", "return"]) {
+    test("regression131 · Open on during a delayed measurement, " + (id === screen ? "share " : "camera ") + change, async t => {
+        const c = await call(t, { cameras: [camera] });
+        c.settings({ autoTile: false, remember: change !== "rounding" });
+        const measured = delayFirstMeasurement(c, 1, 750, id);
+        if (id === camera) {
+            c.click(c.card(id).querySelector(".vc-sw-source"));
+            c.click(c.doc.querySelector('[aria-label="Monitor map"] button[aria-label$="Display 3"]'));
+        } else move(c, id, 2);
+        await c.advance(350);
+        const win = c.pop(id), start = win.getBounds();
+        if (change === "rounding") win.setBounds({ ...start, width: start.width - 1 });
+        if (change === "restore") win.setBounds({ ...start, width: 1278, height: 1391 });
+        if (change === "drag") win.dragTo(85, 100);
+        if (change === "return") c.click("Return", c.card(id));
+        await c.advance(10500);
+        measured();
+        if (change === "return" || change === "drag") {
+            assert.equal(c.desk.moves.length, 0);
+            if (change === "drag") assert.equal(win.getBounds().x, 85);
+            else assert.ok(win.isDestroyed());
+        } else {
+            assert.ok(win.getBounds().x >= 1921, "The selected display should win");
+            assert.match(c.card(id).querySelector("select").selectedOptions[0].textContent, /Display 3/);
+        }
+    });
+}
 
 for (const mode of ["autoTile", "remember", "default", "rescan", "other display removed", "replacement"]) {
     test("simulated call · explicit monitor choice while opening with " + mode, async t => {
@@ -3139,6 +3237,79 @@ for (const last of ["Tile windows", "Apply"]) test("simulated call · last layou
     else assert.doesNotMatch(layoutStatus(c), /Applied Test|Could not place/);
 });
 
+for (const remember of [false, true]) test("regression131 · Electron 44 reopens painted halves, Remember=" + remember, async t => {
+    const group = await groupCall(t, 2);
+    const { c, frames } = group;
+    c.settings({ remember });
+    c.click("Pop out all");
+    await c.advance(1200);
+    applyTemplate(c, "Side by side");
+    await c.advance(6500);
+    const expected = [[0, 0, 1280, 1392], [1280, 0, 1280, 1392]];
+    assert.deepEqual(frames(), expected);
+    c.click("Return all");
+    await c.advance(800);
+    // Chromium exposes the opener's rectangle or (0,0) for a new window
+    // before publishing its centered frame. No user drag occurs here.
+    if (!remember) {
+        const open = c.desk.open;
+        c.desk.open = (...args) => {
+            const win = open(...args);
+            win.setBounds({ x: 1020, y: 526, width: 520, height: 340 });
+            Object.assign(win.w, { screenX: 0, screenY: 0, outerWidth: 520, outerHeight: 340 });
+            win.w.setTimeout(() => win.setBounds({ x: 1020, y: 526, width: 520, height: 340 }), 250);
+            return win;
+        };
+    }
+    c.click("Pop out all");
+    await c.advance(6000);
+    assert.deepEqual(frames(), expected);
+    assert.ok(group.windows.every(win => !win.resizes.length), "No forwarded frame margins");
+});
+
+for (const change of [1, 200]) test("regression131 · resize before fresh grid, width change " + change, async t => {
+    const { c, windows, frames } = await freshGroup(t, 2, { wait: 300 });
+    const before = windows[0].getBounds();
+    const resized = { ...before, width: before.width + change };
+    windows[0].setBounds(resized);
+    await c.advance(6400);
+    if (change === 1) assert.deepEqual(frames(), [[0, 0, 1280, 1392], [1280, 0, 1280, 1392]]);
+    else {
+        assert.deepEqual(windows[0].getBounds(), resized, "A manual resize cancels the initial grid");
+        assert.equal(windows[1].getBounds().x, 80);
+    }
+});
+
+for (const action of ["Apply", "Tile", "resize", "rescan"]) test("regression131 · " + action + " during a pending remembered split", async t => {
+    const group = await groupCall(t, 2);
+    const { c, frames } = group;
+    c.settings({ remember: true });
+    c.click("Pop out all");
+    await c.advance(1500);
+    if (action === "Tile") applyTemplate(c, "Vertical stack");
+    else c.click("Tile windows");
+    await c.advance(6500);
+    const horizontal = [[0, 0, 1280, 1392], [1280, 0, 1280, 1392]], vertical = [[0, 0, 2560, 696], [0, 696, 2560, 696]];
+    assert.deepEqual(frames(), action === "Tile" ? vertical : horizontal);
+    c.click("Return all");
+    await c.advance(800);
+    const measured = delayFirstMeasurement(c, 2, 950);
+    c.click("Pop out all");
+    await c.advance(450);
+    measured();
+    const win = group.windows[0], resized = { ...win.getBounds(), width: 910 };
+    if (action === "resize") win.setBounds(resized);
+    if (action === "rescan") {
+        c.displays.push(display(73, 2560, 0, [1920, 1080], 1));
+        c.click("Find displays");
+    }
+    if (action === "Apply") applyTemplate(c, "Vertical stack");
+    if (action === "Tile") c.click("Tile windows");
+    await c.advance(8500);
+    if (action === "resize") assert.deepEqual(win.getBounds(), resized);
+    else assert.deepEqual(frames(), action === "Apply" ? vertical : horizontal);
+});
+
 test("simulated call · Electron 44 fresh group respects a drag before the first grid", async t => {
     const { c, windows } = await freshGroup(t, 2, { wait: 300 });
     const moved = { ...windows[0].getBounds(), x: 430 };
@@ -4397,6 +4568,82 @@ function drag(c, node, ...values) {
     for (const value of values) c.input(node, value);
     c.pointer(node, "lostpointercapture");
 }
+
+test("regression131 · crossing either windowed bar survives a portal repair and entering the controls", async t => {
+    const { c, stream, cam } = await cameraPair(t);
+    c.settings({ floating: true, audio: true });
+    for (const win of [stream, cam]) {
+        win.setBounds({ x: 0, y: 0, width: 1278, height: 1391 });
+        const { body } = win.doc;
+        for (const clientX of [4, 1274]) {
+            c.pointer(body, "pointermove", { clientX, clientY: 1361 });
+            assert.equal(bar(win).dataset.visible, "true");
+            const target = bar(win).querySelector("input") ?? bar(win).querySelector("button");
+            c.pointer(body, "pointerleave", { relatedTarget: target, clientX: 639, clientY: 1361 });
+            assert.equal(bar(win).dataset.visible, "true", "An internal handoff is not a window exit");
+            c.pointer(target, "pointermove", { clientX: 639, clientY: 1361 });
+            bar(win).closest(".vc-sw-layer").remove();
+            await c.advance(600);
+            assert.equal(bar(win).dataset.visible, "true", "A stationary pointer must not need a second approach");
+            c.pointer(body, "pointerleave");
+            assert.equal(bar(win).dataset.visible, "false");
+            assert.equal(win.w.getComputedStyle(bar(win).querySelector("button")).pointerEvents, "none");
+        }
+    }
+});
+
+test("regression131 · React can withdraw the portal without leaving a ghost layer", async t => {
+    const c = await call(t);
+    c.settings({ floating: true });
+    await popAll(c);
+    const win = c.pop(screen), layers = () => win.doc.querySelectorAll(".vc-sw-layer").length;
+    assert.equal(layers(), 1);
+    const get = c.popouts.getWindow;
+    c.popouts.getWindow = () => {
+        c.popouts.getWindow = get;
+        return undefined;
+    };
+    c.settings({ floating: false });
+    await c.advance(800);
+    assert.equal(layers(), 1);
+    c.stop();
+    assert.equal(layers(), 0);
+});
+
+test("regression131 · changing the window settings preserves the current approach", async t => {
+    const { c, cam } = await cameraPair(t);
+    c.settings({ floating: true, borderless: false });
+    c.pointer(cam.doc.body, "pointermove", { clientX: 10, clientY: cam.w.innerHeight - 30 });
+    assert.equal(bar(cam).dataset.visible, "true");
+    c.settings({ borderless: true });
+    await c.advance(500);
+    assert.equal(bar(cam).dataset.visible, "true");
+    bar(cam).closest(".vc-sw-layer").remove();
+    await c.advance(600);
+    assert.equal(bar(cam).dataset.visible, "true");
+    c.pointer(cam.doc.body, "pointerleave", { clientX: 160, clientY: cam.w.innerHeight - 30 });
+    await c.advance(650);
+    assert.equal(bar(cam).dataset.visible, "true", "A slow handoff should not strand the cursor");
+    c.pointer(cam.doc.body, "pointerover", { clientX: 160, clientY: cam.w.innerHeight - 30 });
+    await c.advance(1800);
+    assert.equal(bar(cam).dataset.visible, "true", "Reentry must cancel the pending hide");
+    c.pointer(cam.doc.body, "pointerleave", { clientX: 160, clientY: cam.w.innerHeight - 30 });
+    await c.advance(1600);
+    assert.equal(bar(cam).dataset.visible, "false", "A missed exit must eventually release the video");
+});
+
+test("regression131 · a document handler cannot swallow the approach to a windowed bar", async t => {
+    const { c, stream } = await cameraPair(t);
+    c.settings({ floating: false });
+    const stop = e => e.stopImmediatePropagation();
+    stream.doc.addEventListener("pointermove", stop, true);
+    c.settings({ floating: true });
+    c.pointer(stream.doc.body, "pointermove", { clientX: 15, clientY: stream.w.innerHeight - 30 });
+    assert.equal(bar(stream).dataset.visible, "true");
+    c.pointer(stream.doc.body, "pointermove", { clientY: 1 });
+    assert.equal(bar(stream).dataset.visible, "false");
+    stream.doc.removeEventListener("pointermove", stop, true);
+});
 
 test("simulated call · both floating bars reveal along the bottom and tolerate a small overshoot", async t => {
     const { c, stream, cam } = await cameraPair(t);

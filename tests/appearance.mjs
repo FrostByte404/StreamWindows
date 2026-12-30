@@ -176,6 +176,38 @@ test("More actions stay anchored, preserve the target and dismiss before the man
     assert.deepEqual(errors, []);
 });
 
+test("a partially visible More button reveals the row and keeps its menu usable", async t => {
+    const { page, errors } = await mountManager(t);
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await page.evaluate(() => window.testSources(["Alex", "Sam", "Lou", "Taylor", "Ken", "Ari"]));
+    const trigger = page.locator("[popovertarget]").nth(1);
+    for (const width of [402, 930]) {
+        await page.setViewportSize({ width, height: 415 });
+        const { x, y, hit } = await trigger.evaluate(b => {
+            const pane = b.closest("section"), top = pane.getBoundingClientRect().top;
+            const rect = b.getBoundingClientRect();
+            pane.scrollTop += rect.top - top + .75 * rect.height;
+            const visible = b.getBoundingClientRect();
+            const x = visible.left + visible.width / 2, y = (top + visible.bottom) / 2;
+            return { x, y, hit: visible.top < top && b.contains(document.elementFromPoint(x, y)) };
+        });
+        assert.ok(hit);
+        // locator.click() would scroll the button into view on the test's behalf.
+        await page.mouse.click(x, y);
+        await page.waitForTimeout(290);
+        assert.equal(await page.locator(":popover-open").count(), 1, "Menu dismissed at " + width);
+        assert.ok(await trigger.evaluate(b => {
+            const card = b.closest(".vc-sw-card"), pane = b.closest("section").getBoundingClientRect();
+            return [b, card.querySelector("strong")].every(item => {
+                const r = item.getBoundingClientRect();
+                return r.top >= pane.top - 1 && r.bottom <= pane.bottom + 1;
+            });
+        }), "The open menu should identify the video it belongs to");
+        await page.keyboard.press("Escape");
+    }
+    assert.deepEqual(errors, []);
+});
+
 test("a menu that loses its anchor on scroll or resize cannot apply a hidden action", async t => {
     const { page, errors } = await mountManager(t);
     await page.emulateMedia({ reducedMotion: "reduce" });
@@ -1313,6 +1345,7 @@ test("manager fits the panel and floating controls leave unused video clickable"
                     const hit = (x, y) => document.elementFromPoint(x, y);
                     const track = row.querySelector("input").getBoundingClientRect();
                     return getComputedStyle(row).opacity === "1"
+                        && getComputedStyle(n).getPropertyValue("-webkit-app-region") === "no-drag"
                         && hit(innerWidth / 2, innerHeight - 6).tagName === "ARTICLE"
                         && hit(innerWidth / 2, row.getBoundingClientRect().top + 2).tagName === "ARTICLE"
                         && hit(track.x + track.width / 2, track.y + 12).tagName === "INPUT";
@@ -1350,6 +1383,7 @@ test("manager fits the panel and floating controls leave unused video clickable"
         return [getComputedStyle(n.firstElementChild).opacity, n.contains(hit)];
     });
     assert.deepEqual(await state(), ["0", false], "Mouse focus must let the video receive clicks");
+    assert.notEqual(await bar.evaluate(n => getComputedStyle(n).getPropertyValue("-webkit-app-region")), "no-drag");
     await page.keyboard.press("Tab");
     assert.deepEqual(await state(), ["1", true], "Keyboard focus reveals the controls");
 });

@@ -134,6 +134,7 @@ async function exercise() {
         assert.equal(children.size, 2);
         checkVisibility();
         passed("video");
+        if (visible) passed("controls");
         await until(() => camera.listenerCount("will-move") > 0, "Missing client helper snap listeners");
         stream.setBounds({ x: area.x + 48, y: area.y + 40, width: 760, height: 500 });
         await wait(400);
@@ -259,6 +260,22 @@ async function exercise() {
         }
         await run("finish()");
         await until(() => stream.isDestroyed() && camera.isDestroyed(), "Windows survived Return all");
+
+        if (visible) {
+            const pair = () => keys.map(key => children.get(key));
+            for (const remember of [false, true]) {
+                await run("prepareReopen(" + remember + ")");
+                const old = pair();
+                verifyTile(area, old.map(painted), "side by side");
+                await run("reopenPair()");
+                assert.ok(old.every(w => w.isDestroyed()), "Previous split survived Return all");
+                // Do not use Tile to repair the very result being measured.
+                await wait(6000);
+                checkVisibility();
+                verifyTile(area, pair().map(painted), remember ? "side by side" : "auto");
+                passed(remember ? "restore-split" : "fresh-split");
+            }
+        }
 
         // Stop is different from Return all. Discord owns the new pair.
         const [nextStream, nextCamera] = keys.map(key => children.get(key));

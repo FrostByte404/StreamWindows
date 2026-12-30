@@ -13,6 +13,7 @@ export type Popout = { tile: Tile; w: Window; doc: Document; };
 type Layer = {
     root: ReturnType<typeof createRoot>;
     observer?: MutationObserver;
+    portal?: Element;
     signature: unknown[];
     dirty: boolean;
     expected: string[];
@@ -28,7 +29,17 @@ function dropLayer(host: HTMLElement) {
     if (!layer) return;
     layers.delete(host);
     layer.observer?.disconnect();
-    try { layer.root.unmount(); } catch { /* The document may already be gone. */ }
+    // React expects to remove its own portal during unmount. If Discord
+    // detached it first, restore that parent just for the synchronous cleanup.
+    const { portal } = layer;
+    try {
+        if (portal && !portal.parentNode) host.appendChild(portal);
+        layer.root.unmount();
+    } catch { /* The document may already be gone. */ }
+    finally {
+        // A React render to null may have already surrendered this node.
+        if (portal?.parentNode === host) portal.remove();
+    }
 }
 
 export function clearLayers() {
@@ -59,8 +70,10 @@ export function syncLayers(m: Model, hosts: HTMLElement[], windows: Iterable<Pop
                 current.observer = new MutationObserver(records => {
                     for (const record of records) {
                         for (const node of Array.from(record.addedNodes)) {
-                            if ((node as Element).matches?.(".vc-sw-layer"))
+                            if ((node as Element).matches?.(".vc-sw-layer") && record.target === host) {
+                                current.portal = node as Element;
                                 current.observer?.observe(node, { childList: true });
+                            }
                         }
                         if (Array.from(record.removedNodes).some(node =>
                             node === host || (node as Element).matches?.(".vc-sw-layer") ||

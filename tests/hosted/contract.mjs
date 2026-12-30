@@ -38,7 +38,7 @@ export const frameStyles = ["framed", "frameless", "thin", "transparent"];
 
 export function verifyRuns(runs) {
     if (runs.length !== 2) throw Error("Two fresh runs required");
-    const required = ["preflight", "video", "snapping", "priority", "tile", "fullscreen", "cleanup"];
+    const required = ["preflight", "video", "controls", "snapping", "priority", "tile", "fullscreen", "fresh-split", "restore-split", "cleanup"];
     for (const [index, run] of runs.entries()) {
         if (run.attempt !== index + 1 || run.error || run.desktop !== "passed" || run.windows !== frameStyles.length ||
             !Number.isInteger(run.calls) || run.calls < minimumCalls || !Array.isArray(run.checks) ||

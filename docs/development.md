@@ -101,6 +101,8 @@ Each job verifies the renderer and desktop patcher. The simulation bundles that 
 
 Each client runs twice with fresh profiles. The [report checks](../tests/hosted/contract.mjs) require matching call counts and scenario lists, all four frame styles and complete desktop checks. The Electron scenario covers video rendering, snapping, manager priority, Tile, fullscreen and cleanup. It must detect an intentionally exposed seam, a covered manager and a missing share. An unreadable desktop fails the job.
 
+The `controls` check sends synthetic pointer events from both bottom corners and checks Chromium hit targets on the share and camera. The `fresh-split` and `restore-split` checks return and reopen a pair with **Remember each call** off and on. Six seconds after each reopen, the Windows compositor must report two exact halves before any corrective Tile command. With Remember off, the automatic grid may choose rows on a narrow display.
+
 The Electron mix scenario starts three shares at 44%, 100% and 137%. It checks each level before Solo, during Solo and after **Restore mix**. The Electron camera check stops before the next move of the share. Run [the simulated calls](#simulated-discord-calls) to check that a detached camera stays put when the share moves again.
 
 Treat this as source-level integration. The built client bundles are verified separately. Keep the [live checklist](../native/TESTING.md) for Discord API changes, actual subscriptions, codec and device behavior, physical drags and mixed-DPI displays.
@@ -214,6 +216,7 @@ The bare command skips tests when optional inputs are absent. For manual runs, p
 | `STREAMWINDOWS_TEST131E` | `53f8648` | Fifth v1.3.1 Windows candidate, with the first inline Layouts tab |
 | `STREAMWINDOWS_TEST131F` | `c3b96e3` | Sixth v1.3.1 Windows candidate, with animated main tabs and immediate manager dismissal |
 | `STREAMWINDOWS_TEST131H` | `9ad27a9` | Eighth v1.3.1 Windows candidate, with refined call controls and Settings |
+| `STREAMWINDOWS_TEST131I` | `e739f55` | Ninth v1.3.1 Windows candidate, with 30 FPS previews and edge hover |
 | `STREAMWINDOWS_TEST131G` | `f41aa22` | Seventh v1.3.1 Windows candidate, with animated Settings and compact navigation |
 | `STREAMWINDOWS_PREVIEW` | `eb6b2df` | Original v1.1.1 test build |
 
