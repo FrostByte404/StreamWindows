@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// StreamWindows 1.3.1 - run Setup.cmd on Windows.
+// StreamWindows 1.3.2 - run Setup.cmd on Windows.
 import { rmdirSync, writeFileSync, mkdtempSync, copyFileSync, cpSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, unlinkSync } from "node:fs";
 import { createHash } from "node:crypto";
 import { spawnSync } from "node:child_process";
@@ -367,6 +367,25 @@ const strip131 = new Map([
     ["displays.ts","5270acf386904fcee4e57081dc07b267d35f64b5a9e4efcc122ec91122d59069"],
     ["controller.ts","43c8950b6cb70ae9a7b86c982001737b5028c002c45a8e778617a2a1b8da4db7"]
 ]);
+const shipped131 = new Map([
+    ["index.ts","e2ccfb1bb61bd6d1caf723573d6bd4d2e5fb8f83286f4971d0edb8ae66ec60e6"],
+    ["layout.ts","a3bb1aad38e449f69a04913ff50dcf1c9c0cadaf5df054b8f1cc7eaee8b7abe2"],
+    ["ui.tsx","20e3b3e51b99be4133037f38633f20a966627d579d8472cdb1271cf9899e54a6"],
+    ["style.css","a1a23759318d9803de0e6c0228bb84c2f9c1db85ceb09563dcb4182574633d7b"],
+    ["native.ts","4bec9b8e48142abd6d315c7d751ebadc9d49d411a727c525a7819e80683e7960"],
+    ["overlays.ts","5a5865f3214121d5d942df425a5c3f7e037f3f88bd1a51096ce3ec7e9bdc01b1"],
+    ["audio.ts","339cc95896ecc7d9445a5876e798f0980a9b0b80684d440f996341b90745849a"],
+    ["windows.ts","393a3762d05e68697f9b069029d5193108b517aa31803c7ec934436eec6a7622"],
+    ["video.ts","1323cb8f7abcb84f8c9627fa04990e9de8592699b44340212235821cf4c24904"],
+    ["profiles.ts","cab6b989fe8396abe1e2d02a61983d60cdd4e24a05da40a3dfa74f7066a51efc"],
+    ["runtime.ts","d9fc7c486cd319e20406c6e8c7fe563c8cd8195f8c745d4029c480b7a90c905f"],
+    ["windowState.ts","c9d3adaf3e2790a40f566ec20da764cab5f4140540863267ca0072800f08675b"],
+    ["shortcuts.ts","67d102392f057991f1bdb3efde658c2a7c7221abcb6a17fdc645c73a5f6bb531"],
+    ["displays.ts","5270acf386904fcee4e57081dc07b267d35f64b5a9e4efcc122ec91122d59069"],
+    ["fullscreen.ts","6af3a21e072a97a3b8c156a594f3e02237e0fc4809b71661d30721d4b25535d8"],
+    ["diagnostics.ts","6a5036633290ed6947639c798af84d51fbc4e4e7864ccfb8f1981ccdbd777f09"],
+    ["controller.ts","43c8950b6cb70ae9a7b86c982001737b5028c002c45a8e778617a2a1b8da4db7"]
+]);
 const preview112b = new Map([
     ["index.ts", "b5fa602ee0569b3621f904fa2148f9171aca405037f7e5a4ff8ee1745dc0dcf5"],
     ["layout.ts", "a112e736fa86299400c501f1e5fc0bba5dc5a3d49e1d0fba0f04a1e3942e34f9"],
@@ -490,7 +509,7 @@ const preview111g = new Map([
 const previews111 = [preview111, preview111b, preview111c, preview111d, preview111e, preview111f, preview111g];
 
 // New releases need one entry here. Keep the original labels for saved backups.
-export const currentVersion = "1.3.1";
+export const currentVersion = "1.3.2";
 export const rollbackVersion = "1.3.0";
 const rollbackLabel = rollbackVersion + "-stable";
 
@@ -500,6 +519,7 @@ export function canRestore(plugin) {
 }
 
 const releases = new Map([
+    ["1.3.1-stable", shipped131],
     ["1.3.1-rc10", strip131],
     ["1.3.1-rc9", previews131],
     ["1.3.1-rc8", controls131],
@@ -1019,7 +1039,7 @@ export async function main(name, mode = "setup") {
         unlock ??= acquireLock(root);
         project = inspect(root, name);
         if (project.plugin === currentVersion && stableSource(name)) {
-            console.log("This folder already has StreamWindows 1.3.1.");
+            console.log("This folder already has StreamWindows 1.3.2.");
             const task = (await ask("Enter R to restore " + rollbackVersion + ", Q to quit, or press Enter to rebuild " + currentVersion + ": ")).toUpperCase();
             if (task === "Q") return;
             if (task && task !== "R") throw Error("Invalid choice.");

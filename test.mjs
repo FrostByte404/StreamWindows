@@ -1253,7 +1253,7 @@ test("leaving focus waits for a fullscreen window before restoring its bounds",a
 
 test("update checks are opt-in, use numeric versions and safely handle offline GitHub",async()=>{
     const f=fixture();await settled();const m=inside(f,"model");
-    const [major, minor, patch] = "1.3.1".split(".").map(Number);
+    const [major, minor, patch] = "1.3.2".split(".").map(Number);
     const future = "v" + major + "." + (minor + 10) + ".0";
     let calls=0;
     f.ctx.fetch=async(url,options)=>{
@@ -1266,7 +1266,7 @@ test("update checks are opt-in, use numeric versions and safely handle offline G
     await Promise.all([m.checkUpdates(),m.checkUpdates()]);
     assert.equal(calls,1);assert.match(m.updateStatus,/Update available/);
     assert.ok(m.updateStatus.includes(future.slice(1)));
-    assert.match(inside(f,'releaseStatus("v1.3.1")'),/latest stable/);
+    assert.match(inside(f,'releaseStatus("v1.3.2")'),/latest stable/);
     assert.match(inside(f,'releaseStatus("v1.2.7")'),/Latest stable release/);
     assert.match(inside(f,`releaseStatus("v${major}.${minor}.${patch + 1}")`),/Update available/);
     assert.match(inside(f,'releaseStatus("v0.99.0")'),/Latest stable release/);
@@ -2418,17 +2418,17 @@ test("auto-opening cameras is independent, opt-in, and leaves a returned camera 
 });
 
 
-componentTest("v1.3.1 reports the release version in the manager and diagnostics", async () => {
+componentTest("v1.3.2 reports the release version in the manager and diagnostics", async () => {
     const f = fixture(); await settled(); f.flush();
     const {model, manager, click} = renderHarness(f);
     model.openManager();
     assert.ok(!manager().find(el => el.type === "footer").props.children);
     selectSetting(manager,"Advanced");
-    assert.ok(manager().some(el => el.props.children === "StreamWindows 1.3.1"));
+    assert.ok(manager().some(el => el.props.children === "StreamWindows 1.3.2"));
     click("Preview report");
     const data = JSON.parse(manager().find(el => el.type === "textarea").props.value);
-    assert.equal(data.version, "1.3.1");
-    assert.equal(data.build, "SW_RENDERER_131_RELEASE_2");
+    assert.equal(data.version, "1.3.2");
+    assert.equal(data.build, "SW_RENDERER_132_RELEASE");
     assert.ok(!("testBuild" in data));
     selectSetting(manager, "Windows"); click("Find displays"); await settled();
     assert.match(manager().find(el => el.type === "footer").props.children, /display|screen/i);
@@ -2436,7 +2436,7 @@ componentTest("v1.3.1 reports the release version in the manager and diagnostics
 
     const checklist = readFileSync(new URL("./native/TESTING.md", import.meta.url), "utf8");
     const step = checklist.split("## Windows and Equicord regression checks")[1].split("\n3. ")[1].split("\n4. ")[0];
-    assert.match(step, /Advanced.*StreamWindows 1\.3\.1/);
+    assert.match(step, /Advanced.*StreamWindows 1\.3\.2/);
     assert.match(step, /Preview report/);
     assert.ok(step.includes(data.build));
     assert.match(step, /Find displays.*footer/i);
@@ -2654,9 +2654,9 @@ test("the minified plugin has no import cycles and survives repeated open, tile 
     }
     for(const path of Object.keys(inputs)) visit(path);
     const renderer=outputFiles[0].text;
-    for(const marker of ["SW_RENDERER_131_RELEASE_2","data-sw-idle","StreamWindows 1.3.1","vc-stream-windows-grip","vc-stream-windows-manager","vc-sw-standby"])
+    for(const marker of ["SW_RENDERER_132_RELEASE","data-sw-idle","StreamWindows 1.3.2","vc-stream-windows-grip","vc-stream-windows-manager","vc-sw-standby"])
         assert.ok(renderer.includes(marker),marker);
-    assert.ok(build("native.ts").outputFiles[0].text.includes("SW_NATIVE_131_RELEASE_2"));
+    assert.ok(build("native.ts").outputFiles[0].text.includes("SW_NATIVE_132_RELEASE"));
     const f=fixture(false,new Map(),"Win32",undefined,renderer);
     await settled(); f.flush();
     for(let i=0;i<5;i++){
@@ -3160,8 +3160,8 @@ test("plugin entry delegates to focused modules and reports the current build",(
     const manifest=readFileSync(new URL("plugin-files.txt",import.meta.url),"utf8").trim().split(/\r?\n/);
     for(const name of ["windows","displays","fullscreen","audio","profiles","shortcuts","diagnostics"])
         assert.ok(manifest.includes(name+".ts"),name);
-    assert.match(read("diagnostics.ts"),/SW_RENDERER_131_RELEASE_2/);
-    assert.match(read("native.ts"),/SW_NATIVE_131_RELEASE_2/);
+    assert.match(read("diagnostics.ts"),/SW_RENDERER_132_RELEASE/);
+    assert.match(read("native.ts"),/SW_NATIVE_132_RELEASE/);
 });
 
 test("Return all covers a missing share before and after refresh, but only its original window",async()=>{

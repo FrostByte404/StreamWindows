@@ -1803,8 +1803,10 @@ test("simulated call · Undo layout can return a new pair and cannot close a rep
     assert.ok(!layoutField(c, "Undo placement"));
 });
 
-for (const delay of [0, 1500]) test("simulated call · Undo restores the resized Electron 44 overlay after " + delay + "ms", async t => {
+for (const [delay, rounded] of [[0], [1500], [1500, true]]) test(
+    "simulated call · Undo restores the resized Electron 44 overlay after " + delay + "ms" + (rounded ? " · fractional Undo" : ""), async t => {
     const c = await sideBySide(t);
+    if (rounded) c.displays[0].scaleFactor = 1.5;
     useFramelessBounds(c, "electron44");
     const stream = c.pop(screen), cam = c.pop(camera);
     for (const w of [stream, cam]) {
@@ -1822,11 +1824,74 @@ for (const delay of [0, 1500]) test("simulated call · Undo restores the resized
     c.click("Apply side by side");
     await c.advance(4300);
     assert.ok(!cam.pinned);
+    if (rounded) {
+        const set = stream.setBounds;
+        stream.setBounds = r => set({ ...r, width: r.width + 1 });
+        prior[0] = { ...prior[0], width: prior[0].width + 1 };
+    }
     c.click("Undo placement");
     await c.advance(5000);
     assert.deepEqual([stream.getBounds(), cam.getBounds()], prior);
+    assert.match(layoutStatus(c), /Restored/);
     assert.ok(follows(cam, stream) && cam.pinned);
 });
+
+// Electron 44 on Windows can round a native restore while the client still
+// reports the saved width. A renderer move then forwards the invisible margins.
+for (const [scale, drift, late] of [[1.5, 0], [1.5, 1], [1.75, 2], [1.5, 3], [2, 1], [1.5, 1, true]]) {
+    test(`simulated call · fractional Undo arrival +${drift} DIP at ${scale * 100}%${late ? " then late shrink" : ""}`, async t => {
+        const c = await sideBySide(t);
+        c.displays[1] = display(71, 2560, 0, [Math.round(1708 * scale), Math.round(913 * scale)], scale);
+        const win = c.pop(screen);
+        framelessWindow(win, "electron44");
+        win.getContentBounds = win.getBounds;
+        const initial = { x: 2774, y: 0, width: 1281, height: 913 };
+        win.setBounds(initial);
+        c.click("Find displays");
+        await c.advance(1500);
+        assert.equal(win.w.devicePixelRatio, scale);
+        c.click("Layouts");
+        c.click("Apply side by side");
+        await c.advance(6000);
+        assert.match(layoutStatus(c), /Applied/);
+        assert.equal(win.w.devicePixelRatio, 1);
+
+        const set = win.setBounds;
+        const writes = [];
+        let moves = 0;
+        win.setBounds = rect => {
+            if (rect.x !== initial.x) return set(rect);
+            writes.push(rect.width);
+            set({ ...rect, width: rect.width + drift });
+            win.w.innerWidth = initial.width;
+        };
+        win.w.moveTo = (x, y) => {
+            moves++;
+            const width = win.w.outerWidth + 16, height = Math.min(initial.height, win.w.outerHeight + 8);
+            queueMicrotask(() => win.setBounds({ x, y, width, height }));
+        };
+        win.resizes.length = 0;
+        c.click("Undo placement");
+        await c.advance(2600);
+        assert.equal(writes[0], initial.width);
+        assert.equal(win.w.devicePixelRatio, scale);
+        if (drift > 2 || Number.isInteger(scale)) {
+            assert.match(layoutStatus(c), /Could not place 1 of 2/);
+            return;
+        }
+        assert.deepEqual(win.resizes, [], "Undo amplified a rounded native width");
+        assert.equal(moves, 0);
+        assert.deepEqual(win.getBounds(), initial);
+        assert.match(layoutStatus(c), /Restored/);
+        if (late) {
+            const smaller = { ...initial, width: 1120 };
+            set(smaller);
+            await c.advance(3900);
+            assert.deepEqual(win.getBounds(), smaller);
+            assert.match(layoutStatus(c), /Could not place 1 of 2/);
+        }
+    });
+}
 
 test("simulated call · Undo after camera overlay restores free camera", async t => {
     const { c, stream, cam } = await cameraPair(t);
@@ -7382,6 +7447,44 @@ for (const scenario of ["external accent", "rounded Undo", "maximized Undo"]) te
     assert.equal(color, "#556677");
     assert.ok(await api.restoreBounds(key, cam.id, display.id, saved.token));
     assert.equal(color, "#000000");
+});
+
+for (const source of ["move", "manual", "delayed", "split"]) test("simulated call · fractional Undo rounding never compounds · " + source, async t => {
+    const c = await call(t);
+    const home = display(70, 0, 0, [2560, 1392], 1);
+    const right = display(71, 2560, 0, [2562, 1368], 1.5);
+    c.displays.splice(0, c.displays.length, home, right);
+    c.state.destination = home;
+    await popAll(c);
+    const win = c.pop(screen), api = c.desk.helper, key = windowKey(screen);
+    const set = win.setBounds;
+    set({ x: source === "manual" ? 2774 : 0, y: 0, width: 1280, height: 912 });
+    win.setBounds = rect => set(rect.x >= 2560 ? { ...rect, width: rect.width + 1 } : rect);
+    if (source === "split") {
+        win.getContentBounds = win.getBounds;
+        assert.ok(await api.split(key, win.id, right.id, "left"));
+    } else if (source !== "manual") {
+        const moving = api.move(key, win.id, right.id);
+        await c.advance(300);
+        assert.ok(await moving);
+        assert.equal(win.getBounds().width, 1281);
+    }
+    const expected = win.getBounds();
+    const delays = [60, 190, 400];
+    if (source === "delayed") {
+        const write = win.setBounds;
+        win.setBounds = rect => rect.x >= 2560 ? win.w.setTimeout(() => write(rect), delays.shift()) : write(rect);
+    }
+    for (let cycle = 0; cycle < 3; cycle++) {
+        const saved = await api.rememberBounds(key, win.id);
+        assert.equal(saved.display, right.id);
+        assert.ok(await api.split(key, win.id, home.id, "left"));
+        assert.ok(win.getBounds().x < 2560);
+        const restoring = api.restoreBounds(key, win.id, right.id, saved.token);
+        await c.advance(650);
+        assert.ok(await restoring);
+        assert.deepEqual(win.getBounds(), expected);
+    }
 });
 
 test("simulated call · scaled rounding preserves the opaque edge until a real resize", async t => {
