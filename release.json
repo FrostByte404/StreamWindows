@@ -1,6 +1,7 @@
 {
   "version": "1.3.2",
   "fixtures": {
+    "TEST132": "e19d6e0fbe5b970c23f330083f41bc13099dcc46",
     "TEST131J": "bc3ea20f0f83c5210331c04f1ce49005f91a8976",
     "TEST131I": "e739f55b42d439336d41998cb0549e5e53511ada",
     "TEST131H": "9ad27a9fb9179fdaa4f56ed079744230fef6b392",

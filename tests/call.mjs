@@ -17,7 +17,7 @@ function afterCall(t, dispose) {
     });
 }
 
-export async function call(t, { shares = ["11"], cameras = [], audio = "gain", helper = true } = {}) {
+export async function call(t, { shares = ["11"], cameras = [], audio = "gain", helper = true, plugins } = {}) {
     const clock = timeline(), errors = [];
     const desk = desktop(clock, errors);
     const { main, windows, displays } = desk, doc = main.document;
@@ -113,6 +113,7 @@ export async function call(t, { shares = ["11"], cameras = [], audio = "gain", h
             if (state.modalExitDelay) main.setTimeout(finish, state.modalExitDelay);
             else finish();
         },
+        Settings: plugins && { plugins },
         definePluginSettings: opts => ({ store: Object.fromEntries(Object.entries(opts).map(([k, v]) => [k, v.default])) }),
         findGroupChildrenByChildId: (id, list) => list.find(x => x.props.id === id),
         showNotification: async ({ body }) => { state.notifications.push(body); },

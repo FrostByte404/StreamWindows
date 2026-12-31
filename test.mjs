@@ -1776,6 +1776,102 @@ componentTest("Discord stream action and store keep both sliders accurate even w
     f.plugin.stop();
 });
 
+test("boosted Discord levels remain available without optional settings and never widen a replacement connection", async t => {
+    const f = fixture(); await settled();
+    t.after(() => f.plugin.stop());
+    const { m, streams, connect, voice, writes } = audioFixture(f, [2, 2]);
+    const [a, b] = m.watched();
+    const volumes = { "11": 794.3282347242815, "12": 100 };
+    const actions = [];
+    f.ctx.MediaEngineStore.getLocalVolume = (id, scope) => scope === "stream" ? volumes[id] : NaN;
+    f.ctx.findByProps = (...names) => names.includes("toggleLocalMute") ? {
+        setLocalVolume(id, value, scope) { actions.push([id, scope]); volumes[id] = value; }
+    } : undefined;
+    m.refreshAudio();
+    assert.equal(m.level(a), 400);
+    assert.equal(m.volumeMax(a), 400);
+    assert.equal(m.volumeMax(b), 200);
+    assert.deepEqual(actions, []);
+    m.mute(a); m.refreshAudio();
+    assert.equal(volumes["11"], 0);
+    m.mute(a); m.refreshAudio();
+    assert.ok(Math.abs(volumes["11"] - 794.3282347242815) < 1e-8);
+    assert.deepEqual(actions, [["11", "stream"], ["11", "stream"]]);
+    streams[0] = connect("11", 1);
+    volumes["11"] = 100;
+    m.refreshAudio();
+    assert.equal(m.volumeMax(a), 200);
+    assert.equal(m.level(a), 100);
+    assert.equal(voice.level, 85);
+    assert.deepEqual(writes, []);
+    volumes["11"] = 794;
+    m.refreshAudio();
+    assert.equal(m.volumeMax(a), 400, "whole-step slider can reach the displayed 400%");
+    for (const invalid of [-1, NaN, Infinity, 50120]) {
+        volumes["11"] = invalid;
+        m.refreshAudio();
+        assert.equal(m.level(a), undefined);
+        assert.equal(m.level(b), 100);
+    }
+});
+
+test("boosted saved levels survive reload but require a capable Discord stream", async t => {
+    const db = new Map([["StreamWindows:manager:self", {
+        volumes: [{ owner: "11", level: 400 }, { owner: "12", level: 1001 }]
+    }]]);
+    const f = fixture(false, db); await settled();
+    t.after(() => f.plugin.stop());
+    const { m, streams, connect, writes, voice } = audioFixture(f, [2, 1]);
+    const [a] = m.watched();
+    assert.deepEqual(Array.from(m.profile.volumes, v => v.level), [400]);
+    const booster = { enabled: true, multiplier: 2 };
+    f.ctx.Settings = { plugins: { VolumeBooster: booster } };
+    m.refreshAudio();
+    assert.equal(m.volumeMax(a), 200);
+    assert.deepEqual(writes, [], "a saved boost must never be sent to a raw connection");
+    const levels = { "11": 100, "12": 100 };
+    const actions = [];
+    f.ctx.MediaEngineStore.getLocalVolume = (id, scope) => scope === "stream" ? levels[id] : NaN;
+    f.ctx.findByProps = () => ({
+        setLocalVolume(id, value, scope) { actions.push([id, scope]); levels[id] = value; }
+    });
+    const reconnect = value => {
+        levels["11"] = value;
+        streams[0] = connect("11", 2);
+        m.refreshAudio();
+    };
+    booster.enabled = false;
+    reconnect(100);
+    assert.equal(m.volumeMax(a), 200);
+    assert.equal(levels["11"], 100);
+    booster.enabled = true;
+    for (const invalid of [0, 1.25, 6, "2", NaN, Infinity]) {
+        booster.multiplier = invalid;
+        reconnect(100);
+        assert.equal(m.volumeMax(a), 200);
+        assert.equal(levels["11"], 100);
+    }
+    booster.multiplier = 1.5;
+    reconnect(100);
+    assert.equal(m.volumeMax(a), 300);
+    assert.equal(levels["11"], 100, "skip unsupported preferences instead of turning up the share");
+    booster.multiplier = 2;
+    reconnect(0);
+    assert.equal(levels["11"], 0);
+    reconnect(100);
+    assert.ok(Math.abs(levels["11"] - 794.3282347242815) < 1e-8);
+    levels["11"] = 100;
+    m.refreshAudio();
+    assert.equal(m.level(a), 100, "a later manual edit takes precedence");
+    assert.deepEqual(actions, [["11", "stream"]]);
+    assert.deepEqual(writes, []);
+    assert.equal(voice.level, 85);
+    f.ctx.UserStore.getCurrentUser = () => ({ id: "new" });
+    streams[0] = connect("11", 2);
+    m.openManager();
+    assert.equal(levels["11"], 100, "opening before reconciliation must not apply another account’s saved boost");
+});
+
 test("stream settings support the scoped volume action when the action module is unavailable",async()=>{
     const f=fixture();await settled();
     const {m,voice,writes}=audioFixture(f,[2,2]);
@@ -2428,7 +2524,7 @@ componentTest("v1.3.2 reports the release version in the manager and diagnostics
     click("Preview report");
     const data = JSON.parse(manager().find(el => el.type === "textarea").props.value);
     assert.equal(data.version, "1.3.2");
-    assert.equal(data.build, "SW_RENDERER_132_RELEASE");
+    assert.equal(data.build, "SW_RENDERER_132_RELEASE_2");
     assert.ok(!("testBuild" in data));
     selectSetting(manager, "Windows"); click("Find displays"); await settled();
     assert.match(manager().find(el => el.type === "footer").props.children, /display|screen/i);
@@ -2654,9 +2750,9 @@ test("the minified plugin has no import cycles and survives repeated open, tile 
     }
     for(const path of Object.keys(inputs)) visit(path);
     const renderer=outputFiles[0].text;
-    for(const marker of ["SW_RENDERER_132_RELEASE","data-sw-idle","StreamWindows 1.3.2","vc-stream-windows-grip","vc-stream-windows-manager","vc-sw-standby"])
+    for(const marker of ["SW_RENDERER_132_RELEASE_2","data-sw-idle","StreamWindows 1.3.2","vc-stream-windows-grip","vc-stream-windows-manager","vc-sw-standby"])
         assert.ok(renderer.includes(marker),marker);
-    assert.ok(build("native.ts").outputFiles[0].text.includes("SW_NATIVE_132_RELEASE"));
+    assert.ok(build("native.ts").outputFiles[0].text.includes("SW_NATIVE_132_RELEASE_2"));
     const f=fixture(false,new Map(),"Win32",undefined,renderer);
     await settled(); f.flush();
     for(let i=0;i<5;i++){
@@ -3160,8 +3256,8 @@ test("plugin entry delegates to focused modules and reports the current build",(
     const manifest=readFileSync(new URL("plugin-files.txt",import.meta.url),"utf8").trim().split(/\r?\n/);
     for(const name of ["windows","displays","fullscreen","audio","profiles","shortcuts","diagnostics"])
         assert.ok(manifest.includes(name+".ts"),name);
-    assert.match(read("diagnostics.ts"),/SW_RENDERER_132_RELEASE/);
-    assert.match(read("native.ts"),/SW_NATIVE_132_RELEASE/);
+    assert.match(read("diagnostics.ts"),/SW_RENDERER_132_RELEASE_2/);
+    assert.match(read("native.ts"),/SW_NATIVE_132_RELEASE_2/);
 });
 
 test("Return all covers a missing share before and after refresh, but only its original window",async()=>{

@@ -9,6 +9,7 @@ export const Modal = ({ children }) => children;
 export default Modal;
 export const Menu = { MenuItem: "div", MenuSeparator: "hr" };
 export const findGroupChildrenByChildId = (id, list) => list.find(x => x.props.id === id);
+export const Settings = { plugins: {} };
 export const definePluginSettings = opts => ({
     store: Object.fromEntries(Object.entries(opts).map(([k, v]) => [k, v.default]))
 });

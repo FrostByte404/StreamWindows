@@ -96,7 +96,7 @@ Fully quit and reopen Discord so it loads the new desktop helper. Check the vers
 
 **Standard** can upgrade unchanged builds of v0.5.0, v0.7.0, v0.8.0, v0.9.0, v1.0.0, v1.1.0, v1.1.1, v1.1.2, v1.1.3, v1.1.4, v1.1.5, v1.2.0, v1.2.1, v1.2.2, v1.2.3, v1.2.4, v1.2.5, v1.2.6, v1.2.7, v1.2.8, v1.2.9, v1.2.10, v1.2.11, v1.2.12, v1.3.0 and v1.3.1 in place. The v1.3.2 installer also recognizes unchanged v1.1.1 Windows previews through Test Build 6, both v1.1.2 test builds and the first v1.1.2 release candidate. If setup detects edited source files, keep those edits and choose a separate source folder under **Advanced**.
 
-For v1.3.1, choose **Standard** and confirm that the summary shows **1.3.1 → 1.3.2**. The earlier test build from `bc3ea20` appears as `1.3.1-rc10`. Both can update in place. Choose **Update to 1.3.2**, then fully restart Discord and check **Advanced → Preview report** for `SW_RENDERER_132_RELEASE`.
+In **Standard**, the published v1.3.1 build appears as **1.3.1 → 1.3.2**. The test builds from `bc3ea20` and `e19d6e0` appear as `1.3.1-rc10` and `1.3.2-rc1` respectively. All three can update in place. Choose **Update to 1.3.2**, then fully restart Discord and check **Advanced → Preview report** for `SW_RENDERER_132_RELEASE_2`.
 
 <a id="standard-setup-in-v131"></a>
 

@@ -60,7 +60,7 @@ export function loadFixtures(root, scratch, fixtures, env) {
     }
     const versions = Object.entries(fixtures).map(([name, sha]) => {
         if (!/^[A-Z][A-Z0-9]*$/.test(name) || !/^[a-f0-9]{40}$/.test(sha)) throw Error("Invalid fixture pin");
-        const manifest = name === "TEST112B" || /^TEST131[A-Z]?$/.test(name) || (/^RELEASE\d+$/.test(name) && name !== "RELEASE111");
+        const manifest = name === "TEST112B" || /^TEST13[12][A-Z]?$/.test(name) || (/^RELEASE\d+$/.test(name) && name !== "RELEASE111");
         return { name, sha, manifest: manifest && sha + ":plugin-files.txt" };
     });
     const manifests = read(versions.map(v => v.manifest).filter(Boolean));

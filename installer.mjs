@@ -386,6 +386,15 @@ const shipped131 = new Map([
     ["diagnostics.ts","6a5036633290ed6947639c798af84d51fbc4e4e7864ccfb8f1981ccdbd777f09"],
     ["controller.ts","43c8950b6cb70ae9a7b86c982001737b5028c002c45a8e778617a2a1b8da4db7"]
 ]);
+// The e19d6e0 candidate predates boosted stream volume support.
+const candidate132 = new Map([
+    ...shipped131,
+    ["index.ts","5e6d00e9a9ad40479fe1cb10bd99224fce2c3b6b844248babd233e2c851585dd"],
+    ["ui.tsx","dbc3530136d794086719a4f9b17b0f93c05205e2092f9b0246de75c98c8f61d2"],
+    ["native.ts","4f327b5779bd4ae029387647b1ec6b12b312835df858d55e235e4266cbb9e7d6"],
+    ["displays.ts","8544e77f5edcfb39c23d3f1d6712ad1da51781f35b9da8b20907dc057c2452b1"],
+    ["diagnostics.ts","7fd074a2c39d262d6380570a5c6d4425218448049e5d168f916effdee7ec05d6"]
+]);
 const preview112b = new Map([
     ["index.ts", "b5fa602ee0569b3621f904fa2148f9171aca405037f7e5a4ff8ee1745dc0dcf5"],
     ["layout.ts", "a112e736fa86299400c501f1e5fc0bba5dc5a3d49e1d0fba0f04a1e3942e34f9"],
@@ -519,6 +528,7 @@ export function canRestore(plugin) {
 }
 
 const releases = new Map([
+    ["1.3.2-rc1", candidate132],
     ["1.3.1-stable", shipped131],
     ["1.3.1-rc10", strip131],
     ["1.3.1-rc9", previews131],
@@ -791,8 +801,9 @@ for (const label of [currentVersion, ...releases.keys()]) {
     const id = version.replaceAll(".", "");
     const candidate = suffix?.startsWith("rc");
     const action = label === currentVersion ? "install" : "snapshot" + id + (candidate ? suffix : "");
-    // The fixed build and rc10 have the same UI features. Match both halves by revision.
-    const marker = id + "_RELEASE" + (id === "131" && !candidate ? "_2" : "");
+    // Revisions with the same version and controls need distinct markers on both halves.
+    const revised = !candidate && (id === "131" || id === "132");
+    const marker = id + "_RELEASE" + (revised ? "_2" : "");
     builds.push({ label, action, marker, idle: true });
 }
 
@@ -830,7 +841,8 @@ export function verifyRenderer(name, dist, action = "install") {
         bundle.includes("vc-sw-layouts"), bundle.includes("data-sw-page"), bundle.includes("vc-sw-settings-dialog"),
         bundle.includes("vc-sw-tile-hint"), bundle.includes("data-sw-preview-fps"), bundle.includes("vc-sw-control-strip")];
     const candidate = /^snapshot131rc(\d+)$/.exec(action);
-    const stage = candidate ? Number(candidate[1]) - 1 : action === "install" || action === "snapshot131" ? features.length : -1;
+    const full = ["install", "snapshot131", "snapshot132rc1", "snapshot132"].includes(action);
+    const stage = candidate ? Number(candidate[1]) - 1 : full ? features.length : -1;
     if (!grip || !manager || !new RegExp("StreamWindows " + version + "(?![.\\d])").test(bundle)
         || natives.size !== 1 || !natives.has("SW_NATIVE_" + build.marker)
         || renderers.size !== 1 || !renderers.has("SW_RENDERER_" + build.marker)

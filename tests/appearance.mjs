@@ -112,7 +112,7 @@ async function compileManager() {
                 });
                 render();
             };
-            window.testSources = (names, audio = true) => {
+            window.testSources = (names, audio = true, max = 200, level = 100) => {
                 const tiles = names.map((name, key) => ({ name, key: String(key), ownerId: String(key) }));
                 const windows = tiles.map(() => ({ focus() {} }));
                 const area = model.monitors()[0];
@@ -122,7 +122,7 @@ async function compileManager() {
                         outside: new Set(tiles), focusable: new Set(windows) }),
                     monitors: () => [area], windowArea: () => area, bounds: () => area, displayFor: () => area,
                     fullScreen: () => false, expanded: () => false, minimized: () => false, movable: () => true,
-                    isPinned: () => false, liveDocument: () => null, channelCount: tiles.length, level: () => 100,
+                    isPinned: () => false, liveDocument: () => null, channelCount: tiles.length, level: () => level, volumeMax: () => max,
                     volumeUnits: () => "auto", discordVolume: () => true,
                     mixMode: tile => { model.solo = tile?.key; model.mixing = true; render(); },
                     act: fn => fn(), saveDefault: tile => { window.chosen = tile.name; },
@@ -304,6 +304,32 @@ test("Discord theme tokens reach the manager and reduced motion removes button t
     }
     await page.getByRole("button", { name: "Settings", exact: true }).click();
     assert.ok(await page.locator(".vc-sw-settings").evaluate(opaque), "Settings requires a readable backdrop");
+});
+
+test("boosted slider shows the whole percentage and marks 100% on compact and wide cards", async t => {
+    const { page, errors } = await mountManager(t);
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    for (const [width, max, level] of [[385, 400, 201], [931, 1000, 1000], [385, 1000, 1000]]) {
+        await page.setViewportSize({ width, height: 830 });
+        await page.evaluate(([limit, value]) => window.testSources(["Alex", "Sam"], true, limit, value), [max, level]);
+        const card = page.locator(".vc-sw-level").first();
+        const slider = card.getByRole("slider");
+        await card.getByRole("button", { name: level + "% · Reset volume to 100%" }).waitFor({ timeout: 2500 });
+        assert.equal(await slider.getAttribute("max"), String(max));
+        assert.equal(await slider.getAttribute("aria-valuetext"), level + "%");
+        // The 2px marker follows the center of the 13px thumb at 100%.
+        const marker = await slider.evaluate(n => getComputedStyle(n).backgroundPositionX.split(",")[0]);
+        assert.equal(marker, max === 400 ? "calc(25% + 2.75px)" : "calc(10% + 4.4px)");
+        assert.ok(await slider.evaluate(n => {
+            const height = getComputedStyle(n).backgroundSize.split(",")[0].split(" ")[1];
+            return parseFloat(height) > 13;
+        }), "The 100% mark should be visible behind the thumb at high multipliers");
+        assert.ok(await card.evaluate(row => {
+            const label = row.querySelector(".vc-sw-percent");
+            return label.scrollWidth <= label.clientWidth + 1 && row.scrollWidth <= row.clientWidth + 1;
+        }), "Percentage and controls should fit at " + width);
+    }
+    assert.deepEqual(errors, []);
 });
 
 test("compact actions explain the icon, mixer range and destructive shortcut reset", async t => {

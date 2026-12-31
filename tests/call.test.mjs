@@ -5028,6 +5028,161 @@ for (const audio of ["discord", "percent", "gain"]) test("simulated call · audi
     assert.equal(other.raw, raw);
 });
 
+test("simulated call · boosted Discord readings keep both sliders on the same capped connection", async t => {
+    const c = await call(t, { audio: "discord", cameras: [camera] });
+    const { live, writes } = c.engine, share = live.get("11");
+    share.raw = 2;
+    c.settings({ floating: true, audio: true });
+    await popAll(c);
+    for (const [percent, amplitude] of [[200, 199.526231497], [201, 200.909281261], [200, 199.526231497], [400, 794.328234724]]) {
+        share.amplitude = amplitude;
+        await c.advance(2000);
+        counts(c, { independentStreams: 1, discordVolumeStreams: 1 });
+        both(c, percent);
+    }
+    assert.equal(writes.length, 0);
+    assert.equal(bar(c.pop(camera)).querySelector("input"), null);
+    assert.equal(c.card(camera).querySelector('input[type="range"]'), null);
+    drag(c, slider(c, "floating"), 201);
+    await c.advance(1600);
+    both(c, 201);
+    assert.ok(Math.abs(share.amplitude - 200.909281261) < 1e-8);
+    drag(c, slider(c, "card"), 137);
+    await c.advance(1600);
+    both(c, 137);
+    assert.equal(share.raw, 2);
+    assert.equal(c.engine.voice.raw, 73);
+});
+
+test("simulated call · boosted Discord controls follow VolumeBooster and preserve temporary mixes", async t => {
+    const booster = { enabled: true, multiplier: 2 };
+    const c = await call(t, { audio: "discord", plugins: { VolumeBooster: booster } });
+    const { live, writes } = c.engine, share = live.get("11");
+    share.raw = 2;
+    c.settings({ floating: true, audio: true });
+    await popAll(c);
+    for (const where of ["card", "floating"]) assert.equal(slider(c, where).max, "400");
+    assert.equal(writes.length, 0);
+    drag(c, slider(c, "card"), 201, 400);
+    await c.advance(1600);
+    both(c, 400);
+    assert.ok(Math.abs(share.amplitude - 794.328234724) < 1e-8);
+    c.click("Mute", c.card(screen));
+    await c.advance();
+    both(c, 0);
+    c.click("Restore", bar(c.pop(screen)));
+    await c.advance();
+    both(c, 400);
+    const original = share.amplitude;
+    c.click("Mute all streams");
+    assert.deepEqual([share.raw, share.amplitude], [0, original]);
+    c.click("Restore mix");
+    assert.deepEqual([share.raw, share.amplitude], [2, original]);
+    c.click("Mute all streams");
+    share.amplitude = 200.909281261;
+    await c.advance(2000);
+    counts(c, { temporaryMix: false });
+    both(c, 201);
+    assert.equal(writes.length, 6, "A manual Discord change takes precedence over the temporary mix");
+});
+
+test("simulated call · boosted range changes leave a higher Discord reading intact", async t => {
+    const booster = { enabled: true };
+    const c = await call(t, { audio: "discord", plugins: { VolumeBooster: booster } });
+    const share = c.engine.live.get("11");
+    c.settings({ floating: true, audio: true });
+    await popAll(c);
+    share.amplitude = 794.328234724;
+    await c.advance(2000);
+    both(c, 400);
+    booster.multiplier = 1.5;
+    await c.advance(2000);
+    for (const where of ["card", "floating"]) {
+        assert.equal(slider(c, where).max, "300");
+        assert.match(slider(c, where).getAttribute("aria-valuetext"), /400%/);
+    }
+    assert.equal(c.engine.writes.length, 0);
+    c.click("Mute", c.card(screen));
+    await c.advance();
+    c.click("Restore", c.card(screen));
+    await c.advance();
+    assert.equal(share.amplitude, 0, "do not substitute a different boost on restore");
+    booster.multiplier = 2;
+    await c.advance(2000);
+    c.click("Restore", c.card(screen));
+    await c.advance();
+    assert.equal(share.amplitude, 794.328234724);
+});
+
+test("simulated call · boosted mute memory follows the last audible level on this connection only", async t => {
+    const c = await call(t, { audio: "discord", plugins: { VolumeBooster: { enabled: true, multiplier: 5 } } });
+    const share = c.engine.live.get("11");
+    c.settings({ floating: true, audio: true });
+    await popAll(c);
+    drag(c, slider(c, "floating"), 1000);
+    await c.advance(1600);
+    c.click("Mute", c.card(screen));
+    await c.advance();
+    c.click("Restore", c.card(screen));
+    await c.advance();
+    drag(c, slider(c, "card"), 50);
+    await c.advance(1600);
+    share.amplitude = 0;
+    await c.advance(1600);
+    c.click("Restore", c.card(screen));
+    await c.advance();
+    both(c, 50);
+    c.click("Mute", c.card(screen));
+    const next = c.engine.connect("11");
+    next.amplitude = 0;
+    await c.advance(1600);
+    c.click("Restore", c.card(screen));
+    await c.advance();
+    assert.equal(next.amplitude, 100);
+});
+
+for (const [limit, amplitude] of [[500, 1585], [700, 6310]]) test("simulated call · boosted rounded endpoint at " + limit + "%", async t => {
+    const c = await call(t, { audio: "discord", plugins: { VolumeBooster: { enabled: true, multiplier: limit / 200 } } });
+    const share = c.engine.live.get("11");
+    share.amplitude = amplitude;
+    c.settings({ floating: true, audio: true });
+    await popAll(c);
+    both(c, limit);
+    c.click("Mute", c.card(screen));
+    await c.advance();
+    assert.equal(share.amplitude, 0);
+    c.click("Restore", c.card(screen));
+    await c.advance();
+    assert.equal(share.amplitude, amplitude);
+    c.click("Save level", c.card(screen));
+    await c.advance();
+    const next = c.engine.connect("11");
+    await c.advance(2000);
+    assert.equal(Math.round(next.amplitude), amplitude);
+    both(c, limit);
+});
+
+test("simulated call · boosted saved Discord level survives restart and a new connection", async t => {
+    const c = await call(t, { audio: "discord", plugins: { VolumeBooster: { enabled: true, multiplier: 5 } } });
+    c.settings({ floating: true, audio: true });
+    await popAll(c);
+    for (const where of ["card", "floating"]) assert.equal(slider(c, where).max, "1000");
+    drag(c, slider(c, "floating"), 1000);
+    await c.advance(1600);
+    both(c, 1000);
+    c.click("Save level", c.card(screen));
+    await c.advance();
+    c.stop();
+    const next = c.engine.connect("11");
+    c.restart();
+    await c.advance();
+    assert.ok(c.key("KeyM"));
+    await c.advance(1600);
+    assert.ok(Math.abs(next.amplitude - 50118.723362727) < 1e-8);
+    assert.equal(slider(c, "card").valueAsNumber, 1000);
+    assert.equal(c.engine.writes.length, 2);
+});
+
 for (const where of ["card", "floating"]) test("simulated call · interrupted slider on " + where + " releases its connection", async t => {
     const c = await call(t);
     c.settings({ audio: true, floating: true });
