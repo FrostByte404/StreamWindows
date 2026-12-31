@@ -583,7 +583,7 @@ export function snapshot(event: IpcMainInvokeEvent, keys: string[], cameras: str
     }
     managers.get(parent)?.update(matches);
     return {
-        build: "SW_NATIVE_131_RELEASE",
+        build: "SW_NATIVE_131_RELEASE_2",
         displays: screen.getAllDisplays().map(({ id, scaleFactor, workArea: a }) => ({
             id, scaleFactor, left: a.x, top: a.y, width: a.width, height: a.height
         })),
@@ -773,7 +773,8 @@ function placeOnDisplay(win: BrowserWindow, destination: Electron.Display, bound
     const sourceScale = screen.getDisplayMatching(rect).scaleFactor;
     const crossing = sourceScale !== destination.scaleFactor;
     const maximized = win.isMaximized();
-    const previous = maximized && crossing ? win.getNormalBounds() : rect;
+    const verify = crossing || !!onArrival;
+    const previous = maximized && verify ? win.getNormalBounds() : rect;
     function rollback() {
         win.setBounds(previous);
         if (onArrival) {
@@ -783,20 +784,27 @@ function placeOnDisplay(win: BrowserWindow, destination: Electron.Display, bound
         }
         return null;
     }
-    const checks = crossing ? new Set<() => void>() : undefined;
+    const checks = verify ? new Set<() => void>() : undefined;
     roundedMoves.delete(win);
     if (checks) placementChecks.set(win, checks);
     try {
         if (maximized) setMaximized(win, false);
         win.setBounds(bounds);
-        if (!crossing) return true;
+        if (!verify) return true;
         // Windows can size the first write at the old DPI. Correct synchronously
         // on arrival so a later drag or layout always wins.
         const actual = win.getBounds();
+        if (!crossing) {
+            // Equal reported scales can hide a DPI change. Only refit a split
+            // enlarged proportionally at its requested origin on the first write.
+            // Ignore small size changes. Allow 1% skew for scaled resize margins.
+            const sx = actual.width / bounds.width, sy = actual.height / bounds.height;
+            if (sameBounds(actual, rect) || Math.min(sx, sy) < 1.05 || Math.abs(sx / sy - 1) > 0.01) return true;
+        }
         // An inflated window can still overlap more of the old display.
         // Correct at the requested origin, but leave a delayed move alone.
-        const stillOutside = screen.getDisplayMatching(actual).id !== destination.id;
-        if (stillOutside && (Math.abs(actual.x - bounds.x) > 1 || Math.abs(actual.y - bounds.y) > 1)) return true;
+        const atOrigin = Math.abs(actual.x - bounds.x) <= 1 && Math.abs(actual.y - bounds.y) <= 1;
+        if (!atOrigin && (!crossing || screen.getDisplayMatching(actual).id !== destination.id)) return true;
         const target = onArrival?.(actual) ?? bounds;
         if (target.width < minWidth || target.height < minHeight) return rollback();
         if (!sameBounds(actual, target)) win.setBounds(target);
@@ -914,7 +922,9 @@ export function split(event: IpcMainInvokeEvent, key: string, id: number, displa
     let border = splitBorder(win, rect, resizeFrame);
     let bounds = frame(border);
     if (!placeOnDisplay(win, destination, bounds, actual => {
-        border = splitBorder(win, actual, resizeFrame);
+        // A frameless resize border stays one DIP even when the first
+        // inflated bounds temporarily disagree with the client size.
+        if (border !== 1) border = splitBorder(win, actual, resizeFrame);
         bounds = frame(border);
         return bounds;
     })) return false;

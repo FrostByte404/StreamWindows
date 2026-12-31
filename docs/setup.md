@@ -96,6 +96,8 @@ Fully quit and reopen Discord so it loads the new desktop helper. Check the vers
 
 **Standard** can upgrade unchanged builds of v0.5.0, v0.7.0, v0.8.0, v0.9.0, v1.0.0, v1.1.0, v1.1.1, v1.1.2, v1.1.3, v1.1.4, v1.1.5, v1.2.0, v1.2.1, v1.2.2, v1.2.3, v1.2.4, v1.2.5, v1.2.6, v1.2.7, v1.2.8, v1.2.9, v1.2.10, v1.2.11, v1.2.12 and v1.3.0 in place. The v1.3.1 installer also recognizes unchanged v1.1.1 Windows previews through Test Build 6, both v1.1.2 test builds and the first v1.1.2 release candidate. If setup detects edited source files, keep those edits and choose a separate source folder under **Advanced**.
 
+If you installed the test build from `bc3ea20`, choose **Standard** to update it in place. Setup identifies the unchanged build as `1.3.1-rc10`. After the update, fully restart Discord and check **Advanced → Preview report** for `SW_RENDERER_131_RELEASE_2`.
+
 ## Standard setup in v1.3.1
 
 New managed copies start with a [tested client revision](compatibility.md#what-the-checks-cover). Existing checkouts keep their client revision when you update only StreamWindows.

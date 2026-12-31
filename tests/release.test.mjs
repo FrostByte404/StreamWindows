@@ -209,6 +209,8 @@ test("release check detects drift in the real installer, manager, workflow and d
         ["release.json", /"RELEASE111": "[a-f0-9]+"/],
         ["release.json", /"LEGACY": "[a-f0-9]{7}[a-f0-9]{33}"/]
     ]) assert.throws(() => check(file => file === path ? read(path).replace(value, "wrong") : read(file)), Error, path);
+    for (const path of ["streamWindows/native.ts", "streamWindows/diagnostics.ts"])
+        assert.throws(() => check(file => file === path ? read(path).replace(/_RELEASE(_2)?"/, '_RELEASE_20"') : read(file)), /missing "SW_/);
     if (!workflow.includes("Release pins pending"))
         assert.throws(() => check(file => file === "docs/compatibility.md" ? read(file).replace(/runs\/\d+/g, "$&0") : read(file)), /compatibility/);
 });
@@ -273,6 +275,10 @@ test("prepare and pin use a tagged fixture, preserve upgrade hashes and reject u
     assert.equal(installer.snapshotAction("1.3.1-rc7"), "snapshot131rc7");
     assert.equal(installer.snapshotAction("1.3.1-rc8"), "snapshot131rc8");
     assert.equal(installer.snapshotAction("1.3.1-rc9"), "snapshot131rc9");
+    assert.equal(installer.snapshotAction("1.3.1-rc10"), "snapshot131rc10");
+    const nextMarker = next.replaceAll(".", "") + "_RELEASE";
+    assert.ok(at("streamWindows/native.ts").includes('"SW_NATIVE_' + nextMarker + '"'));
+    assert.ok(at("streamWindows/diagnostics.ts").includes('"SW_RENDERER_' + nextMarker + '"'));
     assert.equal(installer.snapshotAction(next), "install");
     assert.equal(installer.snapshotAction("unknown"), undefined);
     assert.ok(at("native/test.mjs").includes('"' + v + '-stable": process.env.STREAMWINDOWS_RELEASE' + key + ','));

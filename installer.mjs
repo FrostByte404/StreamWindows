@@ -353,6 +353,20 @@ const previews131 = new Map([
     ...controls131,
     ["ui.tsx","0b4db5d673a3ca36684aecd9a1de14f710d6c660db6aca6ef339696e3c88dd82"]
 ]);
+// The control strip build (bc3ea20) predates the mixed-DPI split correction.
+const strip131 = new Map([
+    ...previews131,
+    ["index.ts","e2ccfb1bb61bd6d1caf723573d6bd4d2e5fb8f83286f4971d0edb8ae66ec60e6"],
+    ["ui.tsx","20e3b3e51b99be4133037f38633f20a966627d579d8472cdb1271cf9899e54a6"],
+    ["native.ts","9bc281b3d4cedfcc37f7fd34532bc657f66c9f44a43a7ce54cbcde27099266f6"],
+    ["overlays.ts","5a5865f3214121d5d942df425a5c3f7e037f3f88bd1a51096ce3ec7e9bdc01b1"],
+    ["audio.ts","339cc95896ecc7d9445a5876e798f0980a9b0b80684d440f996341b90745849a"],
+    ["windows.ts","393a3762d05e68697f9b069029d5193108b517aa31803c7ec934436eec6a7622"],
+    ["profiles.ts","cab6b989fe8396abe1e2d02a61983d60cdd4e24a05da40a3dfa74f7066a51efc"],
+    ["windowState.ts","c9d3adaf3e2790a40f566ec20da764cab5f4140540863267ca0072800f08675b"],
+    ["displays.ts","5270acf386904fcee4e57081dc07b267d35f64b5a9e4efcc122ec91122d59069"],
+    ["controller.ts","43c8950b6cb70ae9a7b86c982001737b5028c002c45a8e778617a2a1b8da4db7"]
+]);
 const preview112b = new Map([
     ["index.ts", "b5fa602ee0569b3621f904fa2148f9171aca405037f7e5a4ff8ee1745dc0dcf5"],
     ["layout.ts", "a112e736fa86299400c501f1e5fc0bba5dc5a3d49e1d0fba0f04a1e3942e34f9"],
@@ -486,6 +500,7 @@ export function canRestore(plugin) {
 }
 
 const releases = new Map([
+    ["1.3.1-rc10", strip131],
     ["1.3.1-rc9", previews131],
     ["1.3.1-rc8", controls131],
     ["1.3.1-rc7", settings131],
@@ -754,8 +769,11 @@ const builds = [
 for (const label of [currentVersion, ...releases.keys()]) {
     const [version, suffix] = label.split("-");
     const id = version.replaceAll(".", "");
-    const action = label === currentVersion ? "install" : "snapshot" + id + (suffix?.startsWith("rc") ? suffix : "");
-    builds.push({ label, action, marker: id + "_RELEASE", idle: true });
+    const candidate = suffix?.startsWith("rc");
+    const action = label === currentVersion ? "install" : "snapshot" + id + (candidate ? suffix : "");
+    // The fixed build and rc10 have the same UI features. Match both halves by revision.
+    const marker = id + "_RELEASE" + (id === "131" && !candidate ? "_2" : "");
+    builds.push({ label, action, marker, idle: true });
 }
 
 export function snapshotAction(plugin) {
@@ -787,11 +805,12 @@ export function verifyRenderer(name, dist, action = "install") {
     if (!build) throw unexpected();
     const version = build.label.split("-")[0].replaceAll(".", "\\.");
     const edgeMoves = bundle.includes("alignStreamWindowEdges");
-    // Each 1.3.1 candidate added one marker. Reject missing and out-of-order markers.
-    const stage = ["snapshot131rc1", "snapshot131rc2", "snapshot131rc3", "snapshot131rc4", "snapshot131rc5", "snapshot131rc6", "snapshot131rc7", "snapshot131rc8", "snapshot131rc9", "install"].indexOf(action);
+    // Each 1.3.1 candidate added one feature. Reject missing and out-of-order features.
     const features = [edgeMoves, bundle.includes("vc-sw-standby"), bundle.includes("data-layout-sheet"),
         bundle.includes("vc-sw-layouts"), bundle.includes("data-sw-page"), bundle.includes("vc-sw-settings-dialog"),
         bundle.includes("vc-sw-tile-hint"), bundle.includes("data-sw-preview-fps"), bundle.includes("vc-sw-control-strip")];
+    const candidate = /^snapshot131rc(\d+)$/.exec(action);
+    const stage = candidate ? Number(candidate[1]) - 1 : action === "install" || action === "snapshot131" ? features.length : -1;
     if (!grip || !manager || !new RegExp("StreamWindows " + version + "(?![.\\d])").test(bundle)
         || natives.size !== 1 || !natives.has("SW_NATIVE_" + build.marker)
         || renderers.size !== 1 || !renderers.has("SW_RENDERER_" + build.marker)

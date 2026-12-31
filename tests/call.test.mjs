@@ -6150,6 +6150,24 @@ for (const maximized of [false, true]) test("simulated call · a smaller destina
     assert.deepEqual(snap.windows[0].area, { left: 1280, top: 0, width: 1280, height: 1392 });
 });
 
+test("simulated call · a rejected split with equal reported scales preserves the restore-down size", async t => {
+    const { cam, api, key, home, source } = await framedDisplays(t, 1);
+    cam.setBounds({ x: 240, y: 160, width: 1400, height: 800 });
+    const normal = cam.getBounds();
+    let full = true;
+    cam.isMaximized = () => full;
+    cam.getNormalBounds = cam.getBounds;
+    cam.getBounds = () => full ? home.workArea : cam.getNormalBounds();
+    cam.unmaximize = () => { full = false; };
+    cam.maximize = () => { full = true; };
+    cam.getMinimumSize = () => [1293, 100];
+    // Windows doubles the first write despite Electron reporting 1× on both displays.
+    scaleFirstWrite(cam, 0.5);
+    assert.equal(await api.split(key, cam.id, source.id, "left"), false);
+    assert.ok(cam.isMaximized());
+    assert.deepEqual(cam.getNormalBounds(), normal);
+});
+
 for (const scale of [1.75, 2]) test("simulated call · splitting a share at " + scale + "× and back preserves the camera size and corner", async t => {
     const { c, cam, api, home, source } = await framedDisplays(t, scale);
     const stream = c.pop(screen);
@@ -6167,7 +6185,8 @@ for (const scale of [1.75, 2]) test("simulated call · splitting a share at " + 
     }
 });
 
-for (const video of [camera, screen]) test("simulated call · a rejected split keeps the camera attached when moving " + video, async t => {
+for (const [video, equalScale] of [[camera], [screen], [camera, true]]) test("simulated call · a rejected split keeps the camera attached when moving "
+    + video + (equalScale ? " with equal reported scales" : ""), async t => {
     const { c, cam, api, source } = await framedDisplays(t, 1.75);
     const stream = c.pop(screen), moving = c.pop(video), key = windowKey(video);
     framedInsets(stream);
@@ -6179,6 +6198,10 @@ for (const video of [camera, screen]) test("simulated call · a rejected split k
     cam.setBounds({ x: 1610, y: 400, width: 380, height: 210 });
     cam.dragTo(240, 160);
     assert.ok(follows(cam, stream) && cam.pinned);
+    if (equalScale) {
+        source.scaleFactor = 1;
+        scaleFirstWrite(moving, 0.5);
+    }
     assert.equal(await api.split(key, moving.id, source.id, "left"), false);
     assert.ok(follows(cam, stream) && cam.pinned);
     moving.getMinimumSize = () => [180, 100];

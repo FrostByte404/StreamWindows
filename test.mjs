@@ -2134,6 +2134,96 @@ test("native helper authenticates the opener, rejects ambiguous or replaced chil
     assert.equal(sender.listenerCount("did-create-window"), 0);
 });
 
+test("a mixed-DPI split corrects an inflated frame and keeps its accent until a real resize", () => {
+    const session = {}, mainFrame = { origin: "https://discord.com" }, key = handle("11");
+    const sender = Object.assign(new EventEmitter(), { session, mainFrame, isDestroyed: () => false });
+    const event = { sender, senderFrame: mainFrame };
+    // With a forced device scale, Electron reports the same scale on both
+    // displays and matches the right cell to the neighbor even after settling.
+    const home = { id: 1, scaleFactor: 1.5, workArea: { x: 0, y: 0, width: 1707, height: 928 } };
+    const right = { id: 2, scaleFactor: 1.5, workArea: { x: 1706, y: 0, width: 1708, height: 912 } };
+    let rect, side, accent;
+    const child = {
+        webContents: { session, opener: mainFrame, mainFrame: { ...mainFrame, name: key }, isDestroyed: () => false },
+        id: 34, isDestroyed: () => false, isMaximized: () => false, isMinimized: () => false,
+        isFullScreen: () => false, isAlwaysOnTop: () => false,
+        getBounds: () => rect,
+        getContentBounds: () => ({
+            x: rect.x + side, y: rect.y + 4 * side + 1, width: rect.width - 2 * side, height: rect.height - 5 * side - 1
+        }),
+        getAccentColor: () => accent, setAccentColor(value) { accent = value; }
+    };
+    const ctx = {
+        BrowserWindow: { getAllWindows: () => [child] },
+        systemPreferences: { getAccentColor: () => "0078d4ff" },
+        screen: {
+            getAllDisplays: () => [home, right],
+            getDisplayMatching: area => area.x + area.width / 2 < 1138 ? home : right
+        }
+    };
+    for (const file of ["layout.ts", "native.ts"])
+        vm.runInNewContext(stripTypeScriptTypes(read(file)).replace(/^import .*;$/gm, "").replace(/^export /gm, ""), ctx);
+    const poll = () => ctx.snapshot(event, [key]).windows[0];
+    for (const [scale, color, restored] of [[1.5, "#0078D4", null], [2, "#1c80ab", "#1c80ab"]]) {
+        rect = { x: 80, y: 80, width: 682, height: 400 };
+        side = 5;
+        accent = color;
+        child.setBounds = bounds => {
+            // Windows scales the first size at the requested origin. Subsequent
+            // writes use the new DPI, with an odd width rounded up by one DIP.
+            const factor = side === 5 ? scale : 1;
+            side = scale === 2 ? 9 : 7;
+            rect = { ...bounds, width: (bounds.width + bounds.width % 2) * factor, height: bounds.height * factor };
+        };
+        assert.equal(ctx.split(event, key, child.id, home.id, "right"), true);
+        for (let i = 0; i < 2; i++) {
+            const { area } = poll();
+            assert.equal(accent, "#000000", "Polling must keep the tiled accent at " + scale);
+            assert.ok(Math.abs(area.left - 854) <= 1 && Math.abs(area.left + area.width - 1707) <= 2);
+            assert.equal(area.top, 0);
+            assert.ok(Math.abs(area.height - 928) <= 2);
+        }
+        rect = { ...rect, width: rect.width - 120 };
+        poll();
+        assert.equal(accent, restored);
+    }
+    // A frameless first write at 200% includes scaled resize margins.
+    // The transient content width can be three DIP smaller than the frame.
+    rect = { x: 80, y: 80, width: 682, height: 400 };
+    let writes = 0;
+    child.getContentBounds = () => ({ ...rect, width: rect.width - (writes === 1 ? 3 : 0) });
+    child.setBounds = bounds => {
+        rect = ++writes === 1 ? { ...bounds, width: 1718, height: 1861 } : bounds;
+    };
+    assert.ok(ctx.split(event, key, child.id, home.id, "right"));
+    assert.equal(poll().splitBorder, 1);
+    assert.equal(accent, "#000000");
+    assert.equal(writes, 2);
+    child.getContentBounds = child.getBounds;
+    for (const [reason, change] of [
+        ["width-only resize", { width: 731 }],
+        ["small resize", { width: 868, height: 946 }],
+        ["uneven growth", { width: 1280, height: 1200 }],
+        ["different origin", { x: 880, width: 1702, height: 1854 }]
+    ]) {
+        writes = 0;
+        child.setBounds = bounds => { writes++; rect = { ...bounds, ...change }; };
+        ctx.split(event, key, child.id, home.id, "right");
+        poll();
+        assert.equal(writes, 1, "Do not retry on " + reason);
+        assert.equal(accent, "#1c80ab");
+    }
+    // A delayed placement may still report the old frame, even when it
+    // coincidentally has the same proportions as an inflated arrival.
+    rect = { x: 855, y: 0, width: 1702, height: 1854 };
+    writes = 0;
+    child.setBounds = () => { writes++; };
+    ctx.split(event, key, child.id, home.id, "right");
+    poll();
+    assert.equal(writes, 1, "Do not retry on stale bounds");
+    ctx.detach(event);
+});
+
 componentTest("a missing fullscreen prompt restores movement and avoids promising an invisible button", async () => {
     const f = fixture(); await settled();
     const { model, click } = renderHarness(f);
@@ -2338,7 +2428,7 @@ componentTest("v1.3.1 reports the release version in the manager and diagnostics
     click("Preview report");
     const data = JSON.parse(manager().find(el => el.type === "textarea").props.value);
     assert.equal(data.version, "1.3.1");
-    assert.equal(data.build, "SW_RENDERER_131_RELEASE");
+    assert.equal(data.build, "SW_RENDERER_131_RELEASE_2");
     assert.ok(!("testBuild" in data));
     selectSetting(manager, "Windows"); click("Find displays"); await settled();
     assert.match(manager().find(el => el.type === "footer").props.children, /display|screen/i);
@@ -2564,9 +2654,9 @@ test("the minified plugin has no import cycles and survives repeated open, tile 
     }
     for(const path of Object.keys(inputs)) visit(path);
     const renderer=outputFiles[0].text;
-    for(const marker of ["SW_RENDERER_131_RELEASE","data-sw-idle","StreamWindows 1.3.1","vc-stream-windows-grip","vc-stream-windows-manager","vc-sw-standby"])
+    for(const marker of ["SW_RENDERER_131_RELEASE_2","data-sw-idle","StreamWindows 1.3.1","vc-stream-windows-grip","vc-stream-windows-manager","vc-sw-standby"])
         assert.ok(renderer.includes(marker),marker);
-    assert.ok(build("native.ts").outputFiles[0].text.includes("SW_NATIVE_131_RELEASE"));
+    assert.ok(build("native.ts").outputFiles[0].text.includes("SW_NATIVE_131_RELEASE_2"));
     const f=fixture(false,new Map(),"Win32",undefined,renderer);
     await settled(); f.flush();
     for(let i=0;i<5;i++){
@@ -3070,8 +3160,8 @@ test("plugin entry delegates to focused modules and reports the current build",(
     const manifest=readFileSync(new URL("plugin-files.txt",import.meta.url),"utf8").trim().split(/\r?\n/);
     for(const name of ["windows","displays","fullscreen","audio","profiles","shortcuts","diagnostics"])
         assert.ok(manifest.includes(name+".ts"),name);
-    assert.match(read("diagnostics.ts"),/SW_RENDERER_131_RELEASE/);
-    assert.match(read("native.ts"),/SW_NATIVE_131_RELEASE/);
+    assert.match(read("diagnostics.ts"),/SW_RENDERER_131_RELEASE_2/);
+    assert.match(read("native.ts"),/SW_NATIVE_131_RELEASE_2/);
 });
 
 test("Return all covers a missing share before and after refresh, but only its original window",async()=>{

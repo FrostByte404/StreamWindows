@@ -12,6 +12,7 @@ const workflow = ".github/workflows/release.yml";
 const pending = "          # Release pins pending";
 const pinPattern = /^          TESTED_SHA: '([0-9a-f]{40})'\n          NATIVE_RUN: '([1-9]\d*)'\n          CLIENT_RUN: '([1-9]\d*)'\n          WINDOWS_SHA256: '([0-9a-f]{64})'$/m;
 const code = version => version.replaceAll(".", "");
+const releaseMarker = version => code(version) + "_RELEASE" + (version === "1.3.1" ? "_2" : "");
 const escaped = version => version.replaceAll(".", "\\.");
 const filename = version => "StreamWindows-" + version + "-Windows.exe";
 const digest = bytes => createHash("sha256").update(bytes).digest("hex");
@@ -34,20 +35,20 @@ export function check(load = read) {
     const manifest = JSON.parse(get("release.json"));
     const { version: v, fixtures } = manifest;
     requireThat(stable.test(v), "Expected a stable release version");
-    const marker = code(v) + "_RELEASE", exe = filename(v);
+    const marker = releaseMarker(v), exe = filename(v);
     const expect = (file, ...items) => {
         const text = get(file);
         for (const item of items) requireThat(text.includes(item), file + " missing " + item);
     };
     for (const file of files) if (file !== "streamWindows/native.ts") expect(file, v);
-    expect("streamWindows/diagnostics.ts", 'version = "' + v + '"', "SW_RENDERER_" + marker);
-    expect("streamWindows/native.ts", "SW_NATIVE_" + marker);
+    expect("streamWindows/diagnostics.ts", 'version = "' + v + '"', '"SW_RENDERER_' + marker + '"');
+    expect("streamWindows/native.ts", '"SW_NATIVE_' + marker + '"');
     expect("streamWindows/ui.tsx", "StreamWindows " + v);
     expect("native/windows/Installer.cs", 'AssemblyVersion("' + v + '.0")', 'new Version("' + v + '")', 'const string RollbackVersion = "1.3.0";');
     expect("installer.mjs", 'export const currentVersion = "' + v + '";', 'export const rollbackVersion = "1.3.0";');
     expect("native/worker.mjs", "snapshotAction(plugin)", "after.plugin !== currentVersion");
-    expect("native/test.mjs", "SW_RENDERER_" + marker, "SW_NATIVE_" + marker);
-    expect("native/TESTING.md", "SW_RENDERER_" + marker);
+    expect("native/test.mjs", '"SW_RENDERER_' + marker + '"', '"SW_NATIVE_' + marker + '"');
+    expect("native/TESTING.md", "`SW_RENDERER_" + marker + "`");
     expect(workflow, "paths: [releases/v" + v + ".md]", "tag=v" + v + "\n", "concurrency: release-v" + v.replaceAll(".", "-"),
         'cp releases/v' + v + '.md "$RUNNER_TEMP/notes.md"', "':(exclude)releases/v" + v + ".md'");
     expect(".github/workflows/native.yml", "dist/" + exe + " $folder", "path: dist/" + exe, "file=" + exe);
@@ -116,7 +117,7 @@ function prepare(manifest, next) {
     // Candidate labels still identify an earlier installer after a version bump.
     const liveVersion = new RegExp(escaped(old) + "(?!-rc\\d)", "g");
     for (const file of files)
-        edit(file, text => text.replace(liveVersion, next).replaceAll(escaped(old), escaped(next)).replaceAll(previous + "_RELEASE", id + "_RELEASE"));
+        edit(file, text => text.replace(liveVersion, next).replaceAll(escaped(old), escaped(next)).replaceAll(releaseMarker(old), releaseMarker(next)));
     edit(workflow, text => text.replace(pinPattern, pending).replace("release-v" + old.replaceAll(".", "-"), "release-v" + next.replaceAll(".", "-")));
     edit("installer.mjs", text => {
         const anchor = "const preview112b = new Map([";

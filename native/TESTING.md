@@ -11,6 +11,8 @@ Installer v1.3.1 includes the matching plugin. [Check the published build](../do
 - The read-only installer workflow builds `StreamWindows-1.3.1-Windows.exe` on `feature/standalone-installers` and `feature/v1.3.1`. It checks the EXE without companion files and compares the downloaded artifact to the SHA-256 of the file that passed startup. Use the exact candidate commit and successful run IDs for the Windows installer and both clients before publishing. The release contains the EXE and `SHA256SUMS.txt`.
 - For release verification, extract the EXE from the **StreamWindows-Windows** Actions archive. Hash the EXE itself. Check that the public EXE, the release workflow’s `WINDOWS_SHA256` and the [downloaded checksum](../docs/setup.md#verify-your-download) agree. Confirm startup in a folder containing only the verified EXE.
 
+For an in-place upgrade from `bc3ea20`, check that **Standard** offers an update for `1.3.1-rc10` on both clients. A failed rebuild must restore the previous source and build. After a successful update, verify that the retired candidate is unavailable for manual restore.
+
 ## Windows installer previews
 
 The app icon comes from [StreamWindows.svg](icons/StreamWindows.svg). When using the documented browser tools under `dist/dom-tools`, set `$env:STREAMWINDOWS_BROWSER_ROOT = (Resolve-Path dist/dom-tools).Path` in PowerShell. After changing the artwork, run `node native/icons/build.mjs` to rebuild all ten sizes in the Windows icon. Check the title bar and logo on both themes.
@@ -94,7 +96,7 @@ Record the source tag or candidate commit, client revision, Windows version, dis
     - With Auto-tile off, apply **Side by side**, choose **Return all**, then **Pop out all**. Wait six seconds without clicking Tile. Inspect the outer edges and seam with **Remember each call** off and on. On another reopen, try Tile or Apply while the windows are still settling. The newer command should win.
     - Save **Four-grid** on a display at 175%, switch that display to 100% and apply it to four windows. Check the outer edges and both seams for misplaced rows, gaps or overlap. Restore the previous scale.
 2. Enable floating controls. Tile, return all, and close the manager. Immediately reopen from a watched video. Close and reopen with Ctrl+Alt+M outside text inputs. Repeat while one popout is closing and with floating controls disabled.
-3. Open **Advanced** and verify that **StreamWindows 1.3.1** appears without a test label. Choose **Preview report** and check that `version` is `1.3.1`. Check that `build` is `SW_RENDERER_131_RELEASE`. Choose **Windows → Find displays** and check the footer for the display count or an access message.
+3. Open **Advanced** and verify that **StreamWindows 1.3.1** appears without a test label. Choose **Preview report** and check that `version` is `1.3.1`. Check that `build` is `SW_RENDERER_131_RELEASE_2`. Choose **Windows → Find displays** and check the footer for the display count or an access message.
 
     Open and close the manager several times from the in-call and popout buttons on a camera and a share. Keep a second video open. Confirm both buttons still work after each close, after switching focus and after fullscreen. With **Floating controls** on, hover at the bottom and test Pin, Return and volume on the share. With it off, the launcher should still appear on pointer movement. In both views, wait 2.5 seconds and verify it fades, ignores clicks while hidden and reappears on movement or keyboard focus. Repeat in fullscreen.
 
