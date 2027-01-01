@@ -44,17 +44,12 @@ function readTiles(channelId: string | undefined, self: string): Tile[] {
     }
     // Discord indexes live USER tiles separately from screen shares. A
     // participant can appear in both lists with distinct native window keys.
-    type VideoParticipant = {
-        id: string; user?: { id: string; }; stream?: unknown; localVideoDisabled?: boolean;
-        voiceState?: { selfVideo?: boolean; channelId?: string; };
-    };
-    const store = ChannelRTCStore as unknown as { getVideoParticipants?(id: string): VideoParticipant[]; };
     try {
-        const cameras = store.getVideoParticipants?.(channelId);
+        const cameras = ChannelRTCStore.getVideoParticipants?.(channelId);
         if (!cameras) incompleteCameras.add(result);
         for (const p of cameras ?? []) {
             if (!p || typeof p.id !== "string" || !p.id || p.id !== p.user?.id || p.id === self ||
-                p.stream || p.localVideoDisabled || p.voiceState?.selfVideo === false || seen.has(p.id)) continue;
+                ("stream" in p && p.stream) || p.localVideoDisabled || p.voiceState?.selfVideo === false || seen.has(p.id)) continue;
             if (p.voiceState?.channelId && p.voiceState.channelId !== channelId) continue;
             seen.add(p.id);
             result.push({

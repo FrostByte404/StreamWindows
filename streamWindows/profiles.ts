@@ -12,7 +12,18 @@ export function keyLabel(value: string) {
     return value.replace("Meta+", "Win+");
 }
 export type Command = "open" | "pin" | "grid" | "return" | "home";
-// Manager data is local. Keep presets scoped by signed-in account.
+// Keep account and participant IDs out of the default store exported by host sync.
+// Read pre-upgrade settings only until this device has saved its own copy.
+let device: ReturnType<typeof DataStore.createStore> | undefined;
+export function deviceStore() {
+    return device ??= DataStore.createStore("StreamWindows", "preferences");
+}
+
+export async function readDevice<T>(key: string) {
+    const local = await DataStore.get<T>(key, deviceStore());
+    return local === undefined ? DataStore.get<T>(key) : local;
+}
+
 export type Preset = { name: string; slots: Slot[]; };
 // Retain levels across host changes. The live mixer checks support before applying them.
 export const maxStreamLevel = 1000;
@@ -87,6 +98,9 @@ function hostOption(key: keyof Behavior, description: string) {
     } as const;
 }
 export const hostSettings = definePluginSettings({
+    // The mirror and the DataStore migration marker can be saved independently.
+    accountScoped: { type: OptionType.BOOLEAN, default: false, hidden: true, description: "Options belong to an account profile." },
+    legacyRetry: { type: OptionType.STRING, default: "", hidden: true, description: "Pending recovery after an unsuccessful settings import." },
     borderless: hostOption("borderless", "Keep the title bar visible until fullscreen. Double-click the video or use the fullscreen shortcut."),
     compactBar: hostOption("compactBar", "With Borderless enabled, replace the title bar with a top-center drag handle. It hides after 1.5 seconds without pointer movement."),
     remember: hostOption("remember", "Remember the last window size and position for each stream in this call across sessions."),
@@ -100,6 +114,19 @@ export const hostSettings = definePluginSettings({
 // overwrite the only legacy copy just to mask it during a failed read.
 let legacyOwner: string | undefined;
 let unverified: Behavior | undefined;
+function pendingLegacy(id: string) {
+    const retry = hostSettings.store.legacyRetry;
+    if (!retry) return;
+    try {
+        const saved = JSON.parse(retry);
+        if (saved?.owner === id && saved.behavior)
+            return { values: readProfile({ behavior: saved.behavior }).behavior, verified: saved.verified === true };
+    } catch { /* Ignore incomplete recovery data. */ }
+}
+function keepLegacy(owner: string, behavior: Behavior, verified: boolean) {
+    hostSettings.store.legacyRetry = JSON.stringify({ owner, behavior, verified });
+    hostSettings.store.accountScoped = true;
+}
 export const settings = {
     get store() { return unverified ?? hostSettings.store; }
 };
@@ -112,6 +139,10 @@ export function behavior() {
 function hostChanged(key: keyof Behavior, value: boolean) {
     if (syncingOptions || !enabled || !ready || account !== currentAccount()) return;
     if (unverified) unverified[key] = value;
+    if (readOnly) {
+        const retry = pendingLegacy(account);
+        if (retry) keepLegacy(account, { ...retry.values, [key]: value }, retry.verified);
+    }
     persist();
     rebindWindows();
 }
@@ -144,12 +175,16 @@ export function loadProfile() {
     unverified = undefined;
     const legacy = behavior();
     const hasLegacy = behaviorKeys.some(key => legacy[key] !== behaviorDefaults[key]);
-    const candidate = first && !migrated && hasLegacy;
+    const candidate = first && !migrated && !hostSettings.store.accountScoped && hasLegacy;
     legacyOwner = candidate ? id : undefined;
-    if (candidate) unverified = { ...behaviorDefaults };
-    else if (hasLegacy) applyBehavior(behaviorDefaults);
+    if (candidate) {
+        // A login switch or a cold restart can interrupt even the first read.
+        // Keep the old values bound to this account until the marker is known.
+        keepLegacy(id, legacy, false);
+        unverified = { ...behaviorDefaults };
+    } else if (hasLegacy) applyBehavior(behaviorDefaults);
     if (!id) return;
-    Promise.allSettled([DataStore.get<Profile>("StreamWindows:manager:" + id),
+    Promise.allSettled([readDevice<Profile>("StreamWindows:manager:" + id),
         DataStore.get<boolean>(migrationKey)]).then(([saved, migration]) => {
         if (version !== generation || !enabled) return;
         if (migration.status === "rejected") throw migration.reason;
@@ -161,9 +196,19 @@ export function loadProfile() {
         if (saved.status === "rejected") throw saved.reason;
         const data = saved.value;
         if (data) profile = readProfile(data);
-        const importing = !data?.behavior && !migrated && candidate;
-        if (data?.behavior) applyBehavior(profile.behavior);
-        else if (importing) applyBehavior(legacy);
+        const retry = pendingLegacy(id);
+        const importing = !data?.behavior && (retry ? retry.verified || !migrated : !migrated && candidate);
+        if (retry && !importing) hostSettings.store.legacyRetry = "";
+        if (data?.behavior) {
+            if (!hostSettings.store.accountScoped) hostSettings.store.accountScoped = true;
+            applyBehavior(profile.behavior);
+        } else if (importing) {
+            const values = retry?.values ?? legacy;
+            // Stage the original before either write. A cold restart can
+            // interrupt both and a different account can replace the mirror.
+            keepLegacy(id, values, true);
+            applyBehavior(values);
+        }
         ready = true;
         if (importing) persist();
         if (data || importing) rebindWindows();
@@ -171,6 +216,10 @@ export function loadProfile() {
         invalidate();
     }).catch(() => {
         if (version !== generation || !enabled) return;
+        if (candidate && !migrated) {
+            keepLegacy(id, legacy, !unverified);
+            unverified ??= { ...legacy };
+        }
         ready = readOnly = true;
         invalidate();
         feedback("Could not load local settings. Manager changes are temporary until restart.");
@@ -190,16 +239,22 @@ export function persist() {
 }
 function saveProfile() {
     if (!ready || !account) return;
+    if (!unverified && !hostSettings.store.accountScoped) hostSettings.store.accountScoped = true;
     if (readOnly) return feedback("Manager changes are temporary until restart.");
     invalidate();
     profile.behavior = behavior();
-    if (!migrated) {
+    // A different account must not mark an unresolved legacy import complete.
+    if (!migrated && (!hostSettings.store.legacyRetry || pendingLegacy(account))) {
         migrated = true;
         void DataStore.update<boolean>(migrationKey, () => true).catch(() => { migrated = false; });
     }
-    const snapshot = JSON.parse(JSON.stringify(profile)) as Profile;
-    void DataStore.update<Profile>("StreamWindows:manager:" + account, () => snapshot)
-        .catch(() => feedback("Could not save these settings. Check local storage."));
+    const snapshot = structuredClone(profile);
+    const owner = account;
+    void DataStore.update<Profile>("StreamWindows:manager:" + owner, () => snapshot, deviceStore()).then(() => {
+        if (pendingLegacy(owner)) hostSettings.store.legacyRetry = "";
+    }).catch(() => {
+        if (owner === account && enabled) feedback("Could not save these settings. Check local storage.");
+    });
 }
 
 export function closeProfile() {

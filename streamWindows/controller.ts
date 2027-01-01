@@ -5,7 +5,7 @@ import { closeModal, Menu, openModal, React, ReactDOM } from "@webpack/common";
 
 import { beginDrag, changeLevel, clearAudio, endDrag, mixer, mixMode, mute, needsAudioPolling, resetAudioLookup, saveLevel, slideLevel, syncAudio, temporary, volumeControls } from "./audio";
 import { checking, checkUpdates, diagnosticReport, health, log, missing, releasePage, stopDiagnostics, trace, updateStatus } from "./diagnostics";
-import { activeDisplayList, adjust, checkFocus, currentDisplay, delayedWindows, desktopAreas, detectDisplays, endFocus, expanded, focusMode, focusView, fullScreen, independentPin, isPinned, minimized, monitors, movable, moveToDisplay, moves, place, placements, positions, rememberForUndo, resetDisplays, scanDesktop, setPin, snapshot, updateDisplays } from "./displays";
+import { activeDisplayList, adjust, checkFocus, currentDisplay, delayedWindows, desktopAreas, detectDisplays, endFocus, expanded, focusMode, focusView, fullScreen, independentPin, isPinned, minimized, monitors, movable, moves, moveToDisplay, place, placements, positions, rememberForUndo, resetDisplays, scanDesktop, setPin, snapshot, updateDisplays } from "./displays";
 import { fullscreen } from "./fullscreen";
 import { type Area, type CameraCorner, cameraCorners, customSlot, displayFor, exportLayout, importLayout, matchSlots, sameArea, scaleArea, type Slot, slotOwner, template, type Tile, valid } from "./layout";
 import { checkLayers, clearLayers, inlineHosts, inlineObserver, scanInline, stopInline, syncInline, syncLayers } from "./overlays";
@@ -14,8 +14,8 @@ import { cancelLater, clearStatus, clearTimers, disableRuntime, enabled, failure
 import { binding, handleShortcut } from "./shortcuts";
 import { Manager, type ManagerDialog } from "./ui";
 import { cameraGapUntil, incompleteCameras, resetVideo, titleFor, voiceChannel, watched } from "./video";
-import { bar, borderlessCSS, bounds, clearReturning, desktop, detached, dispatch, getWindow, grip, type LayoutRequest, liveDocument, measureScreens, nativeWindows, pending, pinned, planned, poppedOut, returning, sameValues, storedWindow, tracked, windowArea } from "./windowState";
 import { afterFirstMeasurement, applyToWindow, cancelledOpens, cancelOpening, cancelTiling, closedShares, createOpener, historySaves, initialGrid, openOnDisplay, previousWatchClosing, queueTile, refreshWindows, releaseWindows, resetWindows, returnTargets, tileWindows, trackWindows, undoPending, unmountedWindows, untrack, waitForMount, windowActions } from "./windows";
+import { bar, borderlessCSS, bounds, clearReturning, desktop, detached, dispatch, getWindow, grip, type LayoutRequest, liveDocument, measureScreens, nativeWindows, pending, pinned, planned, poppedOut, returning, sameValues, storedWindow, tracked, windowArea } from "./windowState";
 
 function run(command: Command, selected?: Tile) {
     if (!enabled) return;
@@ -342,7 +342,8 @@ function beforeLayout(matches: Map<Tile, Slot>) {
     // Never take ownership of a window already opening. Its pending request
     // must get the first opportunity to handle a transient store failure.
     if ([...matches.keys()].some(t => pending.has(t.key))) return;
-    const session = generation, channel = voiceChannel(), autoTile = settings.store.autoTile;
+    const session = generation, channel = voiceChannel();
+    const { autoTile } = settings.store;
     const previous = new Map<Tile, Slot>(), opened: Tile[] = [];
     const reads: { ready: Promise<boolean>; unchanged(): boolean; }[] = [];
     const targets = new Map<string, Document>();
@@ -663,16 +664,22 @@ function refreshState() {
     }
 }
 
-// Store events drive the UI. Only poll for changes that the stores cannot
-// report, such as cross-display dragging and a delayed popout mount.
+// Store changes schedule a refresh. The shared timer covers gaps in host events.
 function updatePolling() {
-    const moving = !settings.store.autoTile && (profile.options.snap || profile.options.aspect);
-    const audio = needsAudioPolling();
-    const statusNeeded = unmountedWindows.size || cancelledOpens.size || closedShares.size || (cameraGapUntil > Date.now() && tracked.size) || (moving || activeDisplayList() || desktop() || profile.options.restore) && tracked.size
-        || recovery.size || pending.size || managerKey || focusView || delayedWindows.size || audio;
+    // Screen coordinates, native frame changes and display topology can change
+    // silently. Only snap and aspect correction need the fast drag interval.
+    const moving = tracked.size && !settings.store.autoTile && (profile.options.snap || profile.options.aspect);
+    const geometry = tracked.size && (moving || activeDisplayList() || desktop() || profile.options.restore);
+    // RTC flags can lag a mount or close. A missing camera API gets a bounded
+    // retry, and recovery waits for Discord to resume the watched share.
+    const pendingWindows = unmountedWindows.size || cancelledOpens.size || closedShares.size || pending.size
+        || (tracked.size && cameraGapUntil > Date.now()) || recovery.size || focusView || delayedWindows.size;
+    // Discord can discard the modal without a callback or change a stream's
+    // volume outside the controls. History saves and drag checks run on their own.
+    const statusNeeded = geometry || pendingWindows || managerKey || needsAudioPolling();
     const needed = enabled && account && IS_DISCORD_DESKTOP && (statusNeeded || historySaves.size || pausedDrags.size);
     const ms = !needed ? 0 : !statusNeeded ? (profile.options.eco ? 2400 : 900)
-        : profile.options.eco ? 1500 : moving && tracked.size ? 260 : 750;
+        : profile.options.eco ? 1500 : moving ? 260 : 750;
     if (ms === period) return;
     if (tickId != null) window.clearInterval(tickId);
     period = ms;

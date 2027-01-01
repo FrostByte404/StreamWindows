@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { EventEmitter } from "node:events";
-import { readFileSync } from "node:fs";
+import { readFileSync, readdirSync } from "node:fs";
 import { stripTypeScriptTypes } from "node:module";
 import test from "node:test";
 import vm from "node:vm";
@@ -54,7 +54,7 @@ function fixture(block = false, db = new Map(), platform = "Win32", beforeStart 
     let listener, next = 0;
     class HTMLElement { closest() { return false; } }
     const ctx = {
-        IS_DISCORD_DESKTOP: true, HTMLElement, console, AbortController, navigator: { platform },
+        IS_DISCORD_DESKTOP: true, HTMLElement, console, AbortController, structuredClone, navigator: { platform },
         window: {
             screen: fakeWindow(0).screen,
             setInterval(fn) { intervals.set(++next, fn); return next; },
@@ -96,6 +96,7 @@ function fixture(block = false, db = new Map(), platform = "Win32", beforeStart 
             }
         },
         DataStore: {
+            createStore: () => db,
             async get(k) { return db.get(k); },
             async update(k, fn) { db.set(k, fn(db.get(k))); }
         },
@@ -119,7 +120,7 @@ function fixture(block = false, db = new Map(), platform = "Win32", beforeStart 
                 default: assert.fail("Unexpected action " + a.type);
             }
         } },
-        React: { createElement: (type, props) => ({ type, props }) }, Menu: { MenuItem: 1, MenuSeparator: 2 },
+        Button: Symbol("Button"), React: { createElement: (type, props) => ({ type, props }) }, Menu: { MenuItem: 1, MenuSeparator: 2 },
         findGroupChildrenByChildId: (id, list) => list.find(x => x.props?.id === id)
     };
     if (bundle) {
@@ -199,6 +200,29 @@ test("the Tile shortcut stays quiet while the first two popouts are opening", ()
     assert.ok(f.messages.some(text => text.includes("Open at least two")));
     f.plugin.stop();
 });
+test("a missing snapshot disables the desktop helper while snapshot-only builds remain usable", () => {
+    const f = fixture();
+    const helper = {};
+    f.ctx.VencordNative = { pluginHelpers: { StreamWindows: helper } };
+    assert.equal(inside(f, "desktop()"), undefined);
+    helper.snapshot = async () => ({ displays: [], windows: [] });
+    assert.equal(inside(f, "desktop()"), helper);
+    f.plugin.stop();
+});
+
+test("the legacy pin getter covers missing values and respects an explicit false", () => {
+    const f = fixture();
+    const store = f.ctx.PopoutWindowStore;
+    const pinned = () => inside(f, "model.isPinned(model.watched()[0])");
+    store.isAlwaysOnTop = key => key === handle("11");
+    assert.equal(pinned(), true);
+    store.getIsAlwaysOnTop = () => undefined;
+    assert.equal(pinned(), true);
+    store.getIsAlwaysOnTop = () => false;
+    assert.equal(pinned(), false);
+    f.plugin.stop();
+});
+
 test("Tile explains a loading timeout when neither popout has mounted", async () => {
     const f = fixture();
     await settled();
@@ -606,6 +630,48 @@ test("manager handles unavailable screen enumeration and permissions",async()=>{
     await inside(f,"detectDisplays()");
     assert.equal(inside(f,"monitors().length"),2);
 });
+for (const [platform, desktop] of [["Win32", false], ["MacIntel", true], ["Win32", true]]) {
+    const supported = desktop && platform === "Win32";
+    test(`Windows desktop gate for ${platform} with IS_DISCORD_DESKTOP=${desktop}`, async () => {
+        const db = new Map([["StreamWindows:manager:self", {
+            behavior: { autoOpen: true }, options: { audio: true }, volumes: [{ owner: "11", level: 42 }]
+        }]]);
+        const writes = [];
+        let reads = 0;
+        const f = fixture(false, db, platform, ctx => {
+            ctx.IS_DISCORD_DESKTOP = desktop;
+            const stream = {
+                context: "stream", streamUserId: "11", connectionState: "CONNECTED", level: 70,
+                getLocalVolume() { return this.level; },
+                setLocalVolume(owner, level) { writes.push([owner, level]); this.level = level; }
+            };
+            ctx.MediaEngineStore = { getMediaEngine() {
+                reads++;
+                return { connections: [stream] };
+            } };
+        });
+        await settled();
+        f.flush();
+        f.plugin.flux.STREAM_WATCH({ streamKey: key("11") });
+        f.flush();
+        const effects = {
+            subscribed: !!f.ctx.PopoutWindowStore.listener,
+            events: [...f.events.keys()].sort(),
+            opened: [...f.windows.keys()],
+            shortcut: f.press("KeyM"),
+            reads: reads > 0,
+            writes
+        };
+        f.plugin.stop();
+        assert.deepEqual(effects, supported
+            ? { subscribed: true, events: ["online", "pageshow"], opened: [handle("11")], shortcut: true, reads: true, writes: [["11", 42]] }
+            : { subscribed: false, events: [], opened: [], shortcut: false, reads: false, writes: [] });
+        assert.equal(f.events.size + f.intervals.size + f.timers.size, 0);
+        assert.ok(!f.ctx.PopoutWindowStore.listener);
+        assert.equal(f.press("KeyM"), false);
+    });
+}
+
 test("Windows-only shortcuts and title buttons work when the platform is unavailable", async () => {
     const f = fixture(false, new Map(), "");
     f.plugin.settings.store.borderless = true;
@@ -659,9 +725,13 @@ test("Windows-only installation uses local data and keeps POSIX commands for com
 });
 
 test("React migration contains no direct element edits, shadow roots or HTML injection", () => {
-    for (const file of ["index.ts", "ui.tsx", "layout.ts"]) {
-        const text = read(file).replaceAll("React.createElement", "");
-        assert.doesNotMatch(text, /\.(?:createElement|appendChild|prepend|replaceChildren|insertBefore|insertAdjacentHTML|attachShadow|removeChild|setAttribute|classList|innerHTML|outerHTML|textContent)\b|dangerouslySetInnerHTML|\.style\s*[.=]/);
+    const modules = readdirSync(new URL("./streamWindows/", import.meta.url), { recursive: true });
+    for (const file of modules.filter(name => /\.[cm]?[jt]sx?$/.test(name))) {
+        const text = read(file).replace(/\bReact\.createElement\b/g, "");
+        // The manager deletes a saved layout through its model.
+        const source = file === "ui.tsx" ? text.replace("m.remove(preset)", "") : text;
+        const mutation = source.match(/\.\s*(?:createElement(?:NS)?|append(?:Child)?|prepend|replaceChildren|replaceWith|insertBefore|insertAdjacent(?:HTML|Text|Element)|attachShadow|remove(?:Child|Attribute)?|setAttribute|toggleAttribute|classList|innerHTML|outerHTML|innerText|textContent)\b|dangerouslySetInnerHTML|\.style\s*[.=]/);
+        assert.ok(!mutation, file + " contains " + mutation?.[0]);
     }
 });
 test("manager is a single Discord modal and disabling releases listeners and timers", async () => {
@@ -954,6 +1024,30 @@ test("template boundaries cover an odd-sized display above and left of the prima
     assert.equal(edited.height, Math.round(745 * target.height / screen.height));
     const narrow = { ...target, width: 716 };
     assert.equal(m.scaleArea(m.template(screen, "Ultrawide")[1], screen, narrow).width, 180);
+    f.plugin.stop();
+});
+
+test("Tear · a single display stays together after resizing and editing one slot", async () => {
+    const f = fixture();
+    await settled();
+    const m = inside(f, "model"), encode = inside(f, "exportLayout");
+    const screen = { left: 0, top: 0, width: 2560, height: 1440 };
+    const other = { ...screen, left: 2560 };
+    const saved = { ...screen, width: 1463, height: 823 };
+    const slots = m.template(saved, "Side by side").map((area, i) => ({
+        area, screen: saved, pin: i === 1, owner: "camera:11"
+    }));
+    slots[0] = { ...slots[0], screen, area: { ...m.scaleArea(slots[0].area, saved, screen), width: 1260 } };
+    const before = JSON.stringify(slots);
+    for (const screens of [[screen], [screen, other]]) {
+        const code = encode(slots, screens);
+        const restored = m.importLayout(code, screens);
+        assert.deepEqual(Array.from(restored, s => s.screen.left), [0, 0]);
+        assert.deepEqual(Array.from(restored, s => [s.area.left, s.area.width]), [[0, 1260], [1280, 1280]]);
+        assert.deepEqual(Array.from(restored, s => s.pin), [false, true]);
+        assert.doesNotMatch(code, /owner|camera/);
+    }
+    assert.equal(JSON.stringify(slots), before);
     f.plugin.stop();
 });
 
@@ -1253,7 +1347,7 @@ test("leaving focus waits for a fullscreen window before restoring its bounds",a
 
 test("update checks are opt-in, use numeric versions and safely handle offline GitHub",async()=>{
     const f=fixture();await settled();const m=inside(f,"model");
-    const [major, minor, patch] = "1.3.2".split(".").map(Number);
+    const [major, minor, patch] = "1.3.3".split(".").map(Number);
     const future = "v" + major + "." + (minor + 10) + ".0";
     let calls=0;
     f.ctx.fetch=async(url,options)=>{
@@ -1266,7 +1360,7 @@ test("update checks are opt-in, use numeric versions and safely handle offline G
     await Promise.all([m.checkUpdates(),m.checkUpdates()]);
     assert.equal(calls,1);assert.match(m.updateStatus,/Update available/);
     assert.ok(m.updateStatus.includes(future.slice(1)));
-    assert.match(inside(f,'releaseStatus("v1.3.2")'),/latest stable/);
+    assert.match(inside(f,'releaseStatus("v1.3.3")'),/latest stable/);
     assert.match(inside(f,'releaseStatus("v1.2.7")'),/Latest stable release/);
     assert.match(inside(f,`releaseStatus("v${major}.${minor}.${patch + 1}")`),/Update available/);
     assert.match(inside(f,'releaseStatus("v0.99.0")'),/Latest stable release/);
@@ -2433,6 +2527,26 @@ componentTest("a camera and screen share from one person have separate controls,
     f.plugin.stop();
 });
 
+test("camera-only floating controls leave audio polling idle", async () => {
+    const f = fixture();
+    await settled();
+    f.states.clear();
+    f.ctx.ChannelRTCStore.getVideoParticipants = () => [camera("11")];
+    const m = inside(f, "model");
+    m.changeSetting("audio", true);
+    m.changeSetting("floating", true);
+    m.run("open");
+    f.flush();
+    assert.ok(f.windows.has(cameraHandle("11")));
+    assert.equal(f.intervals.size, 0);
+    f.states.set("11", "ACTIVE");
+    m.run("open");
+    f.flush();
+    assert.ok(f.windows.has(handle("11")));
+    assert.equal(f.intervals.size, 1);
+    f.plugin.stop();
+});
+
 test("camera-only calls exclude self, disabled video, wrong channels, duplicate IDs and voice-only people", async () => {
     const f = fixture(); await settled();
     f.states.clear();
@@ -2514,17 +2628,17 @@ test("auto-opening cameras is independent, opt-in, and leaves a returned camera 
 });
 
 
-componentTest("v1.3.2 reports the release version in the manager and diagnostics", async () => {
+componentTest("v1.3.3 reports the release version in the manager and diagnostics", async () => {
     const f = fixture(); await settled(); f.flush();
     const {model, manager, click} = renderHarness(f);
     model.openManager();
     assert.ok(!manager().find(el => el.type === "footer").props.children);
     selectSetting(manager,"Advanced");
-    assert.ok(manager().some(el => el.props.children === "StreamWindows 1.3.2"));
+    assert.ok(manager().some(el => el.props.children === "StreamWindows 1.3.3"));
     click("Preview report");
     const data = JSON.parse(manager().find(el => el.type === "textarea").props.value);
-    assert.equal(data.version, "1.3.2");
-    assert.equal(data.build, "SW_RENDERER_132_RELEASE_2");
+    assert.equal(data.version, "1.3.3");
+    assert.equal(data.build, "SW_RENDERER_133_RELEASE");
     assert.ok(!("testBuild" in data));
     selectSetting(manager, "Windows"); click("Find displays"); await settled();
     assert.match(manager().find(el => el.type === "footer").props.children, /display|screen/i);
@@ -2532,7 +2646,7 @@ componentTest("v1.3.2 reports the release version in the manager and diagnostics
 
     const checklist = readFileSync(new URL("./native/TESTING.md", import.meta.url), "utf8");
     const step = checklist.split("## Windows and Equicord regression checks")[1].split("\n3. ")[1].split("\n4. ")[0];
-    assert.match(step, /Advanced.*StreamWindows 1\.3\.2/);
+    assert.match(step, /Advanced.*StreamWindows 1\.3\.3/);
     assert.match(step, /Preview report/);
     assert.ok(step.includes(data.build));
     assert.match(step, /Find displays.*footer/i);
@@ -2750,11 +2864,16 @@ test("the minified plugin has no import cycles and survives repeated open, tile 
     }
     for(const path of Object.keys(inputs)) visit(path);
     const renderer=outputFiles[0].text;
-    for(const marker of ["SW_RENDERER_132_RELEASE_2","data-sw-idle","StreamWindows 1.3.2","vc-stream-windows-grip","vc-stream-windows-manager","vc-sw-standby"])
+    for(const marker of ["SW_RENDERER_133_RELEASE","data-sw-idle","StreamWindows 1.3.3","vc-stream-windows-grip","vc-stream-windows-manager","vc-sw-standby"])
         assert.ok(renderer.includes(marker),marker);
-    assert.ok(build("native.ts").outputFiles[0].text.includes("SW_NATIVE_132_RELEASE_2"));
+    assert.ok(build("native.ts").outputFiles[0].text.includes("SW_NATIVE_133_RELEASE"));
     const f=fixture(false,new Map(),"Win32",undefined,renderer);
     await settled(); f.flush();
+    const button = f.plugin.settingsAboutComponent();
+    assert.equal(button.type, f.ctx.Button);
+    button.props.onClick();
+    assert.ok(f.ctx.modal);
+    f.ctx.closeModal("sw");
     for(let i=0;i<5;i++){
         f.press("KeyP"); f.flush();
         assert.equal(f.windows.size,2);
@@ -3076,6 +3195,87 @@ test("a stale native snapshot does not confer ownership of an external fullscree
     f.plugin.stop();assert.equal(active,true);
 });
 
+for (const source of ["manager", "host", "saved profile", "legacy"]) test("Tear · cold login after a missing migration marker · " + source, async () => {
+    const db = new Map();
+    if (source === "saved profile") db.set("StreamWindows:manager:self", { behavior: { autoOpen: true } });
+    const f = fixture(false, db, "Win32", ctx => {
+        const update = ctx.DataStore.update;
+        ctx.DataStore.update = async (key, fn) => {
+            if (key === "StreamWindows:accountOptions") throw Error("Marker unavailable");
+            return update(key, fn);
+        };
+        if (source === "legacy") ctx.plugin.settings.store.autoOpen = true;
+    });
+    await settled();
+    if (source === "manager") inside(f, "model").changeSetting("autoOpen", true);
+    if (source === "host") {
+        f.plugin.settings.store.autoOpen = true;
+        f.plugin.settings.def.autoOpen.onChange(true);
+    }
+    await settled();
+    assert.equal(db.has("StreamWindows:accountOptions"), false);
+    assert.equal(db.get("StreamWindows:manager:self").behavior.autoOpen, true);
+    const mirror = { ...f.plugin.settings.store };
+    f.plugin.stop();
+
+    for (const id of ["second", "self"]) {
+        const restart = fixture(false, db, "Win32", ctx => {
+            ctx.UserStore.getCurrentUser = () => ({ id });
+            Object.assign(ctx.plugin.settings.store, mirror);
+        });
+        await settled();
+        assert.equal(inside(restart, "model").config.autoOpen, id === "self");
+        assert.equal(db.has("StreamWindows:manager:second"), false);
+        restart.plugin.stop();
+    }
+});
+
+for (const failure of ["rejected", "pending", "profile read", "marker read"]) test("Tear · legacy retry stays with its original account · " + failure, async () => {
+    const db = new Map();
+    const f = fixture(false, db, "Win32", ctx => {
+        ctx.plugin.settings.store.autoOpen = true;
+        ctx.DataStore.get = async key => {
+            if (failure === "profile read" && key.includes("manager:")) throw Error("Profile unavailable");
+            if (failure === "marker read" && key.endsWith("accountOptions")) throw Error("Marker unavailable");
+        };
+        ctx.DataStore.update = async () => {
+            if (failure === "pending") return new Promise(() => {});
+            throw Error("Out of space");
+        };
+    });
+    await settled();
+    const model = inside(f, "model");
+    assert.equal(model.config.autoOpen, failure !== "marker read");
+    if (failure === "profile read") model.changeSetting("compactBar", true);
+    if (failure === "marker read") {
+        f.plugin.settings.store.borderless = true;
+        f.plugin.settings.def.borderless.onChange(true);
+    }
+    assert.equal(db.size, 0);
+    let mirror = { ...f.plugin.settings.store };
+    f.plugin.stop();
+    for (const id of ["second", "self"]) {
+        const restart = fixture(false, db, "Win32", ctx => {
+            ctx.UserStore.getCurrentUser = () => ({ id });
+            Object.assign(ctx.plugin.settings.store, mirror);
+        });
+        await settled();
+        const m = inside(restart, "model");
+        assert.equal(m.config.autoOpen, id === "self");
+        if (id === "second") m.changeSetting("remember", true);
+        await settled();
+        mirror = { ...restart.plugin.settings.store };
+        restart.plugin.stop();
+    }
+    assert.equal(db.get("StreamWindows:manager:self").behavior.autoOpen, true);
+    assert.equal(db.get("StreamWindows:manager:self").behavior.remember, false);
+    assert.equal(db.get("StreamWindows:manager:self").behavior.compactBar, false);
+    assert.equal(db.get("StreamWindows:manager:self").behavior.borderless, failure === "marker read");
+    assert.ok(!db.get("StreamWindows:manager:second")?.behavior.autoOpen);
+    assert.ok(!db.get("StreamWindows:manager:second")?.behavior.borderless);
+    assert.ok(!mirror.legacyRetry);
+});
+
 for (const retry of ["same account", "other account", "already migrated"]) test("migration marker unavailable then " + retry, async () => {
     const db = new Map();
     let unavailable = true;
@@ -3256,8 +3456,8 @@ test("plugin entry delegates to focused modules and reports the current build",(
     const manifest=readFileSync(new URL("plugin-files.txt",import.meta.url),"utf8").trim().split(/\r?\n/);
     for(const name of ["windows","displays","fullscreen","audio","profiles","shortcuts","diagnostics"])
         assert.ok(manifest.includes(name+".ts"),name);
-    assert.match(read("diagnostics.ts"),/SW_RENDERER_132_RELEASE_2/);
-    assert.match(read("native.ts"),/SW_NATIVE_132_RELEASE_2/);
+    assert.match(read("diagnostics.ts"),/SW_RENDERER_133_RELEASE/);
+    assert.match(read("native.ts"),/SW_NATIVE_133_RELEASE/);
 });
 
 test("Return all covers a missing share before and after refresh, but only its original window",async()=>{
@@ -3558,3 +3758,115 @@ managerTest("closing a changed layout from another page asks before discarding i
 // Also exercised by the client compatibility and native packaging jobs.
 if (process.env.STREAMWINDOWS_DOM_ROOT) await import("./tests/call.test.mjs");
 else test.skip("simulated calls require the React DOM test dependencies (see docs/development.md)");
+
+test("device profiles and history keep new identifiers out of the default sync store", async () => {
+    const local = new Map();
+    const shared = new Map([["StreamWindows:manager:self", { opacity: 62 }]]);
+    const configure = ctx => {
+        ctx.DataStore.createStore = () => local;
+        ctx.DataStore.get = async (key, store = shared) => structuredClone(store.get(key));
+        ctx.DataStore.update = async (key, fn, store = shared) => store.set(key, structuredClone(fn(store.get(key))));
+    };
+    const f = fixture(false, shared, "Win32", configure);
+    await settled();
+    assert.equal(inside(f, "profile.opacity"), 62);
+    inside(f, 'profile.opacity = 76; profile.volumes = [{ owner: "11", level: 137 }]; settings.store.remember = true; persist()');
+    await settled();
+    assert.deepEqual(shared.get("StreamWindows:manager:self"), { opacity: 62 });
+    assert.equal(local.get("StreamWindows:manager:self").volumes[0].level, 137);
+    f.press("KeyP"); f.flush();
+    await settled();
+    f.windows.get(handle("11")).screenX += 50;
+    f.windows.get(handle("11")).hooks.get("beforeunload")();
+    await settled();
+    assert.ok(local.get("StreamWindows:v1:self")[handle("11")]);
+    assert.equal(shared.has("StreamWindows:v1:self"), false);
+    assert.doesNotMatch(JSON.stringify(f.plugin.settings.store), /self|guild:|137/);
+    f.plugin.stop();
+    const next = fixture(false, shared, "Win32", configure);
+    await settled();
+    assert.equal(inside(next, "profile.opacity"), 76);
+    next.plugin.stop();
+});
+
+test("device store errors never redirect profile saves to cloud-synced storage", async () => {
+    const shared = new Map();
+    const f = fixture(false, shared, "Win32", ctx => {
+        ctx.DataStore.createStore = () => { throw Error("Storage blocked"); };
+    });
+    await settled();
+    assert.equal(inside(f, "readOnly"), true);
+    inside(f, "persist()");
+    assert.equal(shared.size, 0);
+    f.plugin.stop();
+});
+
+test("Equicord export is desktop-only, isolated and requires an author key", async t => {
+    const { exportEquicord } = await import("./scripts/equicord.mjs");
+    const { mkdirSync, mkdtempSync, rmSync, symlinkSync } = await import("node:fs");
+    const { tmpdir } = await import("node:os");
+    const parent = mkdtempSync(resolve(tmpdir(), "sw-export-"));
+    t.after(() => rmSync(parent, { recursive: true, force: true }));
+    for (const author of [undefined, "nobody", "Name.Invalid", "A]"])
+        assert.throws(() => exportEquicord(parent, author), /EquicordDevs/);
+    const target = resolve(parent, "target"), link = resolve(parent, "linked");
+    mkdirSync(target);
+    symlinkSync(target, link, process.platform === "win32" ? "junction" : "dir");
+    assert.throws(() => exportEquicord(link, "FictionalReviewer"), /regular local directory/);
+    assert.deepEqual(readdirSync(target), []);
+    const folder = exportEquicord(parent, "FictionalReviewer");
+    assert.equal(folder, resolve(parent, "streamWindows.discordDesktop"));
+    const manifest = readFileSync(new URL("plugin-files.txt", import.meta.url), "utf8").trim().split(/\r?\n/);
+    assert.deepEqual(readdirSync(folder).sort(), manifest.sort());
+    const entry = readFileSync(resolve(folder, "index.ts"), "utf8");
+    assert.match(entry, /authors: \[EquicordDevs\.FictionalReviewer\]/);
+    assert.doesNotMatch(entry, /id: 0n/);
+    assert.match(readFileSync(resolve(folder, "diagnostics.ts"), "utf8"), /export const releasePage = "";/);
+    assert.doesNotMatch(read("index.ts"), /EquicordDevs/);
+    for (const name of manifest) {
+        const text = readFileSync(resolve(folder, name), "utf8");
+        if (name.endsWith(".css")) assert.equal(text, read(name));
+        else {
+            assert.match(text, /^\/\*\s+\* Vencord, a Discord client mod/);
+            assert.match(text, /GPL-3\.0-or-later\n \*\/\n\n\S/);
+            assert.equal(text.split("SPDX-License-Identifier:").length, 2);
+        }
+    }
+    assert.throws(() => exportEquicord(parent, "Other"), { code: "EEXIST" });
+    assert.equal(readFileSync(resolve(folder, "index.ts"), "utf8"), entry);
+});
+
+for (const cold of [true, false]) test("unresolved legacy login stays with A on " + (cold ? "cold restart" : "account switch"), async () => {
+    const db = new Map();
+    let resume;
+    const firstRead = new Promise(resolve => { resume = resolve; });
+    let f = fixture(false, db, "Win32", ctx => {
+        ctx.plugin.settings.store.autoOpen = true;
+        ctx.DataStore.get = async key => key === "StreamWindows:manager:self" ? firstRead : db.get(key);
+    });
+    assert.equal(inside(f, "model.config.autoOpen"), false);
+    if (cold) {
+        f.plugin.stop();
+        const mirror = { ...f.plugin.settings.store };
+        f = fixture(false, db, "Win32", ctx => {
+            ctx.UserStore.getCurrentUser = () => ({ id: "second" });
+            Object.assign(ctx.plugin.settings.store, mirror);
+        });
+    } else {
+        f.ctx.UserStore.getCurrentUser = () => ({ id: "second" });
+        inside(f, "loadProfile()");
+    }
+    await settled();
+    resume(undefined);
+    await settled();
+    assert.equal(inside(f, "model.config.autoOpen"), false);
+    assert.ok(!db.get("StreamWindows:manager:second")?.behavior.autoOpen);
+    f.ctx.DataStore.get = async key => db.get(key);
+    f.ctx.UserStore.getCurrentUser = () => ({ id: "self" });
+    inside(f, "loadProfile()");
+    await settled();
+    assert.equal(inside(f, "model.config.autoOpen"), true);
+    assert.equal(db.get("StreamWindows:manager:self")?.behavior.autoOpen, true);
+    assert.equal(f.plugin.settings.store.legacyRetry, "");
+    f.plugin.stop();
+});

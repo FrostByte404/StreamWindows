@@ -5,12 +5,12 @@ import "./style.css";
 import ErrorBoundary from "@components/ErrorBoundary";
 import type { RenderModalProps } from "@vencord/discord-types";
 import { React, ReactDOM, useState } from "@webpack/common";
-import type { CSSProperties, ReactNode } from "react";
+import type { CSSProperties, ReactNode, Ref } from "react";
 
 import type { Model } from "./controller";
-import type { Action, Preset } from "./profiles";
-import type { Popout } from "./overlays";
 import type { Area, CameraCorner, Slot, Tile } from "./layout";
+import type { Popout } from "./overlays";
+import type { Action, Preset } from "./profiles";
 
 type Props = { model: Model; };
 type StreamProps = Props & { tile: Tile; };
@@ -647,7 +647,7 @@ function StreamCard({ tile, model: m, index, selected, select, w, screens, displ
                         }}
                         onChange={e => {
                             if (!w && outside) return;
-                            const value = e.currentTarget.value;
+                            const { value } = e.currentTarget;
                             if (value === "detect") return void m.detectDisplays();
                             const s = value && screens[Number(value)];
                             if (s) m.act(() => m.sendToDisplay(tile, s, w));
@@ -1392,12 +1392,12 @@ function Support({ model: m }: Props) {
         preview.current?.scrollIntoView?.({ block: "nearest" });
     }, [report]);
     return <>
-        <Row title="StreamWindows 1.3.2" hint={m.updateStatus || "Check GitHub for a newer stable version."}>
+        {m.releasePage ? <Row title="StreamWindows 1.3.3" hint={m.updateStatus || "Check GitHub for a newer stable version."}>
             <div className="vc-sw-actions">
                 <button disabled={m.checking} onClick={() => void m.checkUpdates()}>Check for updates</button>
                 <a href={m.releasePage} target="_blank" rel="noreferrer">Releases ↗</a>
             </div>
-        </Row>
+        </Row> : <Row title="StreamWindows" hint="Update Equicord to get the latest plugin changes." />}
         <Toggle model={m} option="eco" label="Reduce background checks" hint="Check placement and interruptions less often." />
         <Toggle model={m} option="debug" label="Local diagnostics" hint="Keep up to 30 events in memory. Nothing is uploaded." />
         <div className="vc-sw-actions">
@@ -1470,7 +1470,7 @@ function HealthNotice({ model }: Props) {
     return <div role="alert" className="vc-sw-notice">
         <strong>Stream controls paused</strong>
         <p>Discord functions unavailable · {model.health.join(", ")}</p>
-        <p>Retry after Discord loads. If this continues, check for a compatible client or restore your previous build in the installer.</p>
+        <p>Retry after Discord loads. If this continues, check for a compatible client update.</p>
         <button onClick={() => model.recheck()}>Check again</button>
     </div>;
 }
@@ -1919,7 +1919,7 @@ const approaching = new WeakSet<Document>();
 // when Discord makes app-mount the fullscreen element.
 function PopoutControls({ tile, model: m, host, w }: StreamProps & { host: HTMLElement; w: Window; }) {
     const doc = host.ownerDocument;
-    const floating = m.options.floating;
+    const { floating } = m.options;
     const full = m.fullScreen(w);
     const gripIdle = usePointerIdle(m.config.borderless && !full ? host : null, "grip", m);
     const [hover, setHover] = useState(floating && approaching.has(doc));
@@ -2017,13 +2017,15 @@ function PopoutControls({ tile, model: m, host, w }: StreamProps & { host: HTMLE
     </>;
 }
 
-export function StreamSurface({ model: m, host, popout }: Props & { host: HTMLElement; popout?: Popout; }) {
-    if (!m.active || host.isConnected === false) return null;
-    if (popout && (m.liveDocument(popout.w) !== popout.doc || m.getWindow(popout.tile) !== popout.w)) return null;
+type SurfaceProps = { model: Model | null; host: HTMLElement; popout?: Popout; portal: Ref<HTMLDivElement>; };
+
+export function StreamSurface({ model: m, host, popout, portal }: SurfaceProps) {
+    if (m && (!m.active || host.isConnected === false)) return null;
+    if (m && popout && (m.liveDocument(popout.w) !== popout.doc || m.getWindow(popout.tile) !== popout.w)) return null;
     return <ErrorBoundary noop>
         {ReactDOM.createPortal(
-            <div className="vc-sw-layer" style={{ display: "contents" }}>
-                {popout ? <PopoutControls model={m} host={host} tile={popout.tile} w={popout.w} /> : <ManagerButton model={m} host={host} />}
+            <div ref={portal} className="vc-sw-layer" style={{ display: "contents" }}>
+                {m && (popout ? <PopoutControls model={m} host={host} tile={popout.tile} w={popout.w} /> : <ManagerButton model={m} host={host} />)}
             </div>, host
         )}
     </ErrorBoundary>;

@@ -91,7 +91,7 @@ export type DesktopWindow = {
 type Desktop = {
     snapshot(keys: string[], cameras?: string[]): Promise<{ displays: (Area & { id: number; scaleFactor?: number; })[]; windows: DesktopWindow[]; }>;
     // A rollback or manual gesture returns null. Only an ordinary miss can use moveTo.
-    move(key: string, id: number, display: number): Promise<boolean | null>;
+    move?(key: string, id: number, display: number): Promise<boolean | null>;
     alignStreamWindowEdges?(key: string, id: number, display: number, peers: { key: string; frame: boolean; }[]): Promise<boolean | null>;
     split?(key: string, id: number, display: number, cell: Split, resizeFrame?: boolean): Promise<boolean>;
     rememberBounds?(key: string, id: number): Promise<{ token: number; display: number; area: Area; raw?: Area; } | undefined>;
@@ -99,13 +99,19 @@ type Desktop = {
     pin?(key: string, id: number, value: boolean): Promise<boolean>;
     dockCamera?(key: string, id: number, streamKey: string, streamId: number, corner: CameraCorner,
         restore?: "pair" | "camera"): Promise<boolean>;
-    fullscreen(key: string, id: number, full: boolean): Promise<boolean | { full: boolean; changed: boolean; }>;
+    fullscreen?(key: string, id: number, full: boolean): Promise<boolean | { full: boolean; changed: boolean; }>;
     manager?(open: boolean, keys: string[]): Promise<void>;
     detach?(): Promise<void>;
 };
+// Both clients expose a map of preload methods. Older helpers can report
+// displays without providing every window operation.
+function hasSnapshot(helper: unknown): helper is Desktop {
+    return !!helper && typeof helper === "object" && "snapshot" in helper && typeof helper.snapshot === "function";
+}
 export function desktop(): Desktop | undefined {
     if (typeof VencordNative === "undefined") return;
-    return VencordNative.pluginHelpers?.StreamWindows as unknown as Desktop | undefined;
+    const helper = VencordNative.pluginHelpers?.StreamWindows;
+    if (hasSnapshot(helper)) return helper;
 }
 export function titleVisible(area: Area, screens: Area[]) {
     return screens.some(s => area.left < s.left + s.width - 40 && area.left + area.width > s.left + 40
@@ -181,9 +187,14 @@ export const firstBounds = new WeakMap<Window, Area>();
 export const pinned = new Map<string, boolean>();
 
 export function storePin(t: Tile) {
-    const store = PopoutWindowStore as unknown as { isAlwaysOnTop?(key: string): boolean; };
-    try { return PopoutWindowStore.getIsAlwaysOnTop?.(t.key) ?? store.isAlwaysOnTop?.(t.key); }
-    catch { return undefined; }
+    try {
+        const value = PopoutWindowStore.getIsAlwaysOnTop?.(t.key);
+        if (value != null) return value;
+        if ("isAlwaysOnTop" in PopoutWindowStore && typeof PopoutWindowStore.isAlwaysOnTop === "function") {
+            const legacy: unknown = PopoutWindowStore.isAlwaysOnTop(t.key);
+            if (typeof legacy === "boolean") return legacy;
+        }
+    } catch { return undefined; }
 }
 export function requestPin(t: Tile, value: boolean) {
     try {

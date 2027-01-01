@@ -17,9 +17,32 @@ The author of [Vencord PR 3890](https://github.com/Vendicated/Vencord/pull/3890#
 
 - [ ] Develop in a separate fork and topic branch of each target. Keep the independent installer, platform bootstrap scripts, binaries and user data out of the upstream changes.
 - [ ] Begin with arranging existing popouts and saved layouts. Leave experimental stream audio, window recovery and nonessential automation out of the first review.
-- [x] Remove manual element creation and deletion from the plugin. The manager uses a React modal. Independent React roots render portals on watched videos and in popouts.
+- [x] Keep portal creation and cleanup in React. The regression suite checks all plugin source modules for direct element edits and exercises controls removed by Discord.
 - [ ] Review the remaining integration points with maintainers. Both projects prohibit raw DOM manipulation. StreamWindows still finds the app mount, measures videos and title bars, targets Discord classes in CSS and registers window events. Verify the portal and styling approach is acceptable. Review how each root follows a video when Discord replaces its host.
-- [ ] Follow the target tree's official plugin folder, source headers, author registry, settings, localization, README and styling conventions. Replace the local 0n placeholder with a genuine contributor entry. Keep code reviewable and understand every store, action and cleanup path.
+- [ ] Register the real contributor in the target project. Verify settings, localization, documentation and styling against the target branch. The independent user plugin retains its inline metadata for compatibility.
 - [ ] Run the target checkout’s formatting, lint, TypeScript and desktop build scripts. Read the current [Vencord scripts](https://github.com/Vendicated/Vencord/blob/main/package.json) or [Equicord scripts](https://github.com/Equicord/Equicord/blob/dev/package.json) before choosing commands. Our [client builds and hosted simulator](docs/development.md#run-simulated-calls-on-github) check the user plugin distribution separately.
 - [ ] Repeat the relevant [live checks](native/TESTING.md#windows-and-equicord-regression-checks) on both clients. Include a share and webcam from one participant, multiple shares, physical dragging, pinning, mixed display scaling and shutdown. State which cases remain untested. Obtain consent for any demo and use fictional content.
 - [ ] Write your own concise PR description and disclose the extent of AI assistance. Follow the current PR template and respond to maintainer feedback. Acceptance is up to the maintainers.
+
+## Check a local Equicord port
+
+Use a fresh Equicord `dev` checkout without another StreamWindows copy. Register your public contributor name and Discord user ID in `EquicordDevs` in `src/utils/constants.ts`. Use the property name as `REGISTERED_KEY`. The export checks its syntax. Equicord checks registry membership during type checking and metadata generation.
+
+Run from StreamWindows with Node 24. Replace the example checkout path and key. The parent directory must already exist. The exporter refuses to overwrite an existing folder.
+
+```powershell
+node scripts/equicord.mjs C:\work\Equicord\src\equicordplugins REGISTERED_KEY
+```
+
+This creates `streamWindows.discordDesktop` from `plugin-files.txt` with Equicord headers and a registry reference. Keep the independent plugin folder named `streamWindows` for the installer and user-plugin sync. Both distributions skip startup outside desktop Discord and on known non-Windows platforms.
+
+From the isolated Equicord checkout, include all generated files in the Git index for the patch and internationalization checks. Run the following commands with the client’s pinned pnpm and dependencies installed.
+
+```powershell
+git add -N -- src/equicordplugins/streamWindows.discordDesktop
+pnpm exec oxlint src/equicordplugins/streamWindows.discordDesktop
+pnpm test
+pnpm buildWeb
+```
+
+Review all changes because `pnpm test` runs automatic lint fixes. Confirm the generated plugin metadata lists the intended author and `discordDesktop`. Verify that the browser bundles exclude the StreamWindows renderer. A fictional registry entry is suitable only for a disposable test checkout. Keep it out of any submission.

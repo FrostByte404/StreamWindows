@@ -18,7 +18,6 @@ export function valid(a?: Area): a is Area {
         && Math.abs(a.left) <= 65536 && Math.abs(a.top) <= 65536;
 }
 
-
 // Pick the grid with the largest 16:9 picture per cell. Keep negative
 // screen coordinates for monitors above or to the left of the primary.
 export function grid(area: Area, count: number): Area[] {
@@ -45,7 +44,6 @@ export function grid(area: Area, count: number): Area[] {
     }
     return cells;
 }
-
 
 export function constrain(a: Area, s: Area): Area {
     const width = Math.min(a.width, s.width), height = Math.min(a.height, s.height);
@@ -79,7 +77,6 @@ export function correctedSize(a: Area, old: Area, ratio: number, chrome: number,
         return { ...a, height: Math.round((a.width - side) / ratio) + chrome };
     return { ...a, width: Math.round((a.height - chrome) * ratio) + side };
 }
-
 
 export const cameraCorners = ["Top left", "Top right", "Bottom left", "Bottom right"] as const;
 export type CameraCorner = typeof cameraCorners[number];
@@ -182,16 +179,23 @@ export function scaleArea(a: Area, from: Area, to: Area) {
 
 // The portable format deliberately omits account IDs and desktop coordinates.
 export function exportLayout(slots: Slot[], displays: Area[] = []) {
+    // Editing after a resolution change rebases just the selected slot.
+    // Use the same display and coordinates as the preview for the other slots.
+    const resolved = slots.map(slot => {
+        const screen = displayFor(slot.screen, displays);
+        if (!screen || sameArea(screen, slot.screen)) return slot;
+        return { ...slot, screen, area: scaleArea(slot.area, slot.screen, screen) };
+    });
     // Number the used displays in editor order, independent of slot order.
     const screens: Area[] = [];
-    for (const { screen } of slots)
+    for (const { screen } of resolved)
         if (!screens.some(s => sameArea(s, screen))) screens.push(screen);
     const order = (screen: Area) => {
-        const display = displayFor(screen, displays);
-        return display ? displays.indexOf(display) : displays.length;
+        const index = displays.findIndex(s => sameArea(s, screen));
+        return index < 0 ? displays.length : index;
     };
     screens.sort((a, b) => order(a) - order(b) || a.left - b.left || a.top - b.top);
-    const windows = slots.map(({ area: original, screen, pin }) => {
+    const windows = resolved.map(({ area: original, screen, pin }) => {
         const area = constrain(original, screen);
         return { display: screens.findIndex(s => sameArea(s, screen)), pin,
             x: (area.left - screen.left) / screen.width, y: (area.top - screen.top) / screen.height,

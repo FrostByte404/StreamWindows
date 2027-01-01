@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-import { createRoot, React } from "@webpack/common";
+import { createRoot, React, ReactDOM } from "@webpack/common";
 
 import { type Model } from "./controller";
 import { type Tile } from "./layout";
@@ -13,7 +13,7 @@ export type Popout = { tile: Tile; w: Window; doc: Document; };
 type Layer = {
     root: ReturnType<typeof createRoot>;
     observer?: MutationObserver;
-    portal?: Element;
+    portal: { current: HTMLDivElement | null; };
     signature: unknown[];
     dirty: boolean;
     expected: string[];
@@ -29,21 +29,38 @@ function dropLayer(host: HTMLElement) {
     if (!layer) return;
     layers.delete(host);
     layer.observer?.disconnect();
-    // React expects to remove its own portal during unmount. If Discord
-    // detached it first, restore that parent just for the synchronous cleanup.
-    const { portal } = layer;
+    // Discord may already have discarded our portal. React 18 would try
+    // to remove it twice on unmount. In that case commit an empty shell
+    // to release every control effect, then let the detached root go.
+    const { portal, root } = layer;
     try {
-        if (portal && !portal.parentNode) host.appendChild(portal);
-        layer.root.unmount();
+        if (portal.current && portal.current.parentNode !== host) {
+            const release = () => root.render(React.createElement(StreamSurface, { model: null, host, portal }));
+            if (typeof ReactDOM !== "undefined" && typeof ReactDOM.flushSync === "function") ReactDOM.flushSync(release);
+            else release();
+            return;
+        }
+        root.unmount();
     } catch { /* The document may already be gone. */ }
-    finally {
-        // A React render to null may have already surrendered this node.
-        if (portal?.parentNode === host) portal.remove();
-    }
 }
 
 export function clearLayers() {
     for (const host of layers.keys()) dropLayer(host);
+}
+
+function inspectLayer(host: HTMLElement, layer: Layer, records: MutationRecord[]) {
+    const node = layer.portal.current;
+    for (const record of records) {
+        for (const child of Array.from(record.removedNodes)) {
+            if (child === host || child === node || (!node && (child as Element).matches?.(".vc-sw-layer"))) {
+                layer.dirty = true;
+                return;
+            }
+        }
+    }
+    if (!node) return;
+    if (records.some(record => record.target === host)) layer.observer?.observe(node, { childList: true });
+    if (node.parentNode !== host || layer.expected.some(selector => !node.querySelector(selector))) layer.dirty = true;
 }
 
 export function syncLayers(m: Model, hosts: HTMLElement[], windows: Iterable<Popout>, refresh: () => void) {
@@ -56,33 +73,26 @@ export function syncLayers(m: Model, hosts: HTMLElement[], windows: Iterable<Pop
         if (host.isConnected === false) return;
         keep.add(host);
         let layer = layers.get(host);
+        // Process pending removals before a settings change can ask React
+        // to reconcile a control that Discord has already removed.
+        if (layer?.portal.current && layer.observer) {
+            const records = layer.observer.takeRecords();
+            if (records.length) inspectLayer(host, layer, records);
+        }
         if (layer?.dirty || layer?.popout?.w !== popout?.w || layer?.popout?.tile.key !== popout?.tile.key) {
             dropLayer(host);
             layer = undefined;
         }
         if (!layer) {
             const root = createRoot(new DocumentFragment());
-            layer = { root, popout, signature: [], dirty: false, expected: [] };
+            layer = { root, popout, signature: [], dirty: false, expected: [], portal: { current: null } };
             layers.set(host, layer);
             // Watch only this control layer for removal, never the video's subtree.
             if (typeof MutationObserver !== "undefined" && host.ownerDocument) {
                 const current = layer;
                 current.observer = new MutationObserver(records => {
-                    for (const record of records) {
-                        for (const node of Array.from(record.addedNodes)) {
-                            if ((node as Element).matches?.(".vc-sw-layer") && record.target === host) {
-                                current.portal = node as Element;
-                                current.observer?.observe(node, { childList: true });
-                            }
-                        }
-                        if (Array.from(record.removedNodes).some(node =>
-                            node === host || (node as Element).matches?.(".vc-sw-layer") ||
-                            current.expected.some(selector => (node as Element).matches?.(selector)))) {
-                            current.dirty = true;
-                            refresh();
-                            return;
-                        }
-                    }
+                    inspectLayer(host, current, records);
+                    if (current.dirty) refresh();
                 });
                 current.observer.observe(host, { childList: true });
                 if (popout && host.parentElement) current.observer.observe(host.parentElement, { childList: true });
@@ -101,7 +111,7 @@ export function syncLayers(m: Model, hosts: HTMLElement[], windows: Iterable<Pop
         layer.expected = button ? [".vc-sw-launch"] : [];
         if (popout && floating) layer.expected.push(".vc-sw-controls");
         if (popout && borderless) layer.expected.push("#vc-stream-windows-grip");
-        layer.root.render(React.createElement(StreamSurface, { model: m, host, popout }));
+        layer.root.render(React.createElement(StreamSurface, { model: m, host, popout, portal: layer.portal }));
     }
     if (button) for (const host of hosts) {
         try { render(host); } catch { dropLayer(host); }
@@ -122,7 +132,7 @@ export function syncLayers(m: Model, hosts: HTMLElement[], windows: Iterable<Pop
 export function checkLayers() {
     for (const [host, layer] of layers) {
         try {
-            const node = host.querySelector(":scope > .vc-sw-layer");
+            const node = layer.portal.current ?? host.querySelector(":scope > .vc-sw-layer");
             if (host.isConnected === false || !node || layer.expected.some(selector => !node.querySelector(selector)))
                 layer.dirty = true;
         } catch { layer.dirty = true; }

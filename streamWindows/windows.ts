@@ -6,7 +6,7 @@ import { health, trace } from "./diagnostics";
 import { activeDisplayList, awaitingFirstMeasurement, currentDisplay, delayedWindows, displaced, domOwned, expanded, focusView, fullScreen, isPinned, monitors, movable, moves, moveToDisplay, pendingSizes, place, placements, placeTile, positions, putSlot, restoreWindow, scanDesktop, setPin } from "./displays";
 import { attachBorderless, fullscreen, releaseFullscreen } from "./fullscreen";
 import { type Area, focusAreas, grid, sameArea, type Slot, slotOwner, templateSplit, type Tile, valid } from "./layout";
-import { account, currentAccount, generation, profile, ready, settings } from "./profiles";
+import { account, currentAccount, deviceStore, generation, profile, readDevice, ready, settings } from "./profiles";
 import { cancelLater, enabled, failures, feedback, invalidate, later, managerKey, notify, resetPulse, safely, scheduleSync } from "./runtime";
 import { voiceChannel, watched } from "./video";
 import { bounds, desktop, detached, dispatch, firstBounds, getWindow, initialized, type LayoutRequest, liveDocument, nativeWindows, type Opening, participant, pending, pinned, planned, poppedOut, rendererBounds, returning, stalePopouts, storedWindow, titleVisible, tracked, windowArea, workArea } from "./windowState";
@@ -89,6 +89,7 @@ function watchWindow(tile: Tile, w: Window) {
     const remember = settings.store.remember && !settings.store.autoTile && !friend;
     let last = bounds(w), candidate: Area | undefined, written = false;
     type Layout = Record<string, Area>;
+    let initialLayout: Layout | undefined;
     const save = (force = false) => {
         if (!remember || !historyReady || displayOpenings.has(tile.key) || w.closed || settings.store.autoTile || !movable(w)
             || displaced.has(w) || delayedWindows.has(w) || focusView?.originals.has(w)) return;
@@ -108,9 +109,9 @@ function watchWindow(tile: Tile, w: Window) {
         written = true;
         last = area;
         DataStore.update<Layout>(db, old => {
-            const entries = Object.entries(old ?? {}).filter(([k]) => k !== tile.key).slice(-49);
+            const entries = Object.entries(old ?? initialLayout ?? {}).filter(([k]) => k !== tile.key).slice(-49);
             return { ...Object.fromEntries(entries), [tile.key]: area };
-        }).catch(e => { written = false; console.error("[StreamWindows] Save failed", e); });
+        }, deviceStore()).catch(() => { written = false; trace("Window history save failed"); });
     };
     const closing = () => save(true);
     if (remember) {
@@ -137,11 +138,12 @@ function watchWindow(tile: Tile, w: Window) {
                 moveToDisplay(w, workArea(window.screen));
             else place(w, area);
         };
-        DataStore.get<Layout>(db).then(layout => {
+        readDevice<Layout>(db).then(layout => {
+            initialLayout = layout;
             // The history read and a rejected destination can finish in either order.
             if (directed && !directed.rejected) directed.restore = () => restore(layout);
             else restore(layout);
-        }).catch(e => console.error("[StreamWindows] Restore failed", e)).finally(() => {
+        }).then(() => {
             if (!alive || w.closed) return;
             historyReady = true;
             last = bounds(w);
@@ -149,10 +151,10 @@ function watchWindow(tile: Tile, w: Window) {
             historySaves.add(save);
             resetPulse();
             w.addEventListener("beforeunload", closing);
-        });
+        }).catch(() => trace("Window history read failed"));
     }
     const exitNative = (event: KeyboardEvent) => {
-        if (event.key !== "Escape" || !nativeWindows.get(w)?.full || doc.fullscreenElement) return;
+        if (event.key !== "Escape" || !nativeWindows.get(w)?.full || doc.fullscreenElement || !desktop()?.fullscreen) return;
         event.preventDefault();
         event.stopImmediatePropagation();
         void fullscreen(w);

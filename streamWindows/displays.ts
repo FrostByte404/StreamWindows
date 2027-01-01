@@ -27,9 +27,10 @@ export function awaitingFirstMeasurement() {
 }
 export function scanDesktop(force = false) {
     const snap = profile.options.snap && !settings.store.autoTile && !focusView;
-    if (scanning && scanning.serial === scan && scanning.session === generation && scanning.snap === snap
-        && scanning.entries.size === tracked.size && [...tracked].every(([key, entry]) => scanning!.entries.get(key) === entry))
-        return scanning.promise;
+    const current = scanning;
+    if (current && current.serial === scan && current.session === generation && current.snap === snap
+        && current.entries.size === tracked.size && [...tracked].every(([key, entry]) => current.entries.get(key) === entry))
+        return current.promise;
     const api = desktop();
     if (!api || !enabled || (!force && Date.now() < nextScan)) return Promise.resolve(false);
     nextScan = Date.now() + 1000;
@@ -169,7 +170,7 @@ export function setPin(t: Tile, value: boolean, fromDiscord = false) {
 
 async function desktopMove(w: Window, id: number, current: () => boolean) {
     const api = desktop();
-    if (!api) return false;
+    if (!api?.move) return false;
     if (!nativeWindows.has(w)) await scanDesktop(true);
     const target = nativeWindows.get(w);
     if (!target || !current() || !movable(w)) return false;

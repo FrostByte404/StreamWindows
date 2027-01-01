@@ -90,7 +90,7 @@ Already using **UserPlugins** or a Git clone? [Update that copy](docs/setup.md#u
 | Discord updated and the plugin disappeared | Reopen the installer, **Rescan**, then use [Repair connection](docs/compatibility.md) if recommended. |
 | I want to switch clients or uninstall | [Review the repair, restore and removal options](docs/setup.md#update-repair-or-remove). |
 
-StreamWindows saves preferences locally, including streamer IDs for saved positions and levels. It doesn’t record video, join calls or start watching shares for you. **Check for updates** contacts GitHub on request. [Preview diagnostics](docs/manager.md#updates-and-diagnostics) before sharing them.
+StreamWindows saves new layouts, positions and stream levels on this device. Optional client sync can still include older saved data and plugin settings. [See what stays on this device](docs/manager.md#customize-behavior). It doesn’t record video, join calls or start watching shares for you. **Check for updates** contacts GitHub on request. [Preview diagnostics](docs/manager.md#updates-and-diagnostics) before sharing them.
 
 StreamWindows works with Windows desktop Discord. Web, mobile and Phoenix are unsupported.
 

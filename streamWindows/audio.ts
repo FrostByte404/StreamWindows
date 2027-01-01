@@ -57,9 +57,33 @@ function configuredLimit() {
 // Others use percentages. Keep the unit on the connection, not the user:
 // dragging a percentage slider through 1 or 2 must not change its scale.
 type VolumeUnits = "auto" | "percent" | "gain";
-type SliderWrite = { stale: Set<number>; level: number; until: number; };
+type SliderWrite = { stale: Set<number>; level: number; until: number; amplitudes: number[]; lastRead: number; };
 
 type TemporaryMute = { raw: number; amplitude?: number; acknowledged: boolean; };
+
+// The stream store may acknowledge several steps of one drag in order, or
+// skip straight to its last value. Never accept an earlier step twice.
+function acknowledge(write: SliderWrite, value: number) {
+    const index = write.amplitudes.findIndex(n => n === value || Math.round(n) === value);
+    if (index < 0) return false;
+    write.amplitudes.splice(0, index + 1);
+    return true;
+}
+
+function matchesMute(c: Connection, mute: TemporaryMute, raw: number, value?: number) {
+    // Until the queued zero arrives, the getter can still show the original volume.
+    if (raw !== 0 && (mute.acknowledged || raw !== mute.raw)) return false;
+    if (value !== mute.amplitude) {
+        // The engine can apply a slider change before the stream store reports it.
+        const pending = sliderWrites.get(c);
+        if (!pending || mute.amplitude == null || value == null || value <= 0 || !acknowledge(pending, value)) return false;
+        mute.amplitude = value;
+        pending.lastRead = Math.round(fromAmplitude(value) * 100) / 100;
+        if (!pending.amplitudes.length) sliderWrites.delete(c);
+    }
+    if (raw === 0) mute.acknowledged = true;
+    return true;
+}
 
 let audioUnits = new WeakMap<Connection, number>();
 let unitOverrides = new WeakMap<Connection, VolumeUnits>();
@@ -100,16 +124,19 @@ function volumeScale(c: Connection, owner: string, raw: number, store: typeof me
     }
     return audioUnits.get(c) ?? 100;
 }
+function hasVolumeControls(c: Connection): c is Connection & Required<Pick<Connection, "getLocalVolume" | "setLocalVolume">> {
+    return typeof c.getLocalVolume === "function" && typeof c.setLocalVolume === "function";
+}
 function createTarget(t: Tile, c: Connection | null | undefined): AudioTarget | undefined {
     if (!c || t.camera) return;
     const live = () => !c.destroyed && c.context === "stream" && c.streamUserId === t.ownerId
         && (c.connectionState == null || c.connectionState === "CONNECTED");
-    if (!live() || typeof c.getLocalVolume !== "function" || typeof c.setLocalVolume !== "function") return;
+    if (!live() || !hasVolumeControls(c)) return;
     const store = mediaStore, actions = audioActions;
     const native = !!actions && typeof store?.getLocalVolume === "function" && (unitOverrides.get(c) ?? "auto") === "auto";
-    const amplitude = () => store!.getLocalVolume!(t.ownerId, "stream");
+    const amplitude = () => store?.getLocalVolume?.(t.ownerId, "stream");
     const read = () => {
-        const raw = c.getLocalVolume!(t.ownerId);
+        const raw = c.getLocalVolume(t.ownerId);
         if (!Number.isFinite(raw) || raw < 0 || (!native && raw > 200)) return;
         const value = native ? amplitude() : undefined;
         if (native && (value == null || !Number.isFinite(value) || value < 0 || value > maxAmplitude)) return;
@@ -123,19 +150,25 @@ function createTarget(t: Tile, c: Connection | null | undefined): AudioTarget | 
             level = limit;
         const muted = silent.get(c);
         if (muted) {
-            // Connection writes can be queued. Only the unchanged pre-mute
-            // reading may be stale, and only until we first see our zero.
-            if (muted.amplitude === value && (raw === 0 || (!muted.acknowledged && raw === muted.raw))) {
-                if (raw === 0) muted.acknowledged = true;
-                return { level: 0, limit };
-            }
+            if (matchesMute(c, muted, raw, value)) return { level: 0, limit };
             silent.delete(c);
+            sliderWrites.delete(c);
         }
         const pending = sliderWrites.get(c);
         if (pending) {
-            if (level !== pending.level && pending.level <= limit && pending.stale.has(level) && Date.now() < pending.until)
-                return { level: pending.level, limit };
-            sliderWrites.delete(c);
+            // Rounded intermediate amplitudes can decode to a percentage
+            // slightly different from the one the slider sent.
+            if (value != null && level !== pending.lastRead && value > 0 && acknowledge(pending, value)) {
+                pending.lastRead = level;
+                if (pending.amplitudes.length) pending.stale.add(level);
+            }
+            const stale = level !== pending.level && pending.level <= limit && pending.stale.has(level);
+            if (stale && Date.now() < pending.until) return { level: pending.level, limit };
+            // Stop masking stale UI readings at the deadline, but keep the
+            // outstanding native writes so Solo can recognize them later.
+            // A drag back to its starting point can look finished even when
+            // the store hasn't delivered a single intermediate level yet.
+            if (!native || !pending.amplitudes.length || level !== pending.lastRead) sliderWrites.delete(c);
         }
         return { level, limit, amplitude: value };
     };
@@ -149,30 +182,32 @@ function createTarget(t: Tile, c: Connection | null | undefined): AudioTarget | 
                 if (transient) {
                     // Solo never touches Discord's persisted volume. Queue the
                     // exact inverse on the same connection even on early stop.
-                    const raw = c.getLocalVolume!(t.ownerId);
+                    const raw = c.getLocalVolume(t.ownerId);
                     const value = native ? amplitude() : undefined;
                     if (!n) {
                         if (!Number.isFinite(raw) || raw <= 0 || (native && (value == null || !Number.isFinite(value) || value <= 0 || value > maxAmplitude))) return false;
-                        c.setLocalVolume!(t.ownerId, 0);
+                        c.setLocalVolume(t.ownerId, 0);
                         silent.set(c, { raw, amplitude: value, acknowledged: false });
                     } else {
                         const saved = silent.get(c);
-                        if (!saved || saved.amplitude !== value || (raw !== 0 && (saved.acknowledged || raw !== saved.raw))) return false;
-                        c.setLocalVolume!(t.ownerId, saved.raw);
+                        if (!saved || !matchesMute(c, saved, raw, value)) return false;
+                        c.setLocalVolume(t.ownerId, saved.raw);
                         silent.delete(c);
                     }
                 } else if (native) {
                     // Pair the same stream-scoped action and store. The
                     // connection getter may be capped at 2 indefinitely.
-                    actions!.setLocalVolume(t.ownerId, originalAmplitude ?? toAmplitude(n), "stream");
+                    actions.setLocalVolume(t.ownerId, originalAmplitude ?? toAmplitude(n), "stream");
                 } else {
-                    const raw = c.getLocalVolume!(t.ownerId);
+                    const raw = c.getLocalVolume(t.ownerId);
                     if (!Number.isFinite(raw) || raw < 0 || raw > 200) return false;
                     const scale = volumeScale(c, t.ownerId, raw, store);
-                    c.setLocalVolume!(t.ownerId, n / scale);
+                    c.setLocalVolume(t.ownerId, n / scale);
                     audioUnits.set(c, scale);
                 }
-                sliderWrites.delete(c);
+                // A temporary connection write doesn't supersede an in-flight
+                // Discord slider change, even across Restore mix and Solo.
+                if (!transient || !native) sliderWrites.delete(c);
                 return true;
             } catch { return false; }
         }
@@ -385,10 +420,18 @@ export function changeLevel(t: Tile, value?: number) {
     // Ignore only the unchanged pre-drag reading, briefly. A different
     // reading, a mute, a reconnect or the deadline ends the grace period.
     if (value != null && before !== channel.level) {
-        const stale = previous && previous.until > Date.now() ? previous.stale : new Set<number>();
+        const stale = previous?.stale ?? new Set<number>();
         stale.add(before);
         stale.delete(channel.level);
-        sliderWrites.set(channel.connection, { stale, level: channel.level, until: Date.now() + 650 });
+        const amplitudes = previous?.amplitudes ?? [];
+        if (channel.native) {
+            // Bound the queue even if the host stops acknowledging writes.
+            if (amplitudes.length >= 128) amplitudes.shift();
+            amplitudes.push(toAmplitude(channel.level));
+        }
+        sliderWrites.set(channel.connection, {
+            stale, level: channel.level, until: Date.now() + 650, amplitudes, lastRead: previous?.lastRead ?? before
+        });
     }
     defaultsApplied.add(channel.connection);
     trace("Stream level changed");
@@ -443,8 +486,11 @@ export function syncAudio(tiles: Tile[], force = false) {
         const channel = current.get(t.key);
         const saved = profile.volumes.find(v => v.owner === t.ownerId);
         if (!channel) {
-            if (saved && !audioWait.has(t.key)) audioWait.set(t.key, now + 10000);
-            if (saved && now < audioWait.get(t.key)!) waitingForAudio = true;
+            if (saved) {
+                const deadline = audioWait.get(t.key) ?? now + 10000;
+                audioWait.set(t.key, deadline);
+                if (now < deadline) waitingForAudio = true;
+            }
             continue;
         }
         audioWait.delete(t.key);
@@ -509,7 +555,10 @@ export function resetAudioLookup() {
     nextLookup = 0;
 }
 export function needsAudioPolling() {
-    return !!(temporary || waitingForAudio || deferredLevels.size || (profile.options.audio && profile.options.floating && tracked.size));
+    if (temporary || waitingForAudio || deferredLevels.size) return true;
+    if (!profile.options.audio || !profile.options.floating) return false;
+    for (const { tile } of tracked.values()) if (!tile.camera) return true;
+    return false;
 }
 export const volumeControls = {
     level(t: Tile) { return drag?.tile.key === t.key && drag.level != null ? drag.level : mixer.get(t.key)?.level; },

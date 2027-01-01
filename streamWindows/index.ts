@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// StreamWindows 1.3.2 for Vencord and Equicord. Userplugin for the Electron Discord desktop client.
+// StreamWindows 1.3.3 for Vencord and Equicord. Userplugin for the Electron Discord desktop client.
 
+import { Button } from "@components/Button";
 import definePlugin from "@utils/types";
 import { ApplicationStreamingStore, ChannelRTCStore, PopoutWindowStore, React, SelectedChannelStore, UserStore } from "@webpack/common";
 
@@ -10,20 +11,24 @@ import { hostSettings, settings } from "./profiles";
 import { enabled } from "./runtime";
 import { onPopoutRequest, onStreamWatch, onWindowChange } from "./windows";
 
+// Some desktop hosts omit platform. Preserve the desktop fallback there.
+function supportedClient() {
+    return IS_DISCORD_DESKTOP && (!navigator.platform || /^Win/.test(navigator.platform));
+}
+
 export default definePlugin({
     name: "StreamWindows",
     description: "Open screen shares and live cameras in separate windows, pin videos or arrange windows by monitor.",
     authors: [{ name: "StreamWindows", id: 0n }],
     tags: ["Media", "Utility"],
     settings: hostSettings,
-    settingsAboutComponent: () => React.createElement("button", {
-        type: "button", onClick: openManager,
-        style: { padding: "10px 16px", borderRadius: 8, background: "#a8b2ff", color: "#161932", fontWeight: 600, cursor: "pointer" }
-    }, "Open Stream Manager"),
+    settingsAboutComponent: () => supportedClient()
+        ? React.createElement(Button, { type: "button", onClick: openManager }, "Open Stream Manager")
+        : React.createElement("p", null, "StreamWindows requires Discord for Windows."),
     contextMenus: { "stream-context": patch, "user-context": patch },
     flux: {
         POPOUT_WINDOW_SET_ALWAYS_ON_TOP({ key, alwaysOnTop }: { key: string; alwaysOnTop: boolean; }) {
-            onPinRequest(key, alwaysOnTop);
+            if (enabled) onPinRequest(key, alwaysOnTop);
         },
         CALL_TILE_POPOUT_WINDOW_OPEN({ channelId, participantId }: { channelId: string; participantId: string; }) {
             if (enabled) onPopoutRequest(channelId, participantId);
@@ -35,6 +40,7 @@ export default definePlugin({
         }
     },
     start() {
+        if (enabled || !supportedClient()) return;
         startController();
         UserStore?.addChangeListener?.(onChange);
         ChannelRTCStore?.addChangeListener?.(onChange);
@@ -46,6 +52,7 @@ export default definePlugin({
         window.addEventListener("pageshow", resume);
     },
     stop() {
+        if (!enabled) return;
         UserStore?.removeChangeListener?.(onChange);
         ChannelRTCStore?.removeChangeListener?.(onChange);
         ApplicationStreamingStore?.removeChangeListener?.(onChange);

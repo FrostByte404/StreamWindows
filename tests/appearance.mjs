@@ -1,9 +1,9 @@
 // Optional real layout checks. The simulated call drives React and the popout;
 // Chromium measures the resulting DOM, native keyboard controls and hit targets.
 import assert from "node:assert/strict";
-import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
-import { resolve } from "node:path";
+import { basename, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import test from "node:test";
 import { call, share } from "./call.mjs";
@@ -1491,6 +1491,14 @@ test("Studio and Cinema design references · disconnected manager and fictional 
     const page = await freshPage(t, { viewport: { width: 1050, height: 1250 }, reducedMotion: "reduce" });
     await page.route("**/*", route => route.abort());
     const changes = [], checked = [];
+    const review = new Set((process.env.STREAMWINDOWS_REVIEW_SCREENS || "").split(",").map(s => s.trim()).filter(Boolean));
+    let captures;
+    if (review.size) {
+        const dist = fileURLToPath(new URL("../dist/", import.meta.url));
+        mkdirSync(dist, { recursive: true });
+        captures = mkdtempSync(resolve(dist, "design-review-"));
+        t.diagnostic("Fictional review captures in dist/" + basename(captures));
+    }
     const c = await call(t, { shares: [], audio: "discord" });
     // Match the original offline preview. Keep the shared mixed-DPI fixture intact.
     for (const [i, x] of [0, -1920, 1920].entries())
@@ -1502,6 +1510,7 @@ test("Studio and Cinema design references · disconnected manager and fictional 
     c.click("Streams");
     async function compare(name, actual, tolerance = 0) {
         checked.push(name + ".png");
+        if (review.delete(name)) writeFileSync(resolve(captures, name + ".png"), actual, { flag: "wx" });
         const reference = new URL("./design/" + name + ".png", import.meta.url);
         const expected = existsSync(reference) && readFileSync(reference);
         if (expected && expected.equals(actual)) return;
@@ -1652,6 +1661,7 @@ test("Studio and Cinema design references · disconnected manager and fictional 
         c.input(find("Assign stream"), owner);
     }
     await capture("layouts");
+    assert.deepEqual([...review], [], "Unknown STREAMWINDOWS_REVIEW_SCREENS names");
     assert.deepEqual(changes, [], "Manager design changed. Review the rendered images in dist/design-diffs.");
     assert.deepEqual(checked.sort(), readdirSync(new URL("./design/", import.meta.url)).filter(n => n.endsWith(".png")).sort(),
         "Every approved PNG must have a corresponding check");

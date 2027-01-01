@@ -22,7 +22,7 @@ export async function buildHarness(name, root, dir) {
     const native = join(plugin, "native.ts"), host = join(import.meta.dirname, "host.mjs");
     const shared = { "@shared/IpcEvents": src("shared/IpcEvents") };
     const mock = ["@webpack/common", "@webpack", "@api/Settings", "@api/ContextMenu",
-        "@api/Notifications", "@api/DataStore", "@components/ErrorBoundary"];
+        "@api/Notifications", "@api/DataStore", "@components/ErrorBoundary", "@components/Button"];
 
     // Bundle only the selected checkout's client code. Stub the private Discord
     // services and the generated native plugin registry at their import boundaries.

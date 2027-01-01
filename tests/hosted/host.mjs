@@ -5,6 +5,7 @@ import { dispatcher, fictionalCall, share } from "../fictional.mjs";
 
 export { React, ReactDOM, createRoot };
 export const { useState } = React;
+export const Button = "button";
 export const Modal = ({ children }) => children;
 export default Modal;
 export const Menu = { MenuItem: "div", MenuSeparator: "hr" };
@@ -23,6 +24,7 @@ export const { user: UserStore, channel: SelectedChannelStore, rtc: ChannelRTCSt
 export const { MediaEngineStore, findByProps } = engine;
 export const PopoutActions = undefined;
 export const showNotification = async ({ body }) => { state.notifications.push(body); };
+export const createStore = () => db;
 export const get = async key => db.get(key);
 export const update = async (key, fn) => db.set(key, structuredClone(fn(db.get(key))));
 

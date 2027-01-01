@@ -152,7 +152,9 @@ With the desktop helper or a successful **Find displays** scan, StreamWindows ch
 
 After an upgrade, quit Discord completely and relaunch it so the desktop helper loads. If fullscreen still won’t start, focus the popout first. In windowed mode the title bar stays available for dragging. Alt-click Maximize for normal maximization.
 
-Preferences and layouts stay in the client’s local settings and data store. Saved layouts include streamer IDs, window sizes, positions and pin states. Saved volume preferences include streamer IDs and levels. Discord handles video decoding and playback.
+StreamWindows saves your account profile and window history in a separate database on this device. These records can include participant and call IDs, positions, pins, layout names and stream levels. New records stay out of Equicord’s default settings sync. Discord handles video decoding and playback.
+
+After an upgrade, StreamWindows reads older data until you save a new copy on this device. It keeps the old records for recovery. If you enable client sync, it can include those older records, settings shown by the client and an account ID kept temporarily during settings recovery. Saving or forgetting a level on this device does not erase an older copy from another store or cloud backup. Export any layouts you want to transfer before changing devices.
 
 ## Updates and diagnostics
 

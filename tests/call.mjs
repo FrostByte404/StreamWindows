@@ -117,6 +117,7 @@ export async function call(t, { shares = ["11"], cameras = [], audio = "gain", h
         definePluginSettings: opts => ({ store: Object.fromEntries(Object.entries(opts).map(([k, v]) => [k, v.default])) }),
         findGroupChildrenByChildId: (id, list) => list.find(x => x.props.id === id),
         showNotification: async ({ body }) => { state.notifications.push(body); },
+        createStore: () => db,
         get: async key => db.get(key),
         update: async (key, fn) => db.set(key, structuredClone(fn(db.get(key)))),
         UserStore: user, SelectedChannelStore: channel, ChannelRTCStore: rtc, ApplicationStreamingStore: streaming,
@@ -125,7 +126,7 @@ export async function call(t, { shares = ["11"], cameras = [], audio = "gain", h
     };
     const module = { exports: {} };
     renderer.runInNewContext({
-        module, window: main, document: doc, navigator: { platform: "Win32" }, IS_DISCORD_DESKTOP: true,
+        module, structuredClone, window: main, document: doc, navigator: { platform: "Win32" }, IS_DISCORD_DESKTOP: true,
         VencordNative: { pluginHelpers: { StreamWindows: helper ? desk.helper : undefined } },
         ...Object.fromEntries(["Element", "HTMLElement", "DocumentFragment", "MutationObserver"].map(k => [k, main[k]])),
         Date: class extends Date { static now() { return 1_800_000_000_000 + clock.now(); } },
@@ -133,6 +134,7 @@ export async function call(t, { shares = ["11"], cameras = [], audio = "gain", h
         require(name) {
             if (name === "react/jsx-runtime") return dom(name);
             if (name === "@utils/types") return { __esModule: true, default: p => p, OptionType: { BOOLEAN: 1 } };
+            if (name === "@components/Button") return { Button: "button" };
             if (name === "@components/ErrorBoundary") return ({ children }) => children;
             if (["@webpack/common", "@webpack", "@api/Settings", "@api/ContextMenu", "@api/Notifications", "@api/DataStore"].includes(name)) return api;
             throw Error("Unexpected renderer import " + name);

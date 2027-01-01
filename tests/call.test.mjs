@@ -4668,6 +4668,31 @@ test("simulated call · borderless drag handle stays available while native move
     styled(grip, false);
 });
 
+test("simulated call · snapshot-only helpers leave external fullscreen to Discord", async t => {
+    const c = await call(t);
+    delete c.desk.helper.fullscreen;
+    c.settings({ borderless: true });
+    await popAll(c);
+    const win = c.pop(screen);
+    win.setFullScreen(true);
+    await c.advance(2000);
+    assert.equal(launcher(win.doc).dataset.popout, "full");
+    const captured = c.key("Escape", win.doc.body);
+    await c.advance();
+    assert.equal(win.doc.fullscreenElement, null, "Escape started DOM fullscreen");
+    assert.equal(captured, false);
+    assert.equal(c.key("F11", win.doc.body), false);
+    c.click("Exit fullscreen", c.card(screen));
+    await c.advance();
+    assert.equal(win.doc.fullscreenElement, null);
+    assert.equal(win.full, true);
+    win.setFullScreen(false);
+    await c.advance(2000);
+    c.click("Fullscreen", c.card(screen));
+    await c.advance();
+    assert.ok(win.doc.fullscreenElement, "Ordinary DOM fallback is still available");
+});
+
 for (const borderless of [false, true]) test("simulated call · fullscreen ownership, re-entry and Escape, borderless=" + borderless, async t => {
     const c = await call(t, { shares: three });
     c.settings({ borderless, compactBar: true, floating: false });
@@ -4786,6 +4811,30 @@ test("regression131 · crossing either windowed bar survives a portal repair and
             assert.equal(win.w.getComputedStyle(bar(win).querySelector("button")).pointerEvents, "none");
         }
     }
+});
+
+test("simulated call · controls lost during a settings change release their listeners and remount once", async t => {
+    const c = await call(t);
+    c.settings({ floating: true });
+    await popAll(c);
+    const win = c.pop(screen), host = win.doc.getElementById("app-mount");
+    const original = bar(win);
+    const discarded = original.closest(".vc-sw-layer");
+    win.doc.createDocumentFragment().append(discarded);
+    await c.advance(600);
+    assert.equal(discarded.childElementCount, 0, "The old layer retained its controls");
+    assert.equal(host.querySelectorAll(".vc-sw-layer").length, 1);
+    c.pointer(win.doc.body, "pointermove", { clientX: 20, clientY: win.w.innerHeight - 8 });
+    assert.equal(bar(win).dataset.visible, "true");
+    assert.equal(original.dataset.visible, "false");
+    bar(win).remove();
+    c.settings({ floating: false });
+    await c.advance(600);
+    assert.equal(host.querySelectorAll(".vc-sw-layer").length, 1);
+    assert.ok(launcher(host));
+    assert.equal(bar(win), null);
+    launcher(host).remove();
+    c.stop();
 });
 
 test("regression131 · React can withdraw the portal without leaving a ghost layer", async t => {
@@ -5026,6 +5075,64 @@ for (const audio of ["discord", "percent", "gain"]) test("simulated call · audi
     c.stop();
     assert.equal(peer.raw, 37 / unit);
     assert.equal(other.raw, raw);
+});
+
+for (const scenario of ["stop", "manual", "repeat", "rounded", "slow", "ordered", "partial", "reverse"]) test("Tear · delayed Discord volume during Solo · " + scenario, async t => {
+    const c = await call(t, { shares: ["11", "12"], audio: "discord" });
+    const { live, writes } = c.engine;
+    const peer = live.get("12");
+    c.settings({ audio: true });
+    await c.advance();
+    peer.stale = true;
+    const multiple = ["ordered", "partial", "reverse"].includes(scenario);
+    if (multiple) drag(c, c.card(share("12")).querySelector('input[type="range"]'), 70);
+    drag(c, c.card(share("12")).querySelector('input[type="range"]'), scenario === "reverse" ? 100 : 44);
+    peer.stale = false;
+    // The connection applies the new level before the store publishes it.
+    const amplitude = writes.at(-1).volume;
+    assert.ok(amplitude > 0 && amplitude <= peer.amplitude);
+    const adjusted = amplitude / 100;
+    peer.raw = adjusted;
+    if (scenario === "partial") {
+        peer.amplitude = Math.round(writes[0].volume);
+        c.streaming.emit();
+        await c.advance(350);
+    }
+    await c.advance(scenario === "slow" ? 1000 : 50);
+    c.click("Solo", c.card(screen));
+    assert.equal(peer.raw, 0);
+    if (scenario === "repeat") {
+        c.click("Restore mix");
+        assert.equal(peer.raw, adjusted);
+        c.click("Solo", c.card(screen));
+        assert.equal(peer.raw, 0);
+    }
+    if (scenario === "ordered" || scenario === "reverse") {
+        peer.amplitude = writes[0].volume;
+        c.streaming.emit();
+        await c.advance(350);
+        counts(c, { temporaryMix: true });
+    }
+    peer.amplitude = scenario === "rounded" ? Math.round(amplitude) : amplitude;
+    c.streaming.emit();
+    await c.advance(2000);
+    counts(c, { temporaryMix: true });
+    assert.equal(peer.raw, 0);
+    const manual = scenario === "manual";
+    if (manual) {
+        peer.amplitude = 37;
+        peer.raw = 0.37;
+        c.streaming.emit();
+        await c.advance(2000);
+        counts(c, { temporaryMix: false });
+    }
+    c.stop();
+    assert.equal(peer.raw, manual ? 0.37 : adjusted);
+    const expected = [amplitude, 0];
+    if (multiple) expected.unshift(writes[0].volume);
+    if (scenario === "repeat") expected.push(adjusted, 0);
+    if (!manual) expected.push(adjusted);
+    assert.deepEqual(writes.map(w => w.volume), expected);
 });
 
 test("simulated call · boosted Discord readings keep both sliders on the same capped connection", async t => {
@@ -5882,6 +5989,40 @@ test("simulated call · the design table edits a draft in percentages without mo
     c.click("Save layout");
     assert.equal(c.report().layouts, 1);
     assert.deepEqual([screen, camera].map(id => c.pop(id).getBounds()), original);
+});
+
+test("Tear · editing one slot after a resolution change keeps the layout portable on one display", async t => {
+    const c = await call(t);
+    c.displays.splice(0, c.displays.length, display(70, 0, 0, [1920, 1080], 1));
+    c.click("Find displays");
+    await c.advance(1100);
+    c.click("Layouts");
+    c.click("Design layout");
+    c.input(layoutField(c, "Design name"), "Pair");
+    c.input(layoutField(c, "Template for display 1"), "Side by side");
+    c.input(layoutField(c, "Selected slot"), "1");
+    c.click("Pin", manager(c).querySelector(".vc-sw-assignment"));
+    c.input(layoutField(c, "Selected slot"), "0");
+    c.displays[0] = display(70, 0, 0, [2560, 1440], 1);
+    c.click("Find displays");
+    await c.advance(1100);
+    const width = manager(c).querySelectorAll(".vc-sw-dimensions input")[2];
+    assert.equal(width.valueAsNumber, 1280);
+    width.focus();
+    c.input(width, "1260");
+    c.key("Enter", width);
+    c.click("Save layout");
+    c.click("Export");
+    const code = layoutField(c, "Layout JSON").value;
+    const { windows } = JSON.parse(code);
+    assert.deepEqual(windows.map(w => w.display), [0, 0]);
+    assert.deepEqual(windows.map(w => w.pin), [false, true]);
+    assert.equal(windows[0].width, 1260 / 2560);
+    c.click("Back");
+    c.click("Import");
+    c.input(layoutField(c, "Layout JSON"), code);
+    c.click("Preview import");
+    assert.ok(layoutField(c, "Design name"), layoutStatus(c));
 });
 
 test("simulated call · the design table clamps tiny slots and discards only the editor", async t => {

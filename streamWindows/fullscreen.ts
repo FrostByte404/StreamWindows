@@ -40,6 +40,7 @@ export function attachBorderless(w: Window) {
         }
     }
     function handleToggle(e: Event) {
+        if (!doc.fullscreenElement && nativeWindows.get(w)?.full && !desktop()?.fullscreen) return;
         e.preventDefault();
         e.stopImmediatePropagation();
         void toggleFullscreen();
@@ -86,7 +87,7 @@ export function attachBorderless(w: Window) {
 export function releaseFullscreen(w: Window, doc: Document) {
     const target = nativeWindows.get(w);
     if (nativeOwned.delete(w) && target?.full)
-        void desktop()?.fullscreen(target.key, target.id, false).catch(() => {});
+        void desktop()?.fullscreen?.(target.key, target.id, false).catch(() => {});
     nativeWindows.delete(w);
     if (domOwned.has(w) && liveDocument(w) === doc && domOwned.get(w) === doc.fullscreenElement)
         void doc.exitFullscreen().catch(() => {});
@@ -115,7 +116,9 @@ export async function fullscreen(w: Window, local = false) {
         if (!local) return feedback("Window size restored.");
     }
     const api = desktop();
-    if (api && (!local || nativeWindows.get(w)?.full)) {
+    if (nativeWindows.get(w)?.full && !api?.fullscreen)
+        return feedback("Use the popout’s own fullscreen control to leave fullscreen.");
+    if (api?.fullscreen && (!local || nativeWindows.get(w)?.full)) {
         if (!nativeWindows.has(w)) await scanDesktop(true);
         if (!current() || transitioning.has(w)) return;
         const target = nativeWindows.get(w);

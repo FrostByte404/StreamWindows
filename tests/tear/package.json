@@ -1,0 +1,12 @@
+{
+  "name": "streamwindows-tear",
+  "private": true,
+  "scripts": {
+    "test:tear": "set \"PATH=%CD%\\node_modules\\@oven\\bun-windows-x64\\bin;%PATH%\" && tear test"
+  },
+  "devDependencies": {
+    "@anomaly/tear": "0.4.0",
+    "@oven/bun-windows-x64": "1.5.0",
+    "esbuild": "0.28.2"
+  }
+}
