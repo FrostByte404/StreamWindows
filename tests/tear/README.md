@@ -4,18 +4,36 @@ These small [Tear](https://raw.githubusercontent.com/anomalyco/tear/dev/skills/t
 
 ## Run on Windows x64
 
-From this directory, with Node 24 and npm available, install the pinned test dependencies once and run the seven models. The npm script puts the local Bun binary on PATH for Tear.
+From this directory, with Node 24 and npm available, install the pinned test dependencies once and run the eight models. The npm script puts the local Bun binary on PATH for Tear.
 
 ```powershell
 npm ci --ignore-scripts
 npm run test:tear -- --runs 200 --seed 42
 ```
 
-All seven models should pass. For a longer search, run `npm run test:tear -- --runs 1000 --max-steps 20 --seed 2137`. The two additional regressions reproduced on `329d168`. The original unpatched revisions `03ae537` and `f41aa22` failed three models with seed 42. The cases below describe the original failures. Each historical replay should now exit 0, including the five-step case found while testing the fix.
+All eight models should pass. For a longer search, run `npm run test:tear -- --runs 1000 --max-steps 20 --seed 2137`. The two additional regressions reproduced on `329d168`. The original unpatched revisions `03ae537` and `f41aa22` failed three models with seed 42. The cases below describe the original failures. The earlier replays for the original seven models should exit 0, including the five-step case found while testing the fix.
+
+## Remembered split on reopening
+
+[remember-split.tear.ts](remember-split.tear.ts) uses a share and camera from the same fictional participant. It applies **Side by side** with **Remember each call** on, returns the pair, then reopens it. After six simulated seconds, `remembered-pair-flush` checks both painted halves of a 1024 × 720 work area.
+
+The default model uses the fixture’s immediate desktop reply. Run `test:remember` as well when changing window placement. It delays the desktop reply until after the saved positions arrive. The share can still show the opener or already show its centered frame when that reply arrives. All three replays should restore two 512 × 720 halves. The delays control event order and do not measure Discord latency.
+
+On `b4a6cb5` and `d0c3bd0`, the share briefly reported the off-center main window’s bounds between its initial origin and its centered frame. StreamWindows skipped the left half and left the share at (251, 190), sized 522 × 341, matching the [hosted Vencord failure](https://github.com/FrostByte404/StreamWindows/actions/runs/53232405612/job/164848303186). The camera restored to the right half. The control skips that intermediate reading.
+
+```powershell
+npm run test:remember -- --runs 200 --seed 42
+# Off-center opener reading, then centered frame
+npm run test:remember -- --test remember-split --replay tpbt1_VFBCVAEBF5wjsGWDy3sDAAABAAAAAAAAAQAAAAAAAAIAAAAARFAR3A --twice
+# Centered frame published before the desktop reply
+npm run test:remember -- --test remember-split --replay tpbt1_VFBCVAEDKF0RD4F5daIDAAABAAAAAAAAAQAAAAAAAgMAAAAAN9FiDw --twice
+# Direct transition to the centered frame
+npm run test:remember -- --test remember-split --replay tpbt1_VFBCVAEDAAAAAAAAACoDAAABAAAAAAAAAQAAAAAAAQIAAAAAOPjl7w --twice
+```
 
 ## Live event replays for b4a6cb5
 
-The standard suite above preserves the original seven models and their replay tokens. Also run the following command when changing Solo or window placement. It selects two additional scenarios in the same hosts. Both reproduced on `b4a6cb5`. The capture suite and all four individual replays below should now pass.
+The standard suite above runs eight default models. Also run the following command when changing Solo or window placement. It selects two additional scenarios in the same hosts. Both reproduced on `b4a6cb5`. The capture suite and all four individual replays below should now pass.
 
 ```powershell
 npm run test:captures -- --runs 20 --seed 42

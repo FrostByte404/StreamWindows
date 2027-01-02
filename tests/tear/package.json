@@ -3,6 +3,7 @@
   "private": true,
   "scripts": {
     "test:tear": "set \"PATH=%CD%\\node_modules\\@oven\\bun-windows-x64\\bin;%PATH%\" && tear test",
+    "test:remember": "set \"SW_REMEMBER_REPRO=1\" && npm run test:tear -- remember-split.tear.ts",
     "test:captures": "set \"SW_CAPTURE=1\" && npm run test:tear -- solo-live.tear.ts restore-origin.tear.ts"
   },
   "devDependencies": {

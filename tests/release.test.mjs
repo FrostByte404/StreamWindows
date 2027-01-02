@@ -280,19 +280,21 @@ test("prepare and pin use a tagged fixture, preserve upgrade hashes and reject u
     assert.equal(installer.snapshotAction("1.3.2-stable"), "snapshot132");
     assert.equal(installer.snapshotAction("1.3.3-rc1"), "snapshot133rc1");
     assert.equal(installer.snapshotAction("1.3.3-rc2"), "snapshot133rc2");
+    assert.equal(installer.snapshotAction("1.3.3-rc3"), "snapshot133rc3");
     assert.equal(JSON.parse(at("release.json")).fixtures.RELEASE132, "03ae53715cd2af9accc41d4ae0de8a278da7acee");
     assert.equal(JSON.parse(at("release.json")).fixtures.TEST132, "e19d6e0fbe5b970c23f330083f41bc13099dcc46");
     assert.equal(JSON.parse(at("release.json")).fixtures.TEST133, "329d1685b31179018fd8c3c9fe1b6a41005d9c7e");
     assert.equal(JSON.parse(at("release.json")).fixtures.TEST133B, "b4a6cb5299b07eb3ee5c216edb4bc5f37a9c6a74");
+    assert.equal(JSON.parse(at("release.json")).fixtures.TEST133C, "d0c3bd002bea8a911c80c47177eeb38ac9cfc801");
     const nextMarker = next.replaceAll(".", "") + "_RELEASE";
     assert.ok(at("streamWindows/native.ts").includes('"SW_NATIVE_' + nextMarker + '"'));
     assert.ok(at("streamWindows/diagnostics.ts").includes('"SW_RENDERER_' + nextMarker + '"'));
-    // Preparing a later version must preserve all three 1.3.3 desktop builds.
+    // Preparing a later version must preserve all four 1.3.3 desktop builds.
     const dist = join(dir, "dist");
     mkdirSync(dist);
     const controls = "data-sw-idle vc-stream-windows-grip vc-stream-windows-manager alignStreamWindowEdges " +
         "vc-sw-standby data-layout-sheet vc-sw-layouts data-sw-page vc-sw-settings-dialog vc-sw-tile-hint data-sw-preview-fps vc-sw-control-strip";
-    for (const [suffix, action] of [["", "snapshot133rc1"], ["_2", "snapshot133rc2"], ["_3", "snapshot133"]]) {
+    for (const [suffix, action] of [["", "snapshot133rc1"], ["_2", "snapshot133rc2"], ["_3", "snapshot133rc3"], ["_4", "snapshot133"]]) {
         const marker = "133_RELEASE" + suffix;
         writeFileSync(join(dist, "renderer.js"), "StreamWindows 1.3.3 SW_RENDERER_" + marker + " " + controls);
         writeFileSync(join(dist, "patcher.js"), "SW_NATIVE_" + marker + " alignStreamWindowEdges");

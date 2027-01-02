@@ -3401,6 +3401,95 @@ for (const remember of [false, true]) test("regression131 · Electron 44 reopens
     assert.ok(group.windows.every(win => !win.resizes.length), "No forwarded frame margins");
 });
 
+for (const [action, scanDelay, manualFrame, openerDelay = 40] of [
+    ["immediate scan", 0], ["reply during opener", 1], ["reply after centering", 350],
+    ["return after restore", 0], ["return while waiting", 2000],
+    ["slow publication", 1], ["covered until placement", 1],
+    ["drag", 350, [429, 90, 522, 341]], ["resize", 350, [251, 190, 522, 411]],
+    ["drag at reply", 350, [429, 90, 522, 341]], ["resize at reply", 350, [251, 190, 522, 411]],
+    ["drag at reply", 350, [429, 90, 522, 341], 180], ["resize at reply", 350, [251, 190, 522, 411], 180]
+]) {
+    test(`Electron 44 · remembered split through an off-center opener at ${openerDelay} ms, ${action}`, async t => {
+        const group = await groupCall(t, 2, { monitor: display(70, 0, 0, [1024, 720], 1) });
+        const { c, frames } = group;
+        const opener = { screenX: 96, screenY: 72, outerWidth: 728, outerHeight: 468 };
+        Object.assign(c.desk.main, opener);
+        c.settings({ remember: true });
+        applyTemplate(c, "Side by side");
+        await c.advance(6400);
+        const halves = [[0, 0, 512, 720], [512, 0, 512, 720]];
+        assert.deepEqual(frames(), halves);
+        c.click("Return all");
+        await c.advance(800);
+
+        // Only the first renderer briefly reports the opener. The second
+        // goes straight from the origin to its actual frame on the same scan.
+        const open = c.desk.open;
+        c.desk.open = (key, destination) => {
+            const win = open(key, destination);
+            win.setBounds({ x: 252, y: 190, width: 520, height: 340 });
+            Object.assign(win.w, { screenX: 0, screenY: 0, outerWidth: 520, outerHeight: 340 });
+            if (key === windowKey(screen)) win.w.setTimeout(() => Object.assign(win.w, opener), openerDelay);
+            if (key !== windowKey(screen) || action !== "covered until placement")
+                win.w.setTimeout(() => win.setBounds(win.getBounds()), action === "slow publication" ? 750 : 250);
+            return win;
+        };
+        // Hold the reply, not the native measurement. Chromium can publish
+        // its centered frame or a user change while the sample is in flight.
+        const snapshot = c.desk.helper.snapshot;
+        let requested = false, firstReplyX;
+        if (scanDelay) c.desk.helper.snapshot = async (...args) => {
+            const result = await snapshot(...args);
+            if (args[0].includes(windowKey(screen)) && firstReplyX === undefined) {
+                requested = true;
+                await new Promise(resolve => c.desk.main.setTimeout(resolve, scanDelay));
+                const win = c.pop(screen);
+                if (action === "drag at reply") win.dragTo(430, 90);
+                if (action === "resize at reply") win.setBounds({ ...win.getBounds(), height: 410 });
+                firstReplyX ??= win.w.screenX;
+            } else if (action === "covered until placement")
+                await new Promise(resolve => c.desk.main.setTimeout(resolve, 500));
+            return result;
+        };
+        c.click("Pop out all");
+        await c.advance(200);
+        const first = group.windows[0];
+        assert.equal(first.w.screenX, opener.screenX, "The renderer should expose the off-center opener");
+        if (scanDelay) {
+            assert.ok(requested, "The native sample should already be in flight");
+            assert.equal(firstReplyX, scanDelay > 200 ? undefined : opener.screenX);
+        }
+        if (action === "drag") first.dragTo(430, 90);
+        if (action === "resize") first.setBounds({ ...first.getBounds(), height: 410 });
+        if (action.startsWith("return")) {
+            // Returning before the native reply must not save startup bounds over the split.
+            await c.advance(1100);
+            if (scanDelay) {
+                assert.equal(firstReplyX, undefined);
+                assert.deepEqual(frames()[0], [251, 190, 522, 341]);
+            } else assert.deepEqual(frames(), halves);
+            c.click("Return all");
+            await c.advance(1000);
+            assert.equal(c.windows.size, 0);
+            c.desk.open = open;
+            c.desk.helper.snapshot = snapshot;
+            c.click("Pop out all");
+        }
+        await c.advance(5800);
+        if (scanDelay === 350) assert.equal(firstReplyX, action.startsWith("drag") ? 422 : 244);
+        assert.deepEqual(frames(), [manualFrame ?? halves[0], halves[1]]);
+        if (action === "slow publication" || action === "covered until placement") {
+            c.click("Return all");
+            await c.advance(800);
+            c.desk.open = open;
+            c.desk.helper.snapshot = snapshot;
+            c.click("Pop out all");
+            await c.advance(6000);
+            assert.deepEqual(frames(), halves);
+        }
+    });
+}
+
 test("Open on · delayed clamped frame beside a negative-origin display", async t => {
     const c = await call(t);
     c.settings({ autoTile: false, remember: false });
@@ -3421,12 +3510,12 @@ test("Open on · delayed clamped frame beside a negative-origin display", async 
     assert.ok(c.pop(screen).getBounds().x >= 1921, "Selected display should win");
 });
 
-for (const { remember = false, delay = 250, clamped, priorDrift = 0, mixed = false } of [
-    {}, { remember: true }, { clamped: true }, { clamped: true, delay: 40 },
+for (const { remember = false, origin, delay = 250, clamped, priorDrift = 0, mixed = false } of [
+    {}, { remember: true }, { remember: true, origin: true }, { clamped: true }, { clamped: true, delay: 40 },
     { clamped: true, delay: 40, priorDrift: 8 }, { clamped: true, delay: 40, priorDrift: 16 },
     { clamped: true, delay: 40, mixed: true }
 ]) for (const dragAt of priorDrift || mixed ? [0] : [0, 40, 200, 365]) {
-    const opening = clamped ? "clamped at " + delay + " ms" : "Remember=" + remember;
+    const opening = clamped ? "clamped at " + delay + " ms" : origin ? "remember from origin" : "Remember=" + remember;
     const action = mixed ? "early and late pair" : priorDrift ? "prior drift of " + priorDrift + " px"
         : dragAt === 365 ? "bottom resize" : dragAt ? "drag at " + dragAt + " ms" : "stable";
     test("Electron 44 · delayed renderer on reopen, " + opening + ", " + action, async t => {
@@ -3454,7 +3543,7 @@ for (const { remember = false, delay = 250, clamped, priorDrift = 0, mixed = fal
         // The left display can clamp the opening frame against x=0. Publish
         // the restored frame either before or after the first native scan.
         let placeholder = { screenX: 0, screenY: 0, outerWidth: 520, outerHeight: 340 };
-        if (remember) placeholder = opener;
+        if (remember && !origin) placeholder = opener;
         if (clamped) placeholder = { screenX: -1278, screenY: 0, outerWidth: 1278, outerHeight: 1391 };
         c.desk.open = (key, destination) => {
             const win = open(key, destination);
@@ -3464,6 +3553,7 @@ for (const { remember = false, delay = 250, clamped, priorDrift = 0, mixed = fal
             win.w.setTimeout(() => win.setBounds(win.getBounds()), publish);
             return win;
         };
+        const measured = origin && delayFirstMeasurement(c, 2, 1);
         assert.ok(c.key("KeyP"));
         const elapsed = Math.min(dragAt || 200, 200);
         await c.advance(elapsed);
@@ -3476,9 +3566,18 @@ for (const { remember = false, delay = 250, clamped, priorDrift = 0, mixed = fal
             first.setBounds({ ...first.getBounds(), height: 900 });
         } else if (dragAt) first.dragTo(430, 90);
         await c.advance(6400);
+        measured?.();
         if (dragAt === 365) assert.equal(first.getBounds().height, 900);
         else if (dragAt) assert.deepEqual(frames()[0], [429, 90, 1280, 1392]);
         else assert.deepEqual(frames(), halves);
+        if (origin && !dragAt) {
+            assert.ok(c.key("KeyR"));
+            await c.advance(800);
+            c.desk.open = open;
+            assert.ok(c.key("KeyP"));
+            await c.advance(6000);
+            assert.deepEqual(frames(), halves);
+        }
     });
 }
 

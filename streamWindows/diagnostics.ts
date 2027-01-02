@@ -81,7 +81,7 @@ type Activity = {
 export function diagnosticReport(activity: Activity) {
     return JSON.stringify({
         compatibility: { unavailable: health() },
-        version, build: "SW_RENDERER_133_RELEASE_3", platform: /^Win/.test(navigator.platform) ? "Windows" : "Other",
+        version, build: "SW_RENDERER_133_RELEASE_4", platform: /^Win/.test(navigator.platform) ? "Windows" : "Other",
         ...activity, ...layerCounts(),
         button: profile.options.button, floating: profile.options.floating,
         layouts: profile.presets.length, streamerDefaults: profile.friends.length,

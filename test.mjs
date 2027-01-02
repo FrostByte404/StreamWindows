@@ -2638,7 +2638,7 @@ componentTest("v1.3.3 reports the release version in the manager and diagnostics
     click("Preview report");
     const data = JSON.parse(manager().find(el => el.type === "textarea").props.value);
     assert.equal(data.version, "1.3.3");
-    assert.equal(data.build, "SW_RENDERER_133_RELEASE_3");
+    assert.equal(data.build, "SW_RENDERER_133_RELEASE_4");
     assert.ok(!("testBuild" in data));
     selectSetting(manager, "Windows"); click("Find displays"); await settled();
     assert.match(manager().find(el => el.type === "footer").props.children, /display|screen/i);
@@ -2864,9 +2864,9 @@ test("the minified plugin has no import cycles and survives repeated open, tile 
     }
     for(const path of Object.keys(inputs)) visit(path);
     const renderer=outputFiles[0].text;
-    for(const marker of ["SW_RENDERER_133_RELEASE_3","data-sw-idle","StreamWindows 1.3.3","vc-stream-windows-grip","vc-stream-windows-manager","vc-sw-standby"])
+    for(const marker of ["SW_RENDERER_133_RELEASE_4","data-sw-idle","StreamWindows 1.3.3","vc-stream-windows-grip","vc-stream-windows-manager","vc-sw-standby"])
         assert.ok(renderer.includes(marker),marker);
-    assert.ok(build("native.ts").outputFiles[0].text.includes("SW_NATIVE_133_RELEASE_3"));
+    assert.ok(build("native.ts").outputFiles[0].text.includes("SW_NATIVE_133_RELEASE_4"));
     const f=fixture(false,new Map(),"Win32",undefined,renderer);
     await settled(); f.flush();
     const button = f.plugin.settingsAboutComponent();
@@ -3456,8 +3456,8 @@ test("plugin entry delegates to focused modules and reports the current build",(
     const manifest=readFileSync(new URL("plugin-files.txt",import.meta.url),"utf8").trim().split(/\r?\n/);
     for(const name of ["windows","displays","fullscreen","audio","profiles","shortcuts","diagnostics"])
         assert.ok(manifest.includes(name+".ts"),name);
-    assert.match(read("diagnostics.ts"),/SW_RENDERER_133_RELEASE_3/);
-    assert.match(read("native.ts"),/SW_NATIVE_133_RELEASE_3/);
+    assert.match(read("diagnostics.ts"),/SW_RENDERER_133_RELEASE_4/);
+    assert.match(read("native.ts"),/SW_NATIVE_133_RELEASE_4/);
 });
 
 test("Return all covers a missing share before and after refresh, but only its original window",async()=>{

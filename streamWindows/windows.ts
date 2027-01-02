@@ -9,7 +9,7 @@ import { type Area, focusAreas, grid, sameArea, type Slot, slotOwner, templateSp
 import { account, currentAccount, deviceStore, generation, profile, readDevice, ready, settings } from "./profiles";
 import { cancelLater, enabled, failures, feedback, invalidate, later, managerKey, notify, resetPulse, safely, scheduleSync } from "./runtime";
 import { voiceChannel, watched } from "./video";
-import { bounds, desktop, detached, dispatch, firstBounds, getWindow, initialized, type LayoutRequest, liveDocument, nativeWindows, type Opening, participant, pending, pinned, planned, poppedOut, rendererBounds, returning, stalePopouts, storedWindow, titleVisible, tracked, windowArea, workArea } from "./windowState";
+import { bounds, desktop, detached, dispatch, firstBounds, getWindow, initialized, type LayoutRequest, liveDocument, nativeWindows, type Opening, participant, pending, pinned, planned, poppedOut, rendererBounds, returning, stalePopouts, storedWindow, titleVisible, tracked, windowArea, type WindowMeasurement, workArea } from "./windowState";
 
 let layoutTimer: number | undefined;
 let tilingSerial = 0;
@@ -34,6 +34,29 @@ function openingPlaceholder(area: Area) {
     return provisional(area) || (area.left === -area.width && workArea(window.screen).left < 0);
 }
 
+// A height-only resize can arrive between the last scan and Apply.
+// The bottom resize margin should match the side margin.
+function publishedFrame(state: WindowMeasurement, now: Area) {
+    if (!state.area) return false;
+    const side = state.area.left - now.left;
+    const bottom = now.height - state.area.height;
+    return now.top === state.area.top && Math.abs(bottom - side) <= 2 && resizeFrame({ ...state, observed: now });
+}
+
+function confirmedOpener(w: Window, requested: Area) {
+    const first = firstBounds.get(w)?.native, state = nativeWindows.get(w);
+    if (!first?.area || !state?.area || first.id !== state.id || !sameArea(first.area, state.area)) return false;
+    if (!sameArea(state.observed, rendererBounds(w))) return false;
+    // Two matching native samples across publication also confirm a restored,
+    // off-center frame. A covered renderer may stay provisional until placement.
+    if (first !== state && provisional(first.observed)) {
+        if (sameArea(state.observed, requested) || sameArea(state.observed, rendererBounds(window))) return true;
+    } else if (!centeredOpening(w) || Math.abs(state.area.width - requested.width) > 2
+        || Math.abs(state.area.height - requested.height) > 2) return false;
+    // Never pair an older native reading with a drag or resize at reply time.
+    return sameArea(state.area, state.observed) || publishedFrame(state, state.observed);
+}
+
 function unchangedOpening(w: Window, before: Area, moveOnly = false) {
     const now = rendererBounds(w);
     // A restored frame can be off center. Require a native sample while
@@ -44,35 +67,39 @@ function unchangedOpening(w: Window, before: Area, moveOnly = false) {
         const state = nativeWindows.get(w);
         if (state?.area && state.id === first.id && sameArea(first.area, state.area)) {
             if (openingPlaceholder(now)) return true;
-            // The bottom resize margin should match the side margin. A
-            // height-only resize can arrive between the last scan and Apply.
-            const side = state.area.left - now.left;
-            const bottom = now.height - state.area.height;
-            if (now.top === state.area.top && Math.abs(bottom - side) <= 2 && resizeFrame({ ...state, observed: now })) return true;
+            if (publishedFrame(state, now)) return true;
         } else if (!moveOnly) return false;
     }
     // An explicit display choice preserves the current size. A grid or
     // history restore would overwrite a resize, so allow only frame rounding.
     if (before.left === now.left && before.top === now.top)
         return moveOnly || (Math.abs(before.width - now.width) <= 2 && Math.abs(before.height - now.height) <= 2);
-    if (!provisional(before)) return false;
+    return provisional(before) && centeredOpening(w);
+}
+
+function centeredOpening(w: Window) {
     const screen = windowArea(w), frame = bounds(w);
     const centered = (height: number) => Math.abs(2 * (frame.top - screen.top) + height - screen.height) <= 1;
     return Math.abs(2 * (frame.left - screen.left) + frame.width - screen.width) <= 1
         && (centered(frame.height) || centered(w.innerHeight));
 }
 
+type MeasurementMode = "layout" | "display" | "history" | "opener";
+
 // Chromium can publish its real frame after the first native snapshot.
 // Pair it with a fresh sample before deriving the invisible resize margins.
-function refreshingFrame(w: Window, openingOnly = false) {
+function refreshingFrame(w: Window, mode?: MeasurementMode) {
     const state = nativeWindows.get(w);
     if (!state?.supportsStreamWindowSplit || !state.area) return false;
     // An established window may be mid-resize when Apply captures Undo.
     // Only delay an explicit layout for a provisional opening measurement.
-    if (openingOnly && !provisional(state.observed)) return false;
+    if (mode === "layout" && !provisional(state.observed)) return false;
     const now = rendererBounds(w);
     const placeholder = openingPlaceholder(now) && !sameArea(now, state.area);
-    if (!placeholder && sameArea(now, state.observed)) return false;
+    // For a covered opener, wait for a second sample instead of counting
+    // polls of the same in-flight request as separate measurements.
+    if (sameArea(now, state.observed) && (!placeholder
+        || (mode === "opener" && firstBounds.get(w)?.native !== state))) return false;
     void scanDesktop(true);
     return true;
 }
@@ -86,7 +113,7 @@ function watchWindow(tile: Tile, w: Window) {
     const custom = planned.get(tile.key);
     const directed = !custom && displayOpenings.get(tile.key);
     const first = !initialized.has(w);
-    let alive = true, historyReady = false;
+    let alive = true, historyReady = false, restoringSplit = false;
     if (ready) initialized.add(w);
     const friend = profile.options.profiles ? profile.friends.find(x => x.owner === slotOwner(tile)) : undefined;
     if (custom || (first && friend)) {
@@ -112,7 +139,7 @@ function watchWindow(tile: Tile, w: Window) {
     type Layout = Record<string, Area>;
     let initialLayout: Layout | undefined;
     const save = (force = false) => {
-        if (!remember || !historyReady || displayOpenings.has(tile.key) || w.closed || settings.store.autoTile || !movable(w)
+        if (!remember || !historyReady || restoringSplit || displayOpenings.has(tile.key) || w.closed || settings.store.autoTile || !movable(w)
             || displaced.has(w) || delayedWindows.has(w) || focusView?.originals.has(w)) return;
         const area = bounds(w);
         if (!valid(area) || area.left <= -30000 || area.top <= -30000) return;
@@ -141,19 +168,32 @@ function watchWindow(tile: Tile, w: Window) {
             if (!canRestore() || w.closed || fullScreen(w)) return;
             if (custom || !first || focusView?.originals.has(w)) return;
             const area = layout?.[tile.key];
-            if (!valid(area) || !unchangedOpening(w, original) || displaced.has(w) || placements.has(w) || moves.has(w)) return;
+            if (!valid(area) || displaced.has(w) || placements.has(w) || moves.has(w)) return;
+            const unchanged = unchangedOpening(w, original);
             // A saved template is a painted rectangle. Restoring it through
             // resizeTo/moveTo would add Chromium's invisible margins twice.
             const api = desktop();
             const screen = api?.split && monitors().find(s => templateSplit(s, area, !!api.dockCamera));
             if (screen) {
+                // Chromium may switch from the requested origin to the opener
+                // either before or after the history read. Check both at reply.
+                const pendingOrigin = original.left === 0 && original.top === 0
+                    && !firstBounds.get(w)?.native && provisional(rendererBounds(w));
+                if (!unchanged && !pendingOrigin) return;
+                // Neither a poll nor a close should replace the saved split
+                // with the opening frame while its measurement is pending.
+                restoringSplit = true;
+                const finish = () => { restoringSplit = false; };
                 afterFirstMeasurement([tile], ready => {
+                    finish();
+                    if (!canRestore() || !ready.length || focusView || displaced.has(w)) return;
+                    if (pendingOrigin && !confirmedOpener(w, original)) return;
                     const destination = currentDisplay(screen);
-                    if (canRestore() && ready.length && destination && !focusView && !displaced.has(w))
-                        placeTile(w, area, destination);
-                }, undefined, "history");
+                    if (destination) placeTile(w, area, destination);
+                }, finish, pendingOrigin ? "opener" : "history");
                 return;
             }
+            if (!unchanged) return;
             if (activeDisplayList() && !titleVisible(area, monitors()))
                 moveToDisplay(w, workArea(window.screen));
             else place(w, area);
@@ -678,7 +718,7 @@ export function openOnDisplay(tile: Tile, move: (w: Window, restore: () => void)
 // Discord can expose a popout before tracking starts. Guard each window
 // from its arrival, so a late member can join but a drag cancels the grid.
 export function afterFirstMeasurement(tiles: Tile[], arrange: (ready: Tile[], partial: boolean) => void,
-    cancelled?: () => void, mode: "layout" | "display" | "history" = "layout") {
+    cancelled?: () => void, mode: MeasurementMode = "layout") {
     const openingMove = mode === "display";
     const session = generation, serial = tilingSerial;
     const members = new Map(tiles.map(tile => [tile, pending.get(tile.key)]));
@@ -718,9 +758,12 @@ export function afterFirstMeasurement(tiles: Tile[], arrange: (ready: Tile[], pa
             if (!current) {
                 const doc = liveDocument(w), before = rendererBounds(w);
                 const placement = placements.get(w), move = moves.get(w);
-                observed.set(tile, { w, unchanged: () => liveDocument(w) === doc
-                    && (mode === "layout" && !provisional(before)
-                        ? sameArea(before, rendererBounds(w)) : unchangedOpening(w, before, openingMove))
+                const unchangedFrame = () => {
+                    if (mode === "layout" && !provisional(before)) return sameArea(before, rendererBounds(w));
+                    if (mode === "opener" && !firstBounds.get(w)?.native) return true;
+                    return unchangedOpening(w, before, openingMove);
+                };
+                observed.set(tile, { w, unchanged: () => liveDocument(w) === doc && unchangedFrame()
                     && placements.get(w) === placement && moves.get(w) === move });
             }
             const entry = tracked.get(tile.key);
@@ -728,7 +771,7 @@ export function afterFirstMeasurement(tiles: Tile[], arrange: (ready: Tile[], pa
         }
         if (opening && Date.now() < openDeadline) later(() => check(remaining), 100);
         else if (remaining && (ready.length < observed.size || awaitingFirstMeasurement()
-            || (frameRetries-- > 0 && ready.some(tile => refreshingFrame(observed.get(tile)!.w, mode === "layout")))))
+            || ((mode === "opener" || frameRetries-- > 0) && ready.some(tile => refreshingFrame(observed.get(tile)!.w, mode)))))
             later(() => check(remaining - 1), 100);
         // Never move an unmounted document. A single-slot Apply must fail,
         // but a manual grid can still arrange the other ready windows.

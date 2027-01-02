@@ -442,6 +442,12 @@ const candidate133b = new Map(candidate133)
     .set("windowState.ts", "932756c8168eba69a9f5c4984c3642ad60cc1d678f63f5be14534751c7db6db7")
     .set("displays.ts", "a5ca1324fe9304b0e3681f0cccef412bbbfc439100f73130adc846b46ad4baca")
     .set("diagnostics.ts", "55f40bd772a1c34ee73a17d938e7ac611ac7e2411994ec5a108db65a31524079");
+// d0c3bd0 changed Solo, popout placement and both build markers.
+const candidate133c = new Map(candidate133b)
+    .set("native.ts", "987871c6ad682a60a59e0767befe01ee84d6ccc8969de7938ed3e20fab34a819")
+    .set("audio.ts", "671563287f8e31c9568926c85b20e948ece935dbdd42331651d5c5dd269fdaf5")
+    .set("windows.ts", "eea84f7c7aa34d422be5fc258528d0f9383a34c1d9949d44e3d014d8487a1965")
+    .set("diagnostics.ts", "93cd0e0f2af55abb56c90bf9a40277383cc421007076367a622fe729d3e509e7");
 const preview112b = new Map([
     ["index.ts", "b5fa602ee0569b3621f904fa2148f9171aca405037f7e5a4ff8ee1745dc0dcf5"],
     ["layout.ts", "a112e736fa86299400c501f1e5fc0bba5dc5a3d49e1d0fba0f04a1e3942e34f9"],
@@ -575,6 +581,7 @@ export function canRestore(plugin) {
 }
 
 const releases = new Map([
+    ["1.3.3-rc3", candidate133c],
     ["1.3.3-rc2", candidate133b],
     ["1.3.3-rc1", candidate133],
     ["1.3.2-stable", shipped132],
@@ -847,7 +854,7 @@ const builds = [
     { label: "1.1.2-rc1", action: "snapshot112rc1", marker: "112_RELEASE", idle: false }
 ];
 // Revisions with the same version and controls need distinct markers on both halves.
-const revisions = new Map([["131", "_2"], ["132", "_2"], ["133rc2", "_2"], ["133", "_3"]]);
+const revisions = new Map([["131", "_2"], ["132", "_2"], ["133rc2", "_2"], ["133rc3", "_3"], ["133", "_4"]]);
 for (const label of [currentVersion, ...releases.keys()]) {
     const [version, suffix] = label.split("-");
     const id = version.replaceAll(".", "");
@@ -891,7 +898,7 @@ export function verifyRenderer(name, dist, action = "install") {
         bundle.includes("vc-sw-layouts"), bundle.includes("data-sw-page"), bundle.includes("vc-sw-settings-dialog"),
         bundle.includes("vc-sw-tile-hint"), bundle.includes("data-sw-preview-fps"), bundle.includes("vc-sw-control-strip")];
     const candidate = /^snapshot131rc(\d+)$/.exec(action);
-    const full = ["install", "snapshot131", "snapshot132rc1", "snapshot132", "snapshot133rc1", "snapshot133rc2", "snapshot133"].includes(action);
+    const full = ["install", "snapshot131", "snapshot132rc1", "snapshot132", "snapshot133rc1", "snapshot133rc2", "snapshot133rc3", "snapshot133"].includes(action);
     const stage = candidate ? Number(candidate[1]) - 1 : full ? features.length : -1;
     if (!grip || !manager || !new RegExp("StreamWindows " + version + "(?![.\\d])").test(bundle)
         || natives.size !== 1 || !natives.has("SW_NATIVE_" + build.marker)
