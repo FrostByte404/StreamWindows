@@ -59,7 +59,63 @@ function configuredLimit() {
 type VolumeUnits = "auto" | "percent" | "gain";
 type SliderWrite = { stale: Set<number>; level: number; until: number; amplitudes: number[]; lastRead: number; };
 
-type TemporaryMute = { raw: number; amplitude?: number; acknowledged: boolean; };
+type EngineWrites = { raw: number; scale: number; amplitudes: number[]; until: number; };
+type TemporaryMute = { raw: number; restore: number; amplitude?: number; acknowledged: boolean; };
+
+// The connection may round a double-precision setting to a float.
+function sameVolume(a: number, b: number) {
+    return Math.abs(a - b) <= Math.abs(b) * 1e-6;
+}
+
+// A boosted setting may reach the engine at full gain or at its cap.
+function matchesEngine(raw: number, amplitude: number, scale: number) {
+    return sameVolume(raw, amplitude / scale) || (amplitude > 200 && raw === 200 / scale);
+}
+
+// The settings store and the connection acknowledge the same drag independently.
+// Infer the raw units only from an agreeing pair before the first slider action.
+function queueEngineWrite(c: Connection, raw: number, value: number | undefined, target: number) {
+    let writes = engineWrites.get(c);
+    if (!writes) {
+        if (value == null || !Number.isFinite(value) || !Number.isFinite(raw) || raw <= 0) return;
+        const scale = matchesEngine(raw, value, 1) ? 1 : 100;
+        if (!matchesEngine(raw, value, scale)) return;
+        writes = { raw, scale, amplitudes: [], until: 0 };
+        engineWrites.set(c, writes);
+    }
+    if (writes.amplitudes.length >= 128) writes.amplitudes.shift();
+    writes.amplitudes.push(target);
+    writes.until = Date.now() + 3000;
+}
+
+function confirmedRaw(c: Connection, value?: number) {
+    const writes = engineWrites.get(c);
+    const last = writes?.amplitudes.at(-1);
+    if (!writes || Date.now() >= writes.until || last == null || (value !== last && value !== Math.round(last))) return;
+    // Preserve an observed boost when the drag returns to that setting.
+    // Never infer a raw restore above the cap from the store alone.
+    if (sameVolume(writes.raw, last / writes.scale)) return writes.raw;
+    return Math.min(200, last) / writes.scale;
+}
+
+function observeEngine(c: Connection, raw: number, muted = false) {
+    const writes = engineWrites.get(c);
+    if (!writes) return false;
+    if (Date.now() >= writes.until) {
+        engineWrites.delete(c);
+        return false;
+    }
+    // A drag can end back at its starting point. Only an intervening
+    // change (including our temporary zero) proves that value arrived.
+    if (!muted && raw === writes.raw) return false;
+    const index = writes.amplitudes.findIndex(n => matchesEngine(raw, n, writes.scale));
+    if (index < 0 || index === writes.amplitudes.length - 1) engineWrites.delete(c);
+    else {
+        writes.amplitudes.splice(0, index + 1);
+        writes.raw = raw;
+    }
+    return index >= 0;
+}
 
 // The stream store may acknowledge several steps of one drag in order, or
 // skip straight to its last value. Never accept an earlier step twice.
@@ -71,23 +127,34 @@ function acknowledge(write: SliderWrite, value: number) {
 }
 
 function matchesMute(c: Connection, mute: TemporaryMute, raw: number, value?: number) {
-    // Until the queued zero arrives, the getter can still show the original volume.
-    if (raw !== 0 && (mute.acknowledged || raw !== mute.raw)) return false;
     if (value !== mute.amplitude) {
         // The engine can apply a slider change before the stream store reports it.
         const pending = sliderWrites.get(c);
         if (!pending || mute.amplitude == null || value == null || value <= 0 || !acknowledge(pending, value)) return false;
         mute.amplitude = value;
+        mute.restore = confirmedRaw(c, value) ?? mute.restore;
         pending.lastRead = Math.round(fromAmplitude(value) * 100) / 100;
         if (!pending.amplitudes.length) sliderWrites.delete(c);
     }
+    // Until the queued zero arrives, the getter can still show the original volume.
     if (raw === 0) mute.acknowledged = true;
+    else if (mute.acknowledged || raw !== mute.raw) {
+        // A delayed step may overwrite our zero. Consume it once, only while
+        // Discord still confirms the final slider setting on this connection.
+        const restore = confirmedRaw(c, value);
+        if (restore == null || !observeEngine(c, raw, true)) return false;
+        mute.restore = engineWrites.has(c) ? restore : raw;
+        mute.raw = raw;
+        mute.acknowledged = false;
+        return "late";
+    }
     return true;
 }
 
 let audioUnits = new WeakMap<Connection, number>();
 let unitOverrides = new WeakMap<Connection, VolumeUnits>();
 let sliderWrites = new WeakMap<Connection, SliderWrite>();
+let engineWrites = new WeakMap<Connection, EngineWrites>();
 let silent = new WeakMap<Connection, TemporaryMute>();
 let observedLimits = new WeakMap<Connection, number>();
 
@@ -150,10 +217,15 @@ function createTarget(t: Tile, c: Connection | null | undefined): AudioTarget | 
             level = limit;
         const muted = silent.get(c);
         if (muted) {
-            if (matchesMute(c, muted, raw, value)) return { level: 0, limit };
+            const match = matchesMute(c, muted, raw, value);
+            if (match) {
+                if (match === "late" && temporary?.muted.get(t.key)?.connection === c && live()) c.setLocalVolume(t.ownerId, 0);
+                return { level: 0, limit };
+            }
             silent.delete(c);
             sliderWrites.delete(c);
-        }
+            engineWrites.delete(c);
+        } else observeEngine(c, raw);
         const pending = sliderWrites.get(c);
         if (pending) {
             // Rounded intermediate amplitudes can decode to a percentage
@@ -180,25 +252,36 @@ function createTarget(t: Tile, c: Connection | null | undefined): AudioTarget | 
             if (!Number.isFinite(n) || !live()) return false;
             try {
                 if (transient) {
-                    // Solo never touches Discord's persisted volume. Queue the
-                    // exact inverse on the same connection even on early stop.
+                    // Keep Discord's persisted volume intact. An early restore
+                    // must honor the confirmed slider target still in flight.
                     const raw = c.getLocalVolume(t.ownerId);
                     const value = native ? amplitude() : undefined;
                     if (!n) {
                         if (!Number.isFinite(raw) || raw <= 0 || (native && (value == null || !Number.isFinite(value) || value <= 0 || value > maxAmplitude))) return false;
                         c.setLocalVolume(t.ownerId, 0);
-                        silent.set(c, { raw, amplitude: value, acknowledged: false });
+                        const restore = confirmedRaw(c, value) ?? raw;
+                        silent.set(c, { raw, restore, amplitude: value, acknowledged: false });
                     } else {
                         const saved = silent.get(c);
                         if (!saved || !matchesMute(c, saved, raw, value)) return false;
-                        c.setLocalVolume(t.ownerId, saved.raw);
+                        c.setLocalVolume(t.ownerId, saved.restore);
                         silent.delete(c);
+                        // Our inverse is the new baseline, not a delivery of
+                        // the outstanding slider action. Keep its original expiry.
+                        const pending = engineWrites.get(c);
+                        if (pending) pending.raw = saved.restore;
                     }
                 } else if (native) {
                     // Pair the same stream-scoped action and store. The
                     // connection getter may be capped at 2 indefinitely.
-                    actions.setLocalVolume(t.ownerId, originalAmplitude ?? toAmplitude(n), "stream");
+                    const target = originalAmplitude ?? toAmplitude(n);
+                    const raw = c.getLocalVolume(t.ownerId);
+                    const value = amplitude();
+                    actions.setLocalVolume(t.ownerId, target, "stream");
+                    if (target > 0) queueEngineWrite(c, raw, value, target);
+                    else engineWrites.delete(c);
                 } else {
+                    engineWrites.delete(c);
                     const raw = c.getLocalVolume(t.ownerId);
                     if (!Number.isFinite(raw) || raw < 0 || raw > 200) return false;
                     const scale = volumeScale(c, t.ownerId, raw, store);
@@ -539,6 +622,7 @@ export function clearAudio() {
     audioUnits = new WeakMap();
     unitOverrides = new WeakMap();
     sliderWrites = new WeakMap();
+    engineWrites = new WeakMap();
     silent = new WeakMap();
     observedLimits = new WeakMap();
     audioActions = undefined;
@@ -580,6 +664,7 @@ export const volumeControls = {
         audioUnits.delete(c);
         levels.delete(c);
         sliderWrites.delete(c);
+        engineWrites.delete(c);
         unitOverrides.set(c, units);
         mixer = readMix(watched());
     },

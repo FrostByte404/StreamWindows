@@ -182,7 +182,9 @@ export function detached(tile: Tile, window: Window | null = getWindow(tile) ?? 
         (stalePopouts.get(tile.key)?.ownerId !== tile.ownerId && poppedOut(tile));
 }
 
-export const firstBounds = new WeakMap<Window, Area>();
+// Keep the first Electron frame alongside Chromium's opening rectangle.
+// Later scans can distinguish a late renderer update from a native move.
+export const firstBounds = new WeakMap<Window, Area & { native?: WindowMeasurement; }>();
 
 export const pinned = new Map<string, boolean>();
 

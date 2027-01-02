@@ -3401,6 +3401,71 @@ for (const remember of [false, true]) test("regression131 · Electron 44 reopens
     assert.ok(group.windows.every(win => !win.resizes.length), "No forwarded frame margins");
 });
 
+test("Open on · delayed clamped frame beside a negative-origin display", async t => {
+    const c = await call(t);
+    c.settings({ autoTile: false, remember: false });
+    Object.assign(c.desk.main, { screenX: -2300, screenY: 100, outerWidth: 1900, outerHeight: 1100 });
+    Object.defineProperty(c.desk.main.screen, "availLeft", { configurable: true, value: -2560 });
+    const create = c.desk.open;
+    c.desk.open = (...args) => {
+        const win = create(...args);
+        framelessWindow(win, "electron44");
+        win.getContentBounds = win.getBounds;
+        win.setBounds({ x: 80, y: 80, width: 680, height: 400 });
+        Object.assign(win.w, { screenX: -520, screenY: 80, outerWidth: 520, outerHeight: 340 });
+        win.w.setTimeout(() => win.setBounds(win.getBounds()), 250);
+        return win;
+    };
+    move(c, screen, 2);
+    await c.advance(6400);
+    assert.ok(c.pop(screen).getBounds().x >= 1921, "Selected display should win");
+});
+
+for (const remember of [false, true]) for (const dragAt of [0, 40, 200, 365])
+    test("Electron 44 · delayed renderer on reopen, Remember=" + remember + (dragAt === 365 ? ", bottom resize" : dragAt ? ", drag at " + dragAt + " ms" : ", stable"), async t => {
+        const group = await groupCall(t, 2);
+        const { c, frames } = group;
+        c.settings({ remember });
+        c.displays.push(display(71, -2560, 0, [2560, 1392], 1));
+        const opener = { screenX: -680, screenY: 80, outerWidth: 680, outerHeight: 400 };
+        Object.assign(c.desk.main, opener);
+        Object.defineProperty(c.desk.main.screen, "availLeft", { configurable: true, value: -2560 });
+        c.close();
+        assert.ok(c.key("KeyP"));
+        await c.advance(6400);
+        assert.ok(c.key("KeyG"));
+        await c.advance(6400);
+        const halves = [[0, 0, 1280, 1392], [1280, 0, 1280, 1392]];
+        assert.deepEqual(frames(), halves);
+        // The host reuses Chromium's outer origin for the new native frame.
+        const origins = new Map(group.windows.map(win => [win.webContents.mainFrame.name, win.w.screenX]));
+        assert.ok(c.key("KeyR"));
+        await c.advance(800);
+        const open = c.desk.open;
+        // Chromium initially reports either the opener on the left display or (0,0).
+        const placeholder = remember ? opener : { screenX: 0, screenY: 0, outerWidth: 520, outerHeight: 340 };
+        c.desk.open = (key, destination) => {
+            const win = open(key, destination);
+            win.setBounds({ x: origins.get(key), y: 0, width: 1278, height: 1391 });
+            Object.assign(win.w, placeholder);
+            win.w.setTimeout(() => win.setBounds(win.getBounds()), 250);
+            return win;
+        };
+        assert.ok(c.key("KeyP"));
+        await c.advance(Math.min(dragAt || 200, 200));
+        const first = group.windows[0];
+        assert.equal(first.w.screenX, placeholder.screenX);
+        assert.equal(painted(first.getBounds()).x, -8);
+        if (dragAt === 365) {
+            await c.advance(165);
+            first.setBounds({ ...first.getBounds(), height: 900 });
+        } else if (dragAt) first.dragTo(430, 90);
+        await c.advance(6400);
+        if (dragAt === 365) assert.equal(first.getBounds().height, 900);
+        else if (dragAt) assert.deepEqual(frames()[0], [429, 90, 1280, 1392]);
+        else assert.deepEqual(frames(), halves);
+    });
+
 test("regression131 · applying a single slot leaves another pending restore alone", async t => {
     const { c, frames } = await groupCall(t, 2);
     c.settings({ remember: true });
@@ -5133,6 +5198,129 @@ for (const scenario of ["stop", "manual", "repeat", "rounded", "slow", "ordered"
     if (scenario === "repeat") expected.push(adjusted, 0);
     if (!manual) expected.push(adjusted);
     assert.deepEqual(writes.map(w => w.volume), expected);
+});
+
+for (const delivery of ["latest", "ordered", "repeat", "restore", "stop", "manual", "replacement", "expired", "duplicate"])
+    test("Solo · Discord store precedes the connection · " + delivery, async t => {
+        const c = await call(t, { shares: ["11", "12"], audio: "discord" });
+        const { live, writes } = c.engine;
+        const first = live.get("11"), peer = live.get("12");
+        // Start at 200% and 148% with a consistent store and connection.
+        first.amplitude = 100 * 10 ** 0.3;
+        first.raw = first.amplitude / 100;
+        peer.amplitude = 100 * 10 ** (0.3 * 0.48);
+        peer.raw = peer.amplitude / 100;
+        c.settings({ audio: true });
+        await c.advance();
+        const level = () => c.card(share("12")).querySelector('input[type="range"]');
+        for (const value of [70, 44]) drag(c, level(), value);
+        assert.equal(writes.length, 2);
+        const [earlier, latest] = writes.map(w => w.volume);
+        assert.equal(peer.amplitude, latest);
+        assert.equal(level().valueAsNumber, 44);
+        c.click("Solo", c.card(screen));
+        if (delivery === "repeat") {
+            c.click("Restore mix");
+            c.click("Solo", c.card(screen));
+        }
+        if (delivery === "restore" || delivery === "stop") {
+            if (delivery === "restore") c.click("Restore mix");
+            else c.stop();
+            assert.equal(peer.raw, latest / 100, "Restore the accepted slider value before the connection catches up");
+            return;
+        }
+        await c.advance(1186);
+        assert.equal(peer.raw, 0);
+        counts(c, { temporaryMix: true });
+
+        // The store stays at 44%. Only the independent connection changes.
+        const refresh = async () => {
+            c.streaming.emit();
+            await c.advance(815);
+        };
+        const deliver = async amplitude => {
+            peer.raw = amplitude / 100;
+            await refresh();
+            counts(c, { temporaryMix: true });
+            assert.deepEqual([first.raw, peer.raw, peer.amplitude], [first.amplitude / 100, 0, latest]);
+            assert.equal(slider(c, "card").valueAsNumber, 200);
+            assert.equal(level().valueAsNumber, 0);
+        };
+        if (delivery === "ordered") await deliver(earlier);
+        if (delivery === "latest" || delivery === "ordered" || delivery === "repeat") {
+            await deliver(latest);
+            c.click("Restore mix");
+            assert.equal(peer.raw, latest / 100);
+            assert.equal(level().valueAsNumber, 44);
+            return;
+        }
+        // A matching gain on a new connection, after expiry, or a second time
+        // is no longer evidence of a pending slider write.
+        if (delivery === "duplicate") await deliver(latest);
+        if (delivery === "expired") await c.advance(2400);
+        const target = delivery === "replacement" ? c.engine.connect("12") : peer;
+        target.amplitude = latest;
+        target.raw = delivery === "manual" ? 0.62 : latest / 100;
+        const manual = target.raw, before = writes.length;
+        await refresh();
+        counts(c, { temporaryMix: false });
+        assert.equal(target.raw, manual);
+        assert.equal(writes.length, before);
+    });
+
+for (const capped of [true, false]) test("Solo · delayed boosted stream, capped=" + capped, async t => {
+    const c = await call(t, {
+        shares: ["11", "12"], audio: "discord", plugins: { VolumeBooster: { enabled: true, multiplier: 2 } }
+    });
+    const peer = c.engine.live.get("12");
+    c.settings({ audio: true });
+    await c.advance();
+    drag(c, c.card(share("12")).querySelector('input[type="range"]'), 400);
+    const saved = peer.amplitude;
+    assert.ok(saved > 790);
+    c.click("Solo", c.card(screen));
+    await c.advance(900);
+    assert.equal(peer.raw, 0);
+    const received = capped ? 2 : saved / 100;
+    peer.raw = received;
+    c.streaming.emit();
+    await c.advance(900);
+    counts(c, { temporaryMix: true });
+    assert.equal(peer.raw, 0);
+    c.click("Restore mix");
+    assert.equal(peer.raw, received);
+    assert.equal(peer.amplitude, saved);
+});
+
+for (const mode of ["lower", "restore", "stop"]) test("Solo · delayed boosted stream from 400% · " + mode, async t => {
+    const c = await call(t, {
+        shares: ["11", "12"], audio: "discord", plugins: { VolumeBooster: { enabled: true, multiplier: 2 } }
+    });
+    const peer = c.engine.live.get("12");
+    peer.amplitude = 100 * 10 ** (0.3 * 3);
+    peer.raw = mode === "lower" ? 2 : peer.amplitude / 100;
+    const original = peer.raw;
+    c.settings({ audio: true });
+    await c.advance();
+    const adjust = value => drag(c, c.card(share("12")).querySelector('input[type="range"]'), value);
+    if (mode === "lower") adjust(44);
+    else {
+        adjust(300);
+        adjust(400);
+    }
+    const target = peer.amplitude / 100;
+    c.click("Solo", c.card(screen));
+    if (mode === "lower") {
+        await c.advance(900);
+        peer.raw = target;
+        c.streaming.emit();
+        await c.advance(900);
+        counts(c, { temporaryMix: true });
+        assert.equal(peer.raw, 0);
+    }
+    if (mode === "stop") c.stop();
+    else c.click("Restore mix");
+    assert.equal(peer.raw, mode === "lower" ? target : original);
 });
 
 test("simulated call · boosted Discord readings keep both sliders on the same capped connection", async t => {

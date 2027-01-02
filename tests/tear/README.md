@@ -1,17 +1,17 @@
 # StreamWindows Tear models
 
-These small [Tear](https://raw.githubusercontent.com/anomalyco/tear/dev/skills/tear/SKILL.md) models use the real layout, audio, video and profile modules. The host uses the repo’s fictional Discord stores. Each trial starts fresh. No live Discord session is needed.
+These small [Tear](https://raw.githubusercontent.com/anomalyco/tear/dev/skills/tear/SKILL.md) models use the real window, layout, audio, video and profile modules. The host uses the repo’s fictional Discord stores. Each trial starts fresh. No live Discord session is needed.
 
 ## Run on Windows x64
 
-From this directory, with Node 24 and npm available, install the pinned test dependencies once and run the five models. The npm script puts the local Bun binary on PATH for Tear.
+From this directory, with Node 24 and npm available, install the pinned test dependencies once and run the seven models. The npm script puts the local Bun binary on PATH for Tear.
 
 ```powershell
 npm ci --ignore-scripts
 npm run test:tear -- --runs 200 --seed 42
 ```
 
-All five models should pass. For a longer search, run `npm run test:tear -- --runs 1000 --max-steps 20 --seed 2137`. The original unpatched revisions `03ae537` and `f41aa22` failed three models with seed 42. The cases below describe the original failures. Each replay should now exit 0, including the five-step case found while testing the fix.
+All seven models should pass. For a longer search, run `npm run test:tear -- --runs 1000 --max-steps 20 --seed 2137`. The two additional regressions reproduced on `329d168`. The original unpatched revisions `03ae537` and `f41aa22` failed three models with seed 42. The cases below describe the original failures. Each replay should now exit 0, including the five-step case found while testing the fix.
 
 ## Delayed volume reading
 
@@ -29,6 +29,24 @@ This second sequence ends and restarts Solo before Discord catches up. The peer 
 npm run test:tear -- delayed.tear.ts --replay tpbt1_VFBCVAEBKF0RD4F5daIFAAECAAAAAAAAAgAAAAAAAAIAAAAAAAACAAAAAAABAgAAAAAvTLG_ --twice
 ```
 
+## Solo while a connection catches up
+
+[solo-live.tear.ts](solo-live.tear.ts) checks `solo-persists-after-own-slider` and `solo-keeps-peer-silent`. The settings store changes before the connection. Adjust the second share, Solo the first, then deliver the pending connection update. The second replay uses the 70% and 44% sequence from the live check. The host controls delivery order, so the model does not establish the timing of a particular Discord session.
+
+```powershell
+npm run test:tear -- solo-live.tear.ts --replay tpbt1_VFBCVAEBOXzfkTRZYa0DAAEDAAAAAAADBAAAAAAAAQIAAAAAhOxYTg --twice
+$env:SOLO_CONTROL = "live"
+npm run test:tear -- solo-live.tear.ts --replay tpbt1_VFBCVAEBF5wjsGWDy3sEAAECAAAAAAABAgAAAAAAAQIAAAAAAAECAAAAALaOxWA --twice
+Remove-Item Env:SOLO_CONTROL
+```
+
+## Reopening adjacent popouts
+
+[restore-origin.tear.ts](restore-origin.tear.ts) checks `reopened-pair-flush` in a fictional call. The host reuses Chromium’s previous horizontal coordinate with Electron’s native size. Return both windows and reopen them while the renderer still reports provisional bounds. The painted halves should share an edge at 1280 and cover the 2560 × 1392 work area. The fixed eight-pixel margin belongs to the simulated Windows frame.
+
+```powershell
+npm run test:tear -- restore-origin.tear.ts --replay tpbt1_VFBCVAEBx32qYJzE-7wDAAABAAAAAAABAgAAAAAAAQIAAAAAXTULaA --twice
+```
 
 ## Single-display layout
 

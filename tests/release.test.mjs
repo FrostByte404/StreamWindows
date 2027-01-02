@@ -278,8 +278,10 @@ test("prepare and pin use a tagged fixture, preserve upgrade hashes and reject u
     assert.equal(installer.snapshotAction("1.3.1-rc10"), "snapshot131rc10");
     assert.equal(installer.snapshotAction("1.3.2-rc1"), "snapshot132rc1");
     assert.equal(installer.snapshotAction("1.3.2-stable"), "snapshot132");
+    assert.equal(installer.snapshotAction("1.3.3-rc1"), "snapshot133rc1");
     assert.equal(JSON.parse(at("release.json")).fixtures.RELEASE132, "03ae53715cd2af9accc41d4ae0de8a278da7acee");
     assert.equal(JSON.parse(at("release.json")).fixtures.TEST132, "e19d6e0fbe5b970c23f330083f41bc13099dcc46");
+    assert.equal(JSON.parse(at("release.json")).fixtures.TEST133, "329d1685b31179018fd8c3c9fe1b6a41005d9c7e");
     const nextMarker = next.replaceAll(".", "") + "_RELEASE";
     assert.ok(at("streamWindows/native.ts").includes('"SW_NATIVE_' + nextMarker + '"'));
     assert.ok(at("streamWindows/diagnostics.ts").includes('"SW_RENDERER_' + nextMarker + '"'));

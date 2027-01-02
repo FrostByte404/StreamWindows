@@ -3,7 +3,7 @@
 import * as DataStore from "@api/DataStore";
 
 import { health, trace } from "./diagnostics";
-import { activeDisplayList, awaitingFirstMeasurement, currentDisplay, delayedWindows, displaced, domOwned, expanded, focusView, fullScreen, isPinned, monitors, movable, moves, moveToDisplay, pendingSizes, place, placements, placeTile, positions, putSlot, restoreWindow, scanDesktop, setPin } from "./displays";
+import { activeDisplayList, awaitingFirstMeasurement, currentDisplay, delayedWindows, displaced, domOwned, expanded, focusView, fullScreen, isPinned, monitors, movable, moves, moveToDisplay, pendingSizes, place, placements, placeTile, positions, putSlot, resizeFrame, restoreWindow, scanDesktop, setPin } from "./displays";
 import { attachBorderless, fullscreen, releaseFullscreen } from "./fullscreen";
 import { type Area, focusAreas, grid, sameArea, type Slot, slotOwner, templateSplit, type Tile, valid } from "./layout";
 import { account, currentAccount, deviceStore, generation, profile, readDevice, ready, settings } from "./profiles";
@@ -24,13 +24,33 @@ type DisplayOpening = { opening: Opening; rejected?: boolean; restore?: () => vo
 const displayOpenings = new Map<string, DisplayOpening>();
 
 // A new Electron popout can briefly report (0, 0) or its opener's bounds.
-// Accept the transition to the OS-centered frame, never an arbitrary drag.
 function provisional(area: Area) {
     return (area.left === 0 && area.top === 0) || sameArea(area, rendererBounds(window));
 }
 
+function openingPlaceholder(area: Area) {
+    // With the opener on a display to the left, the requested width can
+    // initially be clamped against the primary origin.
+    return provisional(area) || (area.left === -area.width && workArea(window.screen).left < 0);
+}
+
 function unchangedOpening(w: Window, before: Area, moveOnly = false) {
     const now = rendererBounds(w);
+    // A restored frame can be off center. Require a native sample while
+    // Chromium was still provisional, then verify that the same Electron
+    // frame survived publication. A drag or resize changes that baseline.
+    const first = firstBounds.get(w)?.native;
+    if (first?.area && openingPlaceholder(before) && openingPlaceholder(first.observed)) {
+        const state = nativeWindows.get(w);
+        if (state?.area && state.id === first.id && sameArea(first.area, state.area)) {
+            if (openingPlaceholder(now)) return true;
+            // The bottom resize margin should match the side margin. A
+            // height-only resize can arrive between the last scan and Apply.
+            const side = state.area.left - now.left;
+            const bottom = now.height - state.area.height;
+            if (now.top === state.area.top && Math.abs(bottom - side) <= 2 && resizeFrame({ ...state, observed: now })) return true;
+        } else if (!moveOnly) return false;
+    }
     // An explicit display choice preserves the current size. A grid or
     // history restore would overwrite a resize, so allow only frame rounding.
     if (before.left === now.left && before.top === now.top)
@@ -51,7 +71,7 @@ function refreshingFrame(w: Window, openingOnly = false) {
     // Only delay an explicit layout for a provisional opening measurement.
     if (openingOnly && !provisional(state.observed)) return false;
     const now = rendererBounds(w);
-    const placeholder = provisional(now) && !sameArea(now, state.area);
+    const placeholder = openingPlaceholder(now) && !sameArea(now, state.area);
     if (!placeholder && sameArea(now, state.observed)) return false;
     void scanDesktop(true);
     return true;
@@ -59,7 +79,8 @@ function refreshingFrame(w: Window, openingOnly = false) {
 
 function watchWindow(tile: Tile, w: Window) {
     const doc = w.document;
-    if (!firstBounds.has(w)) firstBounds.set(w, rendererBounds(w));
+    const original = firstBounds.get(w) ?? rendererBounds(w);
+    firstBounds.set(w, original);
     const removeBorderless = settings.store.borderless ? attachBorderless(w) : undefined;
     const db = "StreamWindows:v1:" + account;
     const custom = planned.get(tile.key);
@@ -115,7 +136,6 @@ function watchWindow(tile: Tile, w: Window) {
     };
     const closing = () => save(true);
     if (remember) {
-        const original = rendererBounds(w);
         const canRestore = () => alive && !tracked.get(tile.key)?.historyCancelled && !settings.store.autoTile;
         const restore = (layout?: Layout) => {
             if (!canRestore() || w.closed || fullScreen(w)) return;
@@ -195,6 +215,7 @@ export function untrack(key: string) {
     pinned.delete(key);
     tracked.delete(key);
     if (entry) {
+        firstBounds.delete(entry.w);
         moves.delete(entry.w);
         placements.delete(entry.w);
         pendingSizes.delete(entry.w);
@@ -478,8 +499,17 @@ export function createOpener(pin = false, opened?: (tile: Tile, w: Window) => vo
         try {
             dispatch("CHANNEL_RTC_POPOUT_PARTICIPANT", participant(tile));
             dispatch("CALL_TILE_POPOUT_WINDOW_OPEN", participant(tile));
-            const w = opened && getWindow(tile);
-            if (w) firstBounds.set(w, rendererBounds(w));
+            if (opened || settings.store.remember) {
+                // Discord may populate the store on the next turn. Capture
+                // the opening frame before a drag can precede reconciliation.
+                const capture = () => {
+                    if (pending.get(tile.key) !== opening) return;
+                    const w = getWindow(tile);
+                    if (w && !firstBounds.has(w)) firstBounds.set(w, rendererBounds(w));
+                    return w;
+                };
+                if (!capture()) later(capture, 0);
+            }
             waiting ??= new Set();
             waiting.add(opening);
             if (waiting.size === 1) later(() => verify(openingPoll), openingPoll);

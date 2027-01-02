@@ -5,7 +5,7 @@ import { type Area, constrain, correctedSize, displayFor, focusAreas, type GridC
 import { generation, profile, settings } from "./profiles";
 import { clearStatus, enabled, feedback, invalidate, later, resetPulse, safely } from "./runtime";
 import { watched } from "./video";
-import { bar, bounds, desktop, getWindow, type LayoutRequest, liveDocument, nativeWindows, pinned, rendererBounds, requestPin, returning, storePin, titleVisible, tracked, windowArea, type WindowMeasurement, windowPlacement, workArea } from "./windowState";
+import { bar, bounds, desktop, firstBounds, getWindow, type LayoutRequest, liveDocument, nativeWindows, pinned, rendererBounds, requestPin, returning, storePin, titleVisible, tracked, windowArea, type WindowMeasurement, windowPlacement, workArea } from "./windowState";
 
 const displayIds = new WeakMap<Area, number>();
 const displayScales = new WeakMap<Area, number>();
@@ -73,7 +73,10 @@ async function readDesktop(api: NonNullable<ReturnType<typeof desktop>>, serial:
                 const observed = rendererBounds(w);
                 if (after.area && (!before?.area || !sameArea(before.area, after.area) || !sameArea(before.observed, observed)))
                     changed = true;
-                nativeWindows.set(w, { ...after, screen, observed });
+                const measurement = { ...after, screen, observed };
+                nativeWindows.set(w, measurement);
+                const opening = firstBounds.get(w);
+                if (opening && !opening.native && after.area) opening.native = measurement;
                 // Seed once, even if the renderer missed a resize while the
                 // camera was attached. Later scans must leave user resizes alone.
                 if (after.detachedFrom && (!before?.detachedFrom || before.detachment !== after.detachment || !sameArea(before.detachedFrom, after.detachedFrom)))
@@ -270,7 +273,7 @@ function needsNativeFrame({ area, observed, supportsStreamWindowSplit }: WindowM
 
 // Only a resize frame has symmetric invisible margins. Undo an existing
 // split's paint correction before comparing Chromium and Electron.
-function resizeFrame({ area, observed, splitBorder = 0 }: WindowMeasurement) {
+export function resizeFrame({ area, observed, splitBorder = 0 }: WindowMeasurement) {
     if (!area) return false;
     const dx = area.left + splitBorder - observed.left;
     const extra = observed.width - area.width + 2 * splitBorder;

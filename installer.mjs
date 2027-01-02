@@ -414,6 +414,26 @@ const shipped132 = new Map([
     ["diagnostics.ts","00e5e9e1f8fa03e8800e5bdec8cae68473207484bd3fb7e29977bde0f9484f65"],
     ["controller.ts","43c8950b6cb70ae9a7b86c982001737b5028c002c45a8e778617a2a1b8da4db7"]
 ]);
+// 329d168 predates the Solo and popout reopening fixes.
+const candidate133 = new Map([
+    ["index.ts","56cfde33db78199897783e1b6f9c4958a4885dc9df9ea042d4e67c0af2c7d2cd"],
+    ["layout.ts","66f343636d37dd70a74b9a1eda857fb23905b71172a542af363c6e8d22e54d43"],
+    ["ui.tsx","d10661e22e5c808b172497e594d73bec0d50ed8d1f1a3a5bbc53beb597c2603d"],
+    ["style.css","414252dd0334524556d71f7516681b770b1c0cea81e55a1e2e093bec65eb277a"],
+    ["native.ts","31d792f807c2a34f534edee8711fa3bbe1b3eee21e28124ec2911bd450924142"],
+    ["overlays.ts","82bbb0f2588bdacd0c6bf849730ca96fc9adee9eb38c02db4f3b12fa24e6dae8"],
+    ["audio.ts","eda348e44e2772db320726e4470a13391e53f547f22ee972cb117dfe09612fcd"],
+    ["windows.ts","dc16a4bbc516dc9b7ef0604b96bb140ee9ecfaf82dc7755df68e82ead930f5f8"],
+    ["video.ts","d62902bb573d812ab9dc07df4d50ea5df201c2610393e533523af7b35e26a0a9"],
+    ["profiles.ts","44a9ed06220147100dfd7ac6218371a2421178789fb613a85eea104ac794f60d"],
+    ["runtime.ts","d9fc7c486cd319e20406c6e8c7fe563c8cd8195f8c745d4029c480b7a90c905f"],
+    ["windowState.ts","3ce7f301e45243ed451f030c35bec54c5454c5bd7ac95091f2965b4bc76a40bf"],
+    ["shortcuts.ts","67d102392f057991f1bdb3efde658c2a7c7221abcb6a17fdc645c73a5f6bb531"],
+    ["displays.ts","5af022df5d0d0b092d0949de9c9f1c7447796b14c92877b1a80ea115c3524891"],
+    ["fullscreen.ts","0be069fb84f4a659d542310dfa27242e0fea33386c09d8a6252887d1ecd42827"],
+    ["diagnostics.ts","351c220c48754a2b49e3817ccc5f1dbfe207680a49f68e0a9124f23dd0162598"],
+    ["controller.ts","14c3706201b4962d61af264d20502523fb14e1eac3c511a4e2d282e4fc195c0f"]
+]);
 const preview112b = new Map([
     ["index.ts", "b5fa602ee0569b3621f904fa2148f9171aca405037f7e5a4ff8ee1745dc0dcf5"],
     ["layout.ts", "a112e736fa86299400c501f1e5fc0bba5dc5a3d49e1d0fba0f04a1e3942e34f9"],
@@ -547,6 +567,7 @@ export function canRestore(plugin) {
 }
 
 const releases = new Map([
+    ["1.3.3-rc1", candidate133],
     ["1.3.2-stable", shipped132],
     ["1.3.2-rc1", candidate132],
     ["1.3.1-stable", shipped131],
@@ -822,7 +843,7 @@ for (const label of [currentVersion, ...releases.keys()]) {
     const candidate = suffix?.startsWith("rc");
     const action = label === currentVersion ? "install" : "snapshot" + id + (candidate ? suffix : "");
     // Revisions with the same version and controls need distinct markers on both halves.
-    const revised = !candidate && (id === "131" || id === "132");
+    const revised = !candidate && ["131", "132", "133"].includes(id);
     const marker = id + "_RELEASE" + (revised ? "_2" : "");
     builds.push({ label, action, marker, idle: true });
 }
@@ -861,7 +882,7 @@ export function verifyRenderer(name, dist, action = "install") {
         bundle.includes("vc-sw-layouts"), bundle.includes("data-sw-page"), bundle.includes("vc-sw-settings-dialog"),
         bundle.includes("vc-sw-tile-hint"), bundle.includes("data-sw-preview-fps"), bundle.includes("vc-sw-control-strip")];
     const candidate = /^snapshot131rc(\d+)$/.exec(action);
-    const full = ["install", "snapshot131", "snapshot132rc1", "snapshot132"].includes(action);
+    const full = ["install", "snapshot131", "snapshot132rc1", "snapshot132", "snapshot133rc1", "snapshot133"].includes(action);
     const stage = candidate ? Number(candidate[1]) - 1 : full ? features.length : -1;
     if (!grip || !manager || !new RegExp("StreamWindows " + version + "(?![.\\d])").test(bundle)
         || natives.size !== 1 || !natives.has("SW_NATIVE_" + build.marker)
