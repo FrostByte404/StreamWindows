@@ -142,7 +142,17 @@ Quit Discord first. In Advanced, select the same client and source folder you us
 | **Remove plugin** | Removes recognized StreamWindows files and rebuilds. Keeps the client and other plugins installed. |
 | **Update client** | Review the latest upstream revision and build a new managed copy with the bundled StreamWindows plugin. Quit Discord first. |
 | **Restore previous** | Restore the most recent eligible **Update client** snapshot offline. It must contain verified v1.3.0 or the exact current build. |
-| **Restore 1.3.0** | Rebuild from all 17 verified v1.3.0 source files for the same client. Requires an unchanged 1.3.3 plugin. The client version and Discord settings stay in place. |
+| **Restore 1.3.0** | Rebuild from all 17 verified v1.3.0 source files for the same client. Requires an unchanged 1.3.3 plugin. The client version and Discord settings stay in place. [Changes saved in v1.3.3 won’t appear](#before-you-restore-v130). |
+
+### Before you restore v1.3.0
+
+StreamWindows v1.3.3 saves layouts, streamer defaults, stream levels, window positions and manager settings in a new place on this device. v1.3.0 can’t read it. After **Restore 1.3.0**, or **Restore previous** with a v1.3.0 snapshot, you see the copies from before you updated to v1.3.3. If you started with v1.3.3, you see the defaults.
+
+1. While v1.3.3 is running, open **Layouts → Custom layouts** and choose **Export** on each layout you want to keep. Save the text in a file.
+2. Note your stream levels, streamer defaults and shortcuts. They can’t be exported.
+3. After restoring, use **Custom layouts → Import** to add each layout. Exports leave out names, so assign streamers to the slots again.
+
+Restoring v1.3.0 doesn’t delete what v1.3.3 saved. It returns when you update to v1.3.3 again with the same client. Changes you made in v1.3.0 in the meantime won’t carry over if v1.3.3 already has its own copy, so export those layouts before updating.
 
 If another modification is detected, use its own installer to remove it before reconnecting. If setup refuses to overwrite edited plugin files, keep a copy of your changes and use a separate trusted checkout.
 
