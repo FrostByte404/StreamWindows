@@ -448,6 +448,11 @@ const candidate133c = new Map(candidate133b)
     .set("audio.ts", "671563287f8e31c9568926c85b20e948ece935dbdd42331651d5c5dd269fdaf5")
     .set("windows.ts", "eea84f7c7aa34d422be5fc258528d0f9383a34c1d9949d44e3d014d8487a1965")
     .set("diagnostics.ts", "93cd0e0f2af55abb56c90bf9a40277383cc421007076367a622fe729d3e509e7");
+// da8deba changed remembered split restoration and both build markers.
+const candidate133d = new Map(candidate133c)
+    .set("native.ts", "429f69239186adf3517db0baa1aa2351992d633e0e1c2a28c829d3c5d3c48f5e")
+    .set("windows.ts", "f2db857fa2df74db41f1f928d6005222e5409154b68a2259feed79f0267e0239")
+    .set("diagnostics.ts", "43488341095398c95a05a648c61a4052c1765393f4203d1105d7be9bc1f3ebc2");
 const preview112b = new Map([
     ["index.ts", "b5fa602ee0569b3621f904fa2148f9171aca405037f7e5a4ff8ee1745dc0dcf5"],
     ["layout.ts", "a112e736fa86299400c501f1e5fc0bba5dc5a3d49e1d0fba0f04a1e3942e34f9"],
@@ -581,6 +586,7 @@ export function canRestore(plugin) {
 }
 
 const releases = new Map([
+    ["1.3.3-rc4", candidate133d],
     ["1.3.3-rc3", candidate133c],
     ["1.3.3-rc2", candidate133b],
     ["1.3.3-rc1", candidate133],
@@ -854,7 +860,7 @@ const builds = [
     { label: "1.1.2-rc1", action: "snapshot112rc1", marker: "112_RELEASE", idle: false }
 ];
 // Revisions with the same version and controls need distinct markers on both halves.
-const revisions = new Map([["131", "_2"], ["132", "_2"], ["133rc2", "_2"], ["133rc3", "_3"], ["133", "_4"]]);
+const revisions = new Map([["131", "_2"], ["132", "_2"], ["133rc2", "_2"], ["133rc3", "_3"], ["133rc4", "_4"], ["133", "_5"]]);
 for (const label of [currentVersion, ...releases.keys()]) {
     const [version, suffix] = label.split("-");
     const id = version.replaceAll(".", "");
@@ -898,7 +904,8 @@ export function verifyRenderer(name, dist, action = "install") {
         bundle.includes("vc-sw-layouts"), bundle.includes("data-sw-page"), bundle.includes("vc-sw-settings-dialog"),
         bundle.includes("vc-sw-tile-hint"), bundle.includes("data-sw-preview-fps"), bundle.includes("vc-sw-control-strip")];
     const candidate = /^snapshot131rc(\d+)$/.exec(action);
-    const full = ["install", "snapshot131", "snapshot132rc1", "snapshot132", "snapshot133rc1", "snapshot133rc2", "snapshot133rc3", "snapshot133"].includes(action);
+    const full = ["install", "snapshot131", "snapshot132rc1", "snapshot132", "snapshot133"].includes(action)
+        || /^snapshot133rc\d+$/.test(action);
     const stage = candidate ? Number(candidate[1]) - 1 : full ? features.length : -1;
     if (!grip || !manager || !new RegExp("StreamWindows " + version + "(?![.\\d])").test(bundle)
         || natives.size !== 1 || !natives.has("SW_NATIVE_" + build.marker)
@@ -985,14 +992,40 @@ export function replaceAndBuild(project, build, backupDir = join(base, "backups"
     mkdirSync(dir, { recursive: true });
     const desired = remove ? new Map() : rollback ? shipped130 : inventory(dirname(source));
     const touched = [];
-    let moved = false, staged = false;
+    let moved = false, buildTouched = false;
+    function sourceHash(path) {
+        const item = lstatSync(path, { throwIfNoEntry: false });
+        if (item && (!item.isFile() || item.nlink !== 1))
+            throw Error("Refusing to replace a linked or non-file plugin path.");
+        return item && sha(path);
+    }
+    // Stage on the checkout volume. A failed copy must never leave a partial
+    // file at the destination or make an editor's work look like our output.
+    function replaceFile(file, from, expected, next) {
+        const dest = join(dir, file);
+        const stage = mkdtempSync(join(project.root, ".sw-stage-"));
+        const temp = join(stage, file);
+        try {
+            copyFileSync(join(from, file), temp);
+            if (sourceHash(temp) !== next) throw Error("Invalid staged file: " + file);
+            checkBuildPaths(project.root, sourcePaths);
+            if (sourceHash(dest) !== expected) throw Error("Plugin source changed during setup: " + file);
+            renameSync(temp, dest);
+        } finally {
+            if (existsSync(temp)) unlinkSync(temp);
+            rmdirSync(stage);
+        }
+    }
     try {
         for (const file of files) {
             const dest = join(dir, file);
             if (desired.get(file) === before.get(file)) continue;
             touched.push(file);
-            if (desired.has(file)) copyFileSync(join(dirname(input), file), dest);
-            else if (before.has(file)) unlinkSync(dest);
+            if (desired.has(file)) replaceFile(file, dirname(input), before.get(file), desired.get(file));
+            else {
+                if (sourceHash(dest) !== before.get(file)) throw Error("Plugin source changed during setup: " + file);
+                unlinkSync(dest);
+            }
         }
         if (!sameInventory(inventory(dir), desired))
             throw Error("StreamWindows file verification failed.");
@@ -1013,42 +1046,40 @@ export function replaceAndBuild(project, build, backupDir = join(base, "backups"
                 if (!file) continue;
                 if (!file.isFile() || file.nlink !== 1) throw Error("Linked build output.");
                 unlinkSync(path);
+                buildTouched = true;
             }
         }
-        staged = true;
+        buildTouched = true;
         build();
         checkBuildPaths(project.root);
         if (remove ? existsSync(dir) : !sameInventory(checkSource(dir).installed, desired))
             throw Error("StreamWindows source changed during the build. Check local edits before retrying.");
         verifyRenderer(name, dist, remove ? "remove" : rollback ? "rollback" : "install");
     } catch (error) {
-        const recovery = (paths, label) => {
-            try { checkBuildPaths(project.root, paths); }
-            catch (problem) {
-                throw Error(error.message + " Could not restore " + label + ". " + problem.message +
-                    (backup ? " Backup at " + backup : ""));
-            }
-        };
-        recovery(sourcePaths, "plugin sources or build");
-        if (moved && !existsSync(dir)) mkdirSync(dir);
-        // Restore only the files setup staged. A client build or an editor
-        // may have changed one since then, even when the build itself failed.
+        const failures = [];
         let edited = false;
-        for (const file of touched.reverse()) {
+        function restoreFile(file) {
             const dest = join(dir, file);
-            if (staged) {
-                const item = lstatSync(dest, { throwIfNoEntry: false });
-                if (item ? !item.isFile() || item.nlink !== 1 || sha(dest) !== desired.get(file) : desired.has(file)) {
-                    edited = true;
-                    continue;
-                }
+            // A client build or an editor may have changed a staged file.
+            const hash = sourceHash(dest);
+            if (hash === before.get(file)) return;
+            if (hash !== desired.get(file)) {
+                edited = true;
+                return;
             }
-            if (before.has(file)) copyFileSync(join(backup, file), dest);
-            else if (existsSync(dest) && sha(dest) === desired.get(file)) unlinkSync(dest);
+            if (before.has(file)) replaceFile(file, backup, hash, before.get(file));
+            else unlinkSync(dest);
         }
-        if (!hadDir && existsSync(dir) && !readdirSync(dir).length) rmdirSync(dir);
-        recovery(["dist"], "the previous build");
-        if (existsSync(dist)) {
+        function restoreSources() {
+            checkBuildPaths(project.root, sourcePaths);
+            if (moved && !existsSync(dir)) mkdirSync(dir);
+            for (const file of touched.reverse()) {
+                try { restoreFile(file); }
+                catch (problem) { failures.push(file + ": " + problem.message); }
+            }
+            if (!hadDir && existsSync(dir) && !readdirSync(dir).length) rmdirSync(dir);
+        }
+        function isolateBuild() {
             backup ??= createBackup();
             let retained = backup;
             try { move(dist, join(backup, "failed-dist")); }
@@ -1058,14 +1089,25 @@ export function replaceAndBuild(project, build, backupDir = join(base, "backups"
                     retained = mkdtempSync(join(dirname(dist), ".sw-failed-"));
                     renameSync(dist, join(retained, "failed-dist"));
                 } catch (localError) {
-                    throw Error("Plugin sources restored. Could not isolate the failed build. Backup at " +
-                        backup + ". " + error.message + " " + moveError.message + " " + localError.message);
+                    throw Error("Could not isolate the failed build. " + moveError.message + " " + localError.message);
                 }
             }
             console.log("Incomplete build retained in " + retained);
         }
-        if (hadBuild) cpSync(join(backup, "dist"), dist, { recursive: true });
+        try { restoreSources(); }
+        catch (problem) { failures.push("plugin sources: " + problem.message); }
+        if (buildTouched) {
+            try {
+                checkBuildPaths(project.root, ["dist"]);
+                if (existsSync(dist)) isolateBuild();
+                if (hadBuild) cpSync(join(backup, "dist"), dist, { recursive: true });
+            }
+            catch (problem) { failures.push("dist: " + problem.message); }
+        }
+        if (failures.length) throw Error(error.message + " Could not restore " + failures.join(", ") +
+            (backup ? " Backup at " + backup : ""));
         if (edited) throw Error("No new build applied. Local edits were preserved. Check the plugin files before retrying. " + error.message);
+        if (!buildTouched) throw Error("No new build applied. Plugin sources restored. " + error.message);
         throw Error("No new build applied. Previous plugin and build files restored where present. " + error.message);
     }
 }
@@ -1123,6 +1165,8 @@ export async function main(name, mode = "setup") {
         env = buildEnvironment(project);
         const pnpm = (...args) => packageTool("pnpm", args, root, env);
         const install = fresh || await yes("Dependencies already exist. Refresh them from the lockfile?");
+        const { checkInteractive, withConnectionLock } = await import("./native/worker.mjs");
+        checkInteractive(project, false);
         replaceAndBuild(project, () => {
             if (install) pnpm("install", "--frozen-lockfile");
             // An existing build can use the official build entry directly without
@@ -1139,7 +1183,10 @@ export async function main(name, mode = "setup") {
             console.log("No installer launched. To apply later, run " + launcher + " again and choose this checkout.");
             return;
         }
-        packageTool("pnpm", ["inject"], project.root, env);
+        withConnectionLock(() => {
+            checkInteractive(project, true);
+            packageTool("pnpm", ["inject"], project.root, env);
+        });
         console.log("After installation, reopen Discord and enable StreamWindows in " + name + " > Plugins.");
     } finally {
         unlock?.();

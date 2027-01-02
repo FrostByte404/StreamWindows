@@ -56,6 +56,7 @@ async function preflight(host, area) {
         return b > 90 && r > 90 && g < 50;
     }, Boolean, "Chromium did not paint the test backdrop", wait);
     host.setAlwaysOnTop(false);
+    await waitForSample(pixels, n => n === 33, "unpinned test backdrop is obscured", wait);
     // Introduce an actual gap and cover the manager. Both detectors must
     // report the fault before trusting a zero-pixel or foreground result.
     const covers = [-1, 1].map(side => {

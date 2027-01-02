@@ -19,10 +19,14 @@ All eight models should pass. For a longer search, run `npm run test:tear -- --r
 
 The default model uses the fixture’s immediate desktop reply. Run `test:remember` as well when changing window placement. It delays the desktop reply until after the saved positions arrive. The share can still show the opener or already show its centered frame when that reply arrives. All three replays should restore two 512 × 720 halves. The delays control event order and do not measure Discord latency.
 
+The same command runs `remember-origin` in [restore-origin.tear.ts](restore-origin.tear.ts). It tiles two shares once, then returns and reopens them twice with the main window on the left display. Each reopen can publish the restored frame early or late. On `da8deba`, early publication shifted both painted halves eight pixels left. Check the left edges at 0 and 1280 after each reopen, without tiling again.
+
 On `b4a6cb5` and `d0c3bd0`, the share briefly reported the off-center main window’s bounds between its initial origin and its centered frame. StreamWindows skipped the left half and left the share at (251, 190), sized 522 × 341, matching the [hosted Vencord failure](https://github.com/FrostByte404/StreamWindows/actions/runs/53232405612/job/164848303186). The camera restored to the right half. The control skips that intermediate reading.
 
 ```powershell
 npm run test:remember -- --runs 200 --seed 42
+# Reuse the previous outer origin and publish the native frame early
+npm run test:remember -- --test remember-origin --replay tpbt1_VFBCVAEBKF0RD4F5daIDAAABAAAAAAAAAQAAAAAAAAIAAAAAJQJseg --twice
 # Off-center opener reading, then centered frame
 npm run test:remember -- --test remember-split --replay tpbt1_VFBCVAEBF5wjsGWDy3sDAAABAAAAAAAAAQAAAAAAAAIAAAAARFAR3A --twice
 # Centered frame published before the desktop reply

@@ -369,6 +369,12 @@ let mediaStore: {
 let nextLookup = 0;
 
 function connectionIndex() {
+    // After resume, detached mutes may need restoration before any tile returns.
+    if (!mediaStore && Date.now() >= nextLookup) {
+        nextLookup = Date.now() + 5000;
+        mediaStore = typeof MediaEngineStore !== "undefined" && MediaEngineStore
+            || findByProps("getMediaEngine", "getLocalVolume");
+    }
     const engine = mediaStore?.getMediaEngine();
     const index = new Map<string, Connection | null>();
     const add = (c: Connection) => {
@@ -394,11 +400,7 @@ function readMix(tiles: Tile[], connections = connectionIndex): Mix {
     // owner's screen-share connection, even if they are sharing too.
     if (!profile.options.audio || !tiles.some(tile => !tile.camera)) return result;
     try {
-        if (!mediaStore && Date.now() >= nextLookup) {
-            nextLookup = Date.now() + 5000;
-            mediaStore = typeof MediaEngineStore !== "undefined" && MediaEngineStore
-                || findByProps("getMediaEngine", "getLocalVolume");
-        }
+        const indexed = connections();
         if (!audioActions && mediaStore?.getLocalVolume && Date.now() >= nextActionLookup) {
             nextActionLookup = Date.now() + 5000;
             try {
@@ -417,7 +419,6 @@ function readMix(tiles: Tile[], connections = connectionIndex): Mix {
                 } catch { /* Keep direct connection controls on older clients. */ }
             }
         }
-        const indexed = connections();
         for (const tile of tiles) {
             // watched() already validated each share in this synchronous pass.
             if (tile.camera || tile.reconnecting) continue;

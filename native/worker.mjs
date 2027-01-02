@@ -411,10 +411,21 @@ export function recoveryHint(error) {
     return "Review the first error in the log, correct it and rescan.";
 }
 
+// A build may have no output yet. Resolve junctions in the existing parent
+// directories even when the loader or its dist directory is missing.
+function canonicalBuild(path) {
+    try { return realpathSync.native(path); }
+    catch (error) {
+        const parent = dirname(path);
+        if (error.code !== "ENOENT" || parent === path) throw error;
+        return join(canonicalBuild(parent), basename(path));
+    }
+}
+
 export function checkRunning(config) {
     const unknown = () => Error("Quit Discord before continuing. Its running build could not be identified safely.");
     const source = config.SW_SOURCE || managed(config.SW_CLIENT);
-    const loader = expected({ name: config.SW_CLIENT, dist: join(source, "dist") });
+    const loader = expected({ name: config.SW_CLIENT, dist: resolve(source, "dist") });
     for (const path of JSON.parse(config.SW_RUNNING || "[]")) {
         let candidates = [path];
         // If the process image was inaccessible the launcher supplies the
@@ -430,11 +441,52 @@ export function checkRunning(config) {
             try { current = targetAt(candidate, undefined, { runningVersion: true }); }
             catch { throw unknown(); }
             if (current.loader && (!current.kind || !isAbsolute(current.loader))) throw unknown();
-            if (current.loader && same(current.loader, loader))
-                throw Error("Quit Discord before changing the build it is using.");
+            if (!current.loader) continue;
+            // The loader can name a UNC share or device. Do not follow it during a local probe.
+            if (process.platform === "win32" && !/^[A-Z]:[\\/]/i.test(current.loader)) throw unknown();
+            let active = same(current.loader, loader);
+            if (!active) {
+                try { active = same(canonicalBuild(current.loader), canonicalBuild(loader)); }
+                catch { throw unknown(); }
+            }
+            if (active) throw Error("Quit Discord before changing the build it is using.");
         }
     }
 }
+
+// The interactive client installer chooses a Discord folder only after it
+// launches. Serialize that step with desktop connections from other checkouts.
+export function withConnectionLock(connect, dir = base) {
+    const release = acquireLock(join(dir, "discord-connection"), dir);
+    try { return connect(); }
+    finally { release(); }
+}
+
+// Setup.cmd has no graphical launcher to supply the running app directories.
+export function checkInteractive(project, connecting, run = spawnSync) {
+    const script = `
+        $ErrorActionPreference = "Stop"
+        [Console]::OutputEncoding = [Text.UTF8Encoding]::new($false)
+        $folders = foreach ($name in "Discord","DiscordCanary","DiscordPTB","DiscordDevelopment") {
+            foreach ($p in [Diagnostics.Process]::GetProcessesByName($name)) {
+                $path = $p.MainModule.FileName
+                if (!$path) { throw "Unable to identify Discord" }
+                [IO.Path]::GetDirectoryName($path)
+            }
+        }
+        ConvertTo-Json -InputObject @($folders | Sort-Object -Unique) -Compress`;
+    const shell = join(process.env.SystemRoot || "C:\\Windows", "System32", "WindowsPowerShell", "v1.0", "powershell.exe");
+    const result = run(shell, ["-NoProfile", "-NonInteractive", "-Command", script],
+        { windowsHide: true, encoding: "utf8", timeout: 15000 });
+    let folders;
+    try { if (result.status === 0) folders = JSON.parse(result.stdout); }
+    catch { /* Incomplete output cannot establish that Discord quit. */ }
+    if (!Array.isArray(folders) || !folders.every(folder => typeof folder === "string" && isAbsolute(folder)))
+        throw Error("Quit Discord before continuing. Its running build could not be identified safely.");
+    if (connecting && folders.length) throw Error("Quit Discord before opening the client installer.");
+    checkRunning({ SW_CLIENT: project.name, SW_SOURCE: project.root, SW_RUNNING: result.stdout });
+}
+
 export function main(config = process.env) {
     let action = config.SW_ACTION;
     const { SW_CLIENT: name, SW_SOURCE: requested, SW_DISCORD: path } = config;
@@ -480,7 +532,7 @@ export function main(config = process.env) {
     }
     if (connect) {
         console.log("Verifying the Discord connection…");
-        apply(project, target, undefined, progress);
+        withConnectionLock(() => apply(project, target, undefined, progress));
     }
     const done = {
         install: "Connected. Reopen Discord and enable StreamWindows in Plugins.",

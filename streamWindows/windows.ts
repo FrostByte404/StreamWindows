@@ -43,16 +43,32 @@ function publishedFrame(state: WindowMeasurement, now: Area) {
     return now.top === state.area.top && Math.abs(bottom - side) <= 2 && resizeFrame({ ...state, observed: now });
 }
 
-function confirmedOpener(w: Window, requested: Area) {
+// Discord may reopen a frameless split at its old Chromium outer origin,
+// with the native size. Its painted border extends one DIP on three sides.
+function reusedSplit(state: WindowMeasurement, saved: Area) {
+    const { area, observed } = state;
+    if (!area || state.splitBorder || !publishedFrame(state, observed)) return false;
+    const side = area.left - observed.left;
+    return area.top === saved.top && area.width + 2 === saved.width && area.height + 1 === saved.height
+        && area.left === saved.left + 1 - side;
+}
+
+function confirmedOpener(w: Window, requested: Area, saved: Area) {
     const first = firstBounds.get(w)?.native, state = nativeWindows.get(w);
     if (!first?.area || !state?.area || first.id !== state.id || !sameArea(first.area, state.area)) return false;
     if (!sameArea(state.observed, rendererBounds(w))) return false;
+    if (first !== state && sameArea(first.observed, state.observed) && reusedSplit(state, saved)) return true;
     // Two matching native samples across publication also confirm a restored,
     // off-center frame. A covered renderer may stay provisional until placement.
-    if (first !== state && provisional(first.observed)) {
+    if (first !== state && openingPlaceholder(first.observed)) {
         if (sameArea(state.observed, requested) || sameArea(state.observed, rendererBounds(window))) return true;
-    } else if (!centeredOpening(w) || Math.abs(state.area.width - requested.width) > 2
-        || Math.abs(state.area.height - requested.height) > 2) return false;
+    } else {
+        if (!centeredOpening(w)) return false;
+        // The opener's dimensions belong to the main window. Only compare
+        // sizes when Chromium reported the requested popout rectangle.
+        if (!sameArea(requested, rendererBounds(window)) && (Math.abs(state.area.width - requested.width) > 2
+            || Math.abs(state.area.height - requested.height) > 2)) return false;
+    }
     // Never pair an older native reading with a drag or resize at reply time.
     return sameArea(state.area, state.observed) || publishedFrame(state, state.observed);
 }
@@ -96,10 +112,9 @@ function refreshingFrame(w: Window, mode?: MeasurementMode) {
     if (mode === "layout" && !provisional(state.observed)) return false;
     const now = rendererBounds(w);
     const placeholder = openingPlaceholder(now) && !sameArea(now, state.area);
-    // For a covered opener, wait for a second sample instead of counting
+    // For an opening frame, wait for a second sample instead of counting
     // polls of the same in-flight request as separate measurements.
-    if (sameArea(now, state.observed) && (!placeholder
-        || (mode === "opener" && firstBounds.get(w)?.native !== state))) return false;
+    if (sameArea(now, state.observed) && (mode === "opener" ? firstBounds.get(w)?.native !== state : !placeholder)) return false;
     void scanDesktop(true);
     return true;
 }
@@ -175,11 +190,10 @@ function watchWindow(tile: Tile, w: Window) {
             const api = desktop();
             const screen = api?.split && monitors().find(s => templateSplit(s, area, !!api.dockCamera));
             if (screen) {
-                // Chromium may switch from the requested origin to the opener
-                // either before or after the history read. Check both at reply.
-                const pendingOrigin = original.left === 0 && original.top === 0
-                    && !firstBounds.get(w)?.native && provisional(rendererBounds(w));
-                if (!unchanged && !pendingOrigin) return;
+                // The renderer can publish the opener or the restored frame
+                // before history resolves. Validate it against Electron at reply.
+                const confirmOpening = openingPlaceholder(original) && (!unchanged || !firstBounds.get(w)?.native);
+                if (!unchanged && !confirmOpening) return;
                 // Neither a poll nor a close should replace the saved split
                 // with the opening frame while its measurement is pending.
                 restoringSplit = true;
@@ -187,10 +201,10 @@ function watchWindow(tile: Tile, w: Window) {
                 afterFirstMeasurement([tile], ready => {
                     finish();
                     if (!canRestore() || !ready.length || focusView || displaced.has(w)) return;
-                    if (pendingOrigin && !confirmedOpener(w, original)) return;
+                    if (confirmOpening && !confirmedOpener(w, original, area)) return;
                     const destination = currentDisplay(screen);
                     if (destination) placeTile(w, area, destination);
-                }, finish, pendingOrigin ? "opener" : "history");
+                }, finish, confirmOpening ? "opener" : "history");
                 return;
             }
             if (!unchanged) return;
@@ -760,7 +774,9 @@ export function afterFirstMeasurement(tiles: Tile[], arrange: (ready: Tile[], pa
                 const placement = placements.get(w), move = moves.get(w);
                 const unchangedFrame = () => {
                     if (mode === "layout" && !provisional(before)) return sameArea(before, rendererBounds(w));
-                    if (mode === "opener" && !firstBounds.get(w)?.native) return true;
+                    // confirmedOpener validates both native samples and the live
+                    // renderer together, even if publication beat the first scan.
+                    if (mode === "opener") return true;
                     return unchangedOpening(w, before, openingMove);
                 };
                 observed.set(tile, { w, unchanged: () => liveDocument(w) === doc && unchangedFrame()

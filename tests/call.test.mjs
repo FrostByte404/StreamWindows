@@ -766,6 +766,29 @@ test("simulated call · reconnecting mid-drag cancels the pending volume write",
     assert.equal(c.engine.writes.length, 0);
 });
 
+test("simulated call · participant refresh consumes a pending grid scan and follows later mounts", async t => {
+    const c = await call(t);
+    await c.advance(300); // Settle the manager's own recovery scan.
+    const queries = t.mock.method(c.doc, "querySelectorAll");
+    const scans = () => queries.mock.calls.filter(call => call.arguments[0] === "video,canvas").length;
+
+    c.state.cameras = ["12"];
+    c.rtc.emit();
+    // Discord replaces the grid just before the 120 ms store refresh.
+    await c.advance(100);
+    c.view();
+    await c.advance(100);
+    assert.ok(launcher(c.inline(screen)));
+    assert.ok(launcher(c.inline("12")));
+    assert.equal(scans(), 1);
+
+    c.view("focus");
+    await c.advance(80);
+    assert.ok(launcher(c.inline(screen)));
+    assert.ok(launcher(c.inline("12")));
+    assert.equal(scans(), 2);
+});
+
 test("simulated call · media mounts survive grid, focus and fullscreen with a share and camera", async t => {
     const c = await call(t, { cameras: [camera, camera] });
     counts(c, { streams: 1, cameras: 1, inlineTargets: 2, inlineButtons: 2 });
@@ -3092,12 +3115,13 @@ for (const count of [2, 3]) test("simulated call · manual Tile windows waits fo
     assert.ok(windows.every(win => !win.resizes.length));
 });
 
-function saveTemplate(c, mode) {
+function saveTemplate(c, mode, firstOwner) {
     c.click("Layouts");
     c.click("Design layout");
     if (manager(c).querySelector(".vc-sw-percentages")) c.click("Templates and slots");
     c.input(manager(c).querySelector('[aria-label="Design name"]'), "Test");
     c.input(manager(c).querySelector('[aria-label="Template for display 1"]'), mode);
+    if (firstOwner) c.input(layoutField(c, "Assign stream"), firstOwner);
     c.click("Save layout");
 }
 
@@ -3510,12 +3534,62 @@ test("Open on · delayed clamped frame beside a negative-origin display", async 
     assert.ok(c.pop(screen).getBounds().x >= 1921, "Selected display should win");
 });
 
+for (const [delay, scan, start] of [[40, 1, "origin"], [250, 1, "origin"], [250, 350, "origin"],
+    [40, 1, "opener"], [40, 1, "clamped"], [40, 1, "opener to center"]]) {
+    test(`Electron 44 · remember reversed slots on two reopens from ${start} at ${delay} ms, scan ${scan} ms`, async t => {
+        const group = await groupCall(t, 2);
+        const { c, frames } = group;
+        c.settings({ remember: true });
+        c.displays.push(display(71, -2560, 0, [2560, 1392], 1));
+        const opener = { screenX: -680, screenY: 80, outerWidth: 680, outerHeight: 400 };
+        Object.assign(c.desk.main, opener);
+        Object.defineProperty(c.desk.main.screen, "availLeft", { configurable: true, value: -2560 });
+        c.click("Pop out all");
+        await c.advance(6400);
+        saveTemplate(c, "Side by side", "12");
+        c.click("Apply");
+        c.click("Streams");
+        await c.advance(6400);
+        const expected = [[1280, 0, 1280, 1392], [0, 0, 1280, 1392]];
+        assert.deepEqual(frames(), expected);
+
+        const open = c.desk.open, reopened = [];
+        const placeholder = start.startsWith("opener") ? opener : start === "clamped"
+            ? { screenX: -1278, screenY: 0, outerWidth: 1278, outerHeight: 1391 }
+            : { screenX: 0, screenY: 0, outerWidth: 520, outerHeight: 340 };
+        for (let cycle = 0; cycle < 2; cycle++) {
+            // Model a host reusing each video's previous Chromium outer origin as its native origin.
+            const origins = new Map(group.windows.map(win => [win.webContents.mainFrame.name, win.w.screenX]));
+            c.click("Return all");
+            await c.advance(800);
+            c.desk.open = (key, destination) => {
+                const win = open(key, destination);
+                win.setBounds(start === "opener to center"
+                    ? { x: 1020, y: 526, width: 520, height: 340 }
+                    : { x: origins.get(key), y: 0, width: 1278, height: 1391 });
+                Object.assign(win.w, placeholder);
+                win.w.setTimeout(() => win.setBounds(win.getBounds()), delay);
+                return win;
+            };
+            const measured = delayFirstMeasurement(c, 2, scan);
+            c.click("Pop out all");
+            await c.advance(200);
+            for (const win of group.windows) assert.equal(win.w.screenX, delay === 40 ? win.getBounds().x - 8 : placeholder.screenX);
+            await c.advance(6200);
+            measured();
+            reopened.push(frames());
+        }
+        assert.deepEqual(reopened, [expected, expected]);
+    });
+}
+
 for (const { remember = false, origin, delay = 250, clamped, priorDrift = 0, mixed = false } of [
-    {}, { remember: true }, { remember: true, origin: true }, { clamped: true }, { clamped: true, delay: 40 },
+    {}, { remember: true }, { remember: true, origin: true }, { remember: true, origin: true, delay: 40 },
+    { clamped: true }, { clamped: true, delay: 40 },
     { clamped: true, delay: 40, priorDrift: 8 }, { clamped: true, delay: 40, priorDrift: 16 },
     { clamped: true, delay: 40, mixed: true }
 ]) for (const dragAt of priorDrift || mixed ? [0] : [0, 40, 200, 365]) {
-    const opening = clamped ? "clamped at " + delay + " ms" : origin ? "remember from origin" : "Remember=" + remember;
+    const opening = clamped ? "clamped at " + delay + " ms" : origin ? "remember from origin at " + delay + " ms" : "Remember=" + remember;
     const action = mixed ? "early and late pair" : priorDrift ? "prior drift of " + priorDrift + " px"
         : dragAt === 365 ? "bottom resize" : dragAt ? "drag at " + dragAt + " ms" : "stable";
     test("Electron 44 · delayed renderer on reopen, " + opening + ", " + action, async t => {
@@ -4846,6 +4920,31 @@ test("simulated call · borderless drag handle stays available while native move
     win.w.moveTo(win.w.screenX + 20, win.w.screenY);
     await c.advance(1600);
     styled(grip, false);
+});
+
+test("simulated call · borderless fullscreen respects editors and claimed keys in the popout", async t => {
+    const c = await call(t);
+    c.settings({ borderless: true, shortcuts: false });
+    await popAll(c);
+    const { doc, w } = c.pop(screen);
+    const editor = doc.createElement("div");
+    editor.innerHTML = '<div role="textbox"><span></span></div><div contenteditable="true"></div>';
+    doc.body.append(editor);
+    for (const target of [editor.querySelector("span"), editor.lastElementChild])
+        assert.equal(c.key("F11", target), false, "Leave editor keystrokes alone");
+    for (const modifierAltGraph of [true, false]) {
+        const event = new w.KeyboardEvent("keydown", { code: "F11", bubbles: true, cancelable: true, modifierAltGraph });
+        if (!modifierAltGraph) event.preventDefault();
+        doc.body.dispatchEvent(event);
+        await c.advance();
+        assert.equal(doc.fullscreenElement, null, modifierAltGraph ? "AltGraph" : "Already canceled");
+    }
+    assert.ok(c.key("F11", doc.body), "Main window shortcuts are independent");
+    await c.advance();
+    assert.equal(doc.fullscreenElement, doc.getElementById("app-mount"));
+    assert.ok(c.key("Escape", doc.body));
+    await c.advance();
+    assert.equal(doc.fullscreenElement, null);
 });
 
 test("simulated call · snapshot-only helpers leave external fullscreen to Discord", async t => {

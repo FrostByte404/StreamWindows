@@ -47,7 +47,7 @@ Run these commands from the project root as your normal user. The command-line s
 1. Choose **1** for Vencord or **2** for Equicord. If Git is missing, install [Git for Windows](https://git-scm.com/install/windows). The Windows launcher can use winget.
 2. Choose **N** for a separate build, a number to reuse a listed checkout, or **P** to paste the path to an existing source folder. Include spaces as written, without shell escapes. The folder should contain `package.json` and `src`.
 3. Quit Discord before rebuilding its connected checkout. Review the source and confirm the build. Setup reuses compatible Node.js and npm when available. Otherwise it verifies the downloaded Node.js 24.24.0 archive against a pinned SHA-256 digest. It uses the client’s pinned pnpm version. On an existing build, you can reuse dependencies or refresh them from the lockfile.
-4. If Discord already uses this checkout, answer **N** at the final installer prompt and restart Discord completely. Otherwise, quit Discord and answer **Y** to apply the build. Use only one client modification per Discord installation.
+4. If Discord already uses this checkout, answer **N** at the final installer prompt and restart Discord completely. Otherwise, quit all Discord clients and answer **Y** to apply the build. The client installer chooses its target after it opens, so Setup checks all running channels before launching it. Only one setup can connect a build at a time. Use only one client modification per Discord installation.
 5. Reopen Discord and enable **StreamWindows** on the client’s **Plugins** page. Keep the active checkout in place.
 
 Use a separate checkout when testing. Existing checkouts retain other user plugins and their current upstream revision. For upgrades from older releases, see [backups and recovery](setup.md#update-repair-or-remove). With the exact current plugin installed and a verified v1.3.0 backup for the selected client, choose **R** to rebuild v1.3.0. Older versions and previews remain upgrade fixtures. Only a failed transaction may restore its original files regardless of version.
@@ -270,6 +270,7 @@ The bare command skips tests when optional inputs are absent. For manual runs, p
 | `STREAMWINDOWS_TEST133` | `329d168` | First v1.3.3 Windows candidate (`1.3.3-rc1`), before the Solo and popout reopening fixes |
 | `STREAMWINDOWS_TEST133B` | `b4a6cb5` | Second v1.3.3 Windows candidate (`1.3.3-rc2`), before the fixes for repeated Solo volume changes and delayed popout rendering |
 | `STREAMWINDOWS_TEST133C` | `d0c3bd0` | Third v1.3.3 Windows candidate (`1.3.3-rc3`), before the fix for restoring remembered splits |
+| `STREAMWINDOWS_TEST133D` | `da8deba` | Fourth v1.3.3 Windows candidate (`1.3.3-rc4`), before the fix for drift on repeated split restores |
 | `STREAMWINDOWS_PREVIEW` | `eb6b2df` | Original v1.1.1 test build |
 
 Tests simulate Discord stores, windows, React hooks, button presses and portals. They cannot verify compatibility with a live call.

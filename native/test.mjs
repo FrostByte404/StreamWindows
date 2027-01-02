@@ -54,10 +54,12 @@ const undoCandidate = "1.3.2-rc1";
 const tearCandidate = "1.3.3-rc1";
 const soloCandidate = "1.3.3-rc2";
 const driftCandidate = "1.3.3-rc3";
+const splitCandidate = "1.3.3-rc4";
 const candidates133 = [
     [tearCandidate, "snapshot133rc1", ""],
     [soloCandidate, "snapshot133rc2", "_2"],
-    [driftCandidate, "snapshot133rc3", "_3"]
+    [driftCandidate, "snapshot133rc3", "_3"],
+    [splitCandidate, "snapshot133rc4", "_4"]
 ];
 const upgrades = {
     "0.5.0": legacy, "0.7.0": legacy, "0.8.0": previous, "0.9.0": recent,
@@ -77,11 +79,12 @@ const upgrades = {
     [tearCandidate]: process.env.STREAMWINDOWS_TEST133,
     [soloCandidate]: process.env.STREAMWINDOWS_TEST133B,
     [driftCandidate]: process.env.STREAMWINDOWS_TEST133C,
+    [splitCandidate]: process.env.STREAMWINDOWS_TEST133D,
     ...releaseFixtures
 };
 const fixtureFor = version => upgrades[version];
-const rendererMarker = "SW_RENDERER_133_RELEASE_4";
-const nativeMarker = "SW_NATIVE_133_RELEASE_4";
+const rendererMarker = "SW_RENDERER_133_RELEASE_5";
+const nativeMarker = "SW_NATIVE_133_RELEASE_5";
 const baseBundle = "data-sw-idle vc-stream-windows-grip vc-stream-windows-manager StreamWindows 1.3.3 " + rendererMarker;
 const stripFeatures = " alignStreamWindowEdges vc-sw-standby data-layout-sheet vc-sw-layouts data-sw-page vc-sw-settings-dialog vc-sw-tile-hint data-sw-preview-fps vc-sw-control-strip";
 const bundle = baseBundle + stripFeatures;
@@ -278,6 +281,94 @@ for (const outcome of ["success", "failure", "upgrade"]) test("preserve source e
     }, join(f.root, "backups")), /No new build applied/);
     assert.equal(readFileSync(file, "utf8"), "local work");
     assert.deepEqual(readFileSync(f.renderer), oldBundle);
+});
+
+const recoveryFaults = [
+    "locked copy", "partial copy", "local edit during staging", "edited destination",
+    "edit before rename", "failed source restore during build recovery"
+];
+for (const fault of recoveryFaults) test("upgrade recovery with " + fault, { skip: !fixtureFor("1.3.2-stable") }, t => {
+    const f = managedFixture(t, "Vencord");
+    f.copy("1.3.2-stable");
+    f.build();
+    const project = inspect(f.root, "Vencord");
+    const backups = join(f.root, "backups");
+    const first = join(f.plugin, "index.ts");
+    const blocked = join(f.plugin, "layout.ts");
+    const afterBuild = fault === "failed source restore during build recovery";
+    const edited = fault === "local edit during staging";
+    const changed = fault === "edited destination" || fault === "edit before rename";
+    const build = () => {
+        assert.ok(afterBuild);
+        writeFileSync(f.renderer, "incomplete");
+        throw Error("build failed");
+    };
+    const copy = fs.copyFileSync;
+    const stub = t.mock.method(fs, "copyFileSync", (from, to) => {
+        if (!from.endsWith("layout.ts") || to.startsWith(backups)) return copy(from, to);
+        if (from.startsWith(backups)) throw Error("restore denied");
+        if (afterBuild) return copy(from, to);
+        if (edited) writeFileSync(first, "local work");
+        if (changed) writeFileSync(blocked, "local work");
+        if (fault === "edit before rename") return copy(from, to);
+        if (fault === "partial copy") writeFileSync(to, "partial");
+        throw Error("copy denied");
+    });
+    syncBuiltinESMExports();
+    try {
+        assert.throws(() => replaceAndBuild(project, build, backups), error => {
+            if (fault === "edit before rename") assert.match(error.message, /source changed during setup/);
+            else assert.match(error.message, afterBuild ? /build failed/ : /copy denied/);
+            if (afterBuild) {
+                assert.match(error.message, /restore denied/);
+                assert.ok(error.message.includes(backups));
+            } else assert.match(error.message, edited || changed ? /Local edits were preserved/ : /restored/);
+            return true;
+        });
+    } finally {
+        stub.mock.restore();
+        syncBuiltinESMExports();
+    }
+    if (edited) assert.equal(readFileSync(first, "utf8"), "local work");
+    else assert.deepEqual(readFileSync(first), readFileSync(join(fixtureFor("1.3.2-stable"), "index.ts")));
+    assert.equal(readFileSync(f.renderer, "utf8"), bundle);
+    if (changed) assert.equal(readFileSync(blocked, "utf8"), "local work");
+    if (!afterBuild && !edited && !changed) assert.deepEqual(inspect(f.root, "Vencord").installed, project.installed);
+});
+
+for (const fault of ["junction", "mkdirSync", "rmdirSync"]) test("restore dist despite plugin recovery failure · " + fault, t => {
+    const f = managedFixture(t, "Vencord");
+    const remove = fault === "mkdirSync";
+    if (remove) f.copy();
+    f.build();
+    const project = inspect(f.root, "Vencord");
+    const outside = join(f.root, "outside");
+    const backup = join(f.root, "backups");
+    let stub;
+    try {
+        assert.throws(() => replaceAndBuild(project, () => {
+            writeFileSync(f.renderer, "incomplete");
+            if (fault === "junction") {
+                renameSync(f.plugin, outside);
+                symlinkSync(outside, f.plugin, "junction");
+            } else {
+                const original = fs[fault];
+                stub = t.mock.method(fs, fault, (path, ...args) => {
+                    if (path === f.plugin) throw Error("folder locked");
+                    return original(path, ...args);
+                });
+                syncBuiltinESMExports();
+            }
+            throw Error("interrupted");
+        }, backup, false, remove), error => error.message.includes("interrupted") && error.message.includes(backup)
+            && error.message.includes(fault === "junction" ? "linked path" : "folder locked"));
+        assert.equal(readFileSync(f.renderer, "utf8"), bundle);
+        if (fault === "junction") assert.deepEqual(readdirSync(outside).sort(), [...pluginFiles].sort());
+    } finally {
+        stub?.mock.restore();
+        syncBuiltinESMExports();
+        if (fs.lstatSync(f.plugin, { throwIfNoEntry: false })?.isSymbolicLink()) fs.unlinkSync(f.plugin);
+    }
 });
 
 test("a redirected build output cannot prevent safe source recovery", t => {
@@ -949,6 +1040,31 @@ test("Test Build 3 upgrades only as an intact four-file set", () => {
     assert.equal(installedVersion(files),"Older or incomplete");
 });
 
+test("interactive setup checks the active build and rechecks Discord before connecting", async t => {
+    const { checkInteractive } = await import("./worker.mjs");
+    const f = fixture(t);
+    f.point();
+    const running = () => ({ status: 0, stdout: JSON.stringify([dirname(f.resources)]) });
+    const other = { ...f.project, root: f.root + "-other" };
+    assert.throws(() => checkInteractive(f.project, false, running), /Quit Discord before changing/);
+    checkInteractive(other, false, running);
+    assert.throws(() => checkInteractive(other, true, running), /Quit Discord/);
+    checkInteractive(f.project, true, () => ({ status: 0, stdout: "[]" }));
+    for (const response of [{ status: 1 }, { status: 0, stdout: "null" }, { status: 0, stdout: "" }])
+        assert.throws(() => checkInteractive(f.project, false, () => response), /could not be identified/);
+});
+
+test("connection lock excludes a second setup and releases on failure", async t => {
+    const { withConnectionLock } = await import("./worker.mjs");
+    const { root } = fixture(t);
+    const connect = () => withConnectionLock(() => "connected", root);
+    assert.throws(() => withConnectionLock(() => {
+        assert.throws(connect, /Another setup/);
+        throw Error("Installer failed");
+    }, root), /Installer failed/);
+    assert.equal(connect(), "connected");
+});
+
 function directoryLoader(f, path) {
     rmSync(f.file);
     mkdirSync(f.file);
@@ -973,6 +1089,41 @@ for (const [name, format] of [["Vencord", "patcher"], ["Equicord", "desktop"],
         checkRunning({ ...config, SW_SOURCE: f.root + "-other" });
     });
 }
+
+test("a junction above the running checkout cannot bypass the build lock", t => {
+    const f = managedFixture(t, "Vencord");
+    f.build();
+    const alias = join(dirname(f.location), "alias");
+    symlinkSync(dirname(f.root), alias, "junction");
+    const linked = join(alias, "Vencord");
+    const config = { SW_CLIENT: "Vencord", SW_SOURCE: linked, SW_RUNNING: JSON.stringify([f.location]) };
+    f.point(f.loader);
+    assert.throws(() => checkRunning(config), /Quit Discord before changing the build/);
+    f.point(join(linked, "dist", "patcher.js"));
+    assert.throws(() => checkRunning({ ...config, SW_SOURCE: f.root }), /Quit Discord before changing the build/);
+    rmSync(join(f.root, "dist"), { recursive: true });
+    assert.throws(() => checkRunning({ ...config, SW_SOURCE: f.root }), /Quit Discord before changing the build/);
+    checkRunning({ ...config, SW_SOURCE: dirname(f.location) });
+});
+
+if (process.platform === "win32") test("running checks never resolve a network or device path supplied by a loader", t => {
+    const f = fixture(t);
+    const canonical = fs.realpathSync.native;
+    const attempts = [];
+    t.mock.method(fs.realpathSync, "native", path => {
+        if (path.startsWith("\\\\")) {
+            attempts.push(path);
+            throw Error("unexpected lookup");
+        }
+        return canonical(path);
+    });
+    for (const path of ["\\\\fixture.invalid\\build\\patcher.js", "\\\\?\\C:\\build\\patcher.js"]) {
+        f.point(path);
+        assert.throws(() => checkRunning({ SW_CLIENT: "Vencord", SW_SOURCE: f.root,
+            SW_RUNNING: JSON.stringify([f.location]) }), /could not be identified/);
+    }
+    assert.deepEqual(attempts, []);
+});
 
 test("Windows loader locks an active Equicord desktop/patcher.js even when only the Discord parent is known", t => {
     const f = fixture(t, "Equicord");
@@ -1671,7 +1822,7 @@ for (const name of ["Vencord", "Equicord"]) {
         const version = label.split("-")[0];
         const id = version.replaceAll(".", "");
         // These releases share controls with their respective candidates.
-        const suffix = id === "133" ? "_4" : ["131", "132"].includes(id) ? "_2" : "";
+        const suffix = id === "133" ? "_5" : ["131", "132"].includes(id) ? "_2" : "";
         const previous = releasedBundle(version) + suffix + (suffix ? stripFeatures : "");
         const marker = "SW_NATIVE_" + id + "_RELEASE" + suffix + (suffix ? " alignStreamWindowEdges" : "");
 
@@ -1861,11 +2012,15 @@ for (const name of ["Vencord", "Equicord"]) test(name + " upgrades the intact " 
         assert.throws(() => run(assert.fail), /unrecognized edits/i);
         writeFileSync(source, original);
     }
-    if (label === driftCandidate) {
-        const windows = join(f.plugin, "windows.ts");
-        copyFileSync(new URL("../streamWindows/windows.ts", import.meta.url), windows);
-        assert.throws(() => run(assert.fail), /unrecognized edits/i);
-        copyFileSync(join(fixtureFor(label), "windows.ts"), windows);
+    if (label === driftCandidate || label === splitCandidate) {
+        const changedFiles = label === driftCandidate ? ["windows.ts"]
+            : ["windows.ts", "audio.ts", "fullscreen.ts", "overlays.ts", "shortcuts.ts"];
+        for (const file of changedFiles) {
+            const target = join(f.plugin, file);
+            copyFileSync(new URL("../streamWindows/" + file, import.meta.url), target);
+            assert.throws(() => run(assert.fail), /unrecognized edits/i);
+            copyFileSync(join(fixtureFor(label), file), target);
+        }
     }
     writeFileSync(source, "local edit");
     assert.throws(() => run(assert.fail), /unrecognized edits/i);
@@ -1912,7 +2067,7 @@ for (const name of ["Vencord", "Equicord"]) test(name + " upgrades the intact " 
     const before = f.check();
     assert.equal(before.version, label);
     assert.equal(before.action, "update");
-    if ((label === soloCandidate || label === driftCandidate) && fixtureFor(floor)) {
+    if ((label === soloCandidate || label === driftCandidate || label === splitCandidate) && fixtureFor(floor)) {
         const rollback = join(f.root, "rollback");
         const fallback = join(rollback, name + "-1760000000000-aBC123");
         cpSync(fixtureFor(floor), fallback, { recursive: true });

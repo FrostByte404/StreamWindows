@@ -166,6 +166,9 @@ export let inlineObserver: MutationObserver | undefined;
 let inlineTimer: number | undefined;
 
 export function scanInline() {
+    // A store refresh or modal recovery can reach the same grid before the queued scan.
+    cancelLater(inlineTimer);
+    inlineTimer = undefined;
     const hosts = new Set<HTMLElement>();
     const full = document.fullscreenElement;
     for (const media of document.querySelectorAll("video,canvas")) {
@@ -194,10 +197,7 @@ export function scanInline() {
 
 function queueInline() {
     if (inlineTimer != null) return;
-    inlineTimer = later(() => {
-        inlineTimer = undefined;
-        scanInline();
-    }, 40);
+    inlineTimer = later(scanInline, 40);
 }
 
 export function stopInline() {

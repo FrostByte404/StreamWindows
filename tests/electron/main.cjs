@@ -106,6 +106,9 @@ app.whenReady().then(async () => {
         host.moveTop();
         await waitForSample(marker, n => n === 33, "test backdrop is obscured", wait);
         host.setAlwaysOnTop(false);
+        // An unrelated pinned window can mask a seam with a false zero.
+        host.moveTop();
+        await waitForSample(marker, n => n === 33, "unpinned test backdrop is obscured", wait);
         for (const win of children.values()) win.moveTop();
     }
     // Reapply to already-sized windows even on a one-monitor machine.

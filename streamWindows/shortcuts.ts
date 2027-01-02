@@ -22,9 +22,15 @@ export function binding(action: Action, e: KeyboardEvent) {
     return "";
 }
 
+export function ignoreShortcut(e: KeyboardEvent) {
+    if (e.defaultPrevented || e.repeat || e.isComposing || e.getModifierState?.("AltGraph")) return true;
+    // A popout's elements belong to a different window's HTMLElement class.
+    const target = e.target as HTMLElement | null;
+    return target?.isContentEditable || !!target?.closest?.("input,textarea,select,[contenteditable=true],[role=textbox],[data-sw-recording]");
+}
+
 export function handleShortcut(e: KeyboardEvent, openManager: () => void, run: (command: Command) => void) {
-    if (!settings.store.shortcuts || e.defaultPrevented || e.repeat || e.isComposing || e.getModifierState?.("AltGraph")) return;
-    if (e.target instanceof HTMLElement && (e.target.isContentEditable || e.target.closest("input,textarea,select,[role=textbox],[data-sw-recording]"))) return;
+    if (!settings.store.shortcuts || ignoreShortcut(e)) return;
     const keys = chord(e);
     const command = (Object.keys(defaults) as Action[]).find(k => profile.keys[k] === keys);
     if (managerKey && command !== "manager" && command !== "return") return;

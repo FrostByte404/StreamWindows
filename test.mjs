@@ -2638,7 +2638,7 @@ componentTest("v1.3.3 reports the release version in the manager and diagnostics
     click("Preview report");
     const data = JSON.parse(manager().find(el => el.type === "textarea").props.value);
     assert.equal(data.version, "1.3.3");
-    assert.equal(data.build, "SW_RENDERER_133_RELEASE_4");
+    assert.equal(data.build, "SW_RENDERER_133_RELEASE_5");
     assert.ok(!("testBuild" in data));
     selectSetting(manager, "Windows"); click("Find displays"); await settled();
     assert.match(manager().find(el => el.type === "footer").props.children, /display|screen/i);
@@ -2864,9 +2864,9 @@ test("the minified plugin has no import cycles and survives repeated open, tile 
     }
     for(const path of Object.keys(inputs)) visit(path);
     const renderer=outputFiles[0].text;
-    for(const marker of ["SW_RENDERER_133_RELEASE_4","data-sw-idle","StreamWindows 1.3.3","vc-stream-windows-grip","vc-stream-windows-manager","vc-sw-standby"])
+    for(const marker of ["SW_RENDERER_133_RELEASE_5","data-sw-idle","StreamWindows 1.3.3","vc-stream-windows-grip","vc-stream-windows-manager","vc-sw-standby"])
         assert.ok(renderer.includes(marker),marker);
-    assert.ok(build("native.ts").outputFiles[0].text.includes("SW_NATIVE_133_RELEASE_4"));
+    assert.ok(build("native.ts").outputFiles[0].text.includes("SW_NATIVE_133_RELEASE_5"));
     const f=fixture(false,new Map(),"Win32",undefined,renderer);
     await settled(); f.flush();
     const button = f.plugin.settingsAboutComponent();
@@ -3160,6 +3160,24 @@ componentTest("manager renders reuse participants and display geometry between r
     inside(f,"reconcile()");manager();
     assert.equal(reads-start,1);
     f.plugin.stop();
+});
+
+test("resuming with all shares detached still restores temporary mutes on shutdown", async () => {
+    const f = fixture();
+    await settled();
+    f.flush();
+    const { m, counts, streams, voice } = audioFixture(f);
+    m.mixMode();
+    assert.deepEqual(streams.map(s => s.level), [0, 0]);
+    f.states.set("11", "ENDED");
+    f.states.set("12", "ENDED");
+    f.events.get("online")();
+    f.flush();
+    const before = counts.reads;
+    f.plugin.stop();
+    assert.deepEqual(streams.map(s => s.level), [70, 125]);
+    assert.equal(counts.reads - before, 1);
+    assert.equal(voice.level, 85);
 });
 
 test("one audio enumeration restores multiple detached mutes on shutdown",async()=>{
@@ -3456,8 +3474,8 @@ test("plugin entry delegates to focused modules and reports the current build",(
     const manifest=readFileSync(new URL("plugin-files.txt",import.meta.url),"utf8").trim().split(/\r?\n/);
     for(const name of ["windows","displays","fullscreen","audio","profiles","shortcuts","diagnostics"])
         assert.ok(manifest.includes(name+".ts"),name);
-    assert.match(read("diagnostics.ts"),/SW_RENDERER_133_RELEASE_4/);
-    assert.match(read("native.ts"),/SW_NATIVE_133_RELEASE_4/);
+    assert.match(read("diagnostics.ts"),/SW_RENDERER_133_RELEASE_5/);
+    assert.match(read("native.ts"),/SW_NATIVE_133_RELEASE_5/);
 });
 
 test("Return all covers a missing share before and after refresh, but only its original window",async()=>{

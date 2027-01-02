@@ -5,6 +5,7 @@ import { display } from "../desktop.mjs";
 // Exercise the real shortcuts and desktop helper. This host reuses the prior
 // Chromium origin with the native size, as in the Electron 44 frame probe.
 const capture = process.env.SW_CAPTURE === "1";
+const remember = process.env.SW_REMEMBER_REPRO === "1";
 type Action = { op: "open" | "early" | "late" | "return" | "tile" };
 const ids = ["11", "12"];
 async function open() {
@@ -13,12 +14,12 @@ async function open() {
     const primary = display(70, 0, 0, [2560, 1392], 1);
     c.displays.splice(0, c.displays.length, primary,
         display(41, -2560, 0, [2560, 1392], 1), display(93, 2560, 0, [2560, 1392], 1));
-    Object.assign(c.desk.main, capture
+    Object.assign(c.desk.main, capture || remember
         ? { screenX: -2560, screenY: 0, outerWidth: 2560, outerHeight: 1392 }
         : { screenX: -2300, screenY: 100, outerWidth: 1900, outerHeight: 1100 });
     Object.defineProperty(c.desk.main.screen, "availLeft", { configurable: true, value: -2560 });
     c.state.destination = primary;
-    c.settings({ floating: false, autoTile: false, remember: false, aspect: false, snap: false });
+    c.settings({ floating: false, autoTile: false, remember, aspect: false, snap: false });
     c.close();
     await c.advance(200);
 
@@ -63,6 +64,10 @@ const desktop = host({
         const code = op === "tile" ? "KeyG" : op === "return" ? "KeyR" : "KeyP";
         if (!c.key(code)) throw Error("Shortcut ignored: " + code);
         await c.advance(6400);
+        if (remember && op === "open") {
+            assert(c.key("KeyG"), "initial-split");
+            await c.advance(6400);
+        }
         assert(c.windows.size === (op === "return" ? 0 : 2), "both-popouts-follow-shortcut");
         return null;
     },
@@ -79,11 +84,12 @@ const desktop = host({
 });
 
 export default test<Action, undefined, { desktop: typeof desktop }>({
-    id: capture ? "clamped-reopen" : "restore-origin", maxSteps: 4, hosts: { desktop },
+    id: remember ? "remember-origin" : capture ? "clamped-reopen" : "restore-origin",
+    maxSteps: remember ? 5 : 4, hosts: { desktop },
     choices(w) {
         const { painted, reopening } = w.snapshots.desktop;
-        const ops: Action["op"][] = painted.length ? ["tile", "return"] :
-            reopening ? [capture ? "early" : "open", "late"] : ["open"];
+        const ops: Action["op"][] = painted.length ? (remember ? ["return"] : ["tile", "return"]) :
+            reopening ? [capture || remember ? "early" : "open", "late"] : ["open"];
         return ops.map(op => choice<Action>({ op }));
     },
     act(w, action) { w.hosts.desktop.send(action); },

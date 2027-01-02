@@ -4,7 +4,7 @@ import { trace } from "./diagnostics";
 import { domOwned, expanded, invalidateScan, movable, moves, nativeOwned, place, restoreWindow, scanDesktop, transitioning } from "./displays";
 import { generation, keyLabel, profile, settings } from "./profiles";
 import { clearStatus, enabled, ensureWindows, feedback, invalidate, later, notify, scheduleSync } from "./runtime";
-import { chord } from "./shortcuts";
+import { chord, ignoreShortcut } from "./shortcuts";
 import { bar, bounds, desktop, liveDocument, nativeWindows, tracked, windowArea } from "./windowState";
 
 // Limit the stylesheet to a watched stream's own document. The outer
@@ -46,7 +46,7 @@ export function attachBorderless(w: Window) {
         void toggleFullscreen();
     }
     const keys = (e: KeyboardEvent) => {
-        if (e.repeat || e.isComposing || (e.target as HTMLElement | null)?.closest?.("input,textarea,select,[contenteditable=true]")) return;
+        if (ignoreShortcut(e)) return;
         if (chord(e) === profile.keys.fullscreen || (e.key === "Escape" && doc.fullscreenElement && doc.fullscreenElement === doc.getElementById("app-mount"))) handleToggle(e);
     };
     const doubleClick = (e: MouseEvent) => {
