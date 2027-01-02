@@ -12,10 +12,12 @@ export function notify(text: string) {
 }
 
 export function safely(fn: () => void) {
+    const faults = failures.size;
     try { fn(); }
     catch (error) {
         console.error("[StreamWindows]", error);
-        notify("Discord's window controls are unavailable. Try the built-in tile menu.");
+        // A store fault has already explained why the controls are paused.
+        if (failures.size === faults) notify("Discord's window controls are unavailable. Try the built-in tile menu.");
     }
 }
 
@@ -35,6 +37,8 @@ export function cancelLater(id?: number) {
 export const failures = new Set<string>();
 export function fault(name: string) {
     if (failures.has(name)) return;
+    // Every control pauses until the user checks again, so announce only the first fault.
+    if (enabled && !failures.size) notify("A Discord function failed. Stream controls are paused. Open Stream Manager and choose Check again.");
     failures.add(name);
     scheduleSync();
 }

@@ -6786,6 +6786,18 @@ async function pixelEditor(t) {
     return { c, field: i => manager(c).querySelectorAll(".vc-sw-dimensions input")[i] };
 }
 
+test("simulated call · layouts and shortcuts never claim to be saved without storage", async t => {
+    const c = await call(t, { storage: false });
+    await popAll(c);
+    c.click("Layouts");
+    assert.match(layoutStatus(c), /^Local storage unavailable/);
+    c.click("Design layout");
+    c.input(layoutField(c, "Design name"), "Desk");
+    c.click("Save layout");
+    assert.equal(c.report().layouts, 1);
+    assert.match(layoutStatus(c), /temporary until restart/);
+});
+
 test("simulated call · Enter previews a pixel value and keeps focus in its field", async t => {
     const { c, field } = await pixelEditor(t);
     field(2).focus();

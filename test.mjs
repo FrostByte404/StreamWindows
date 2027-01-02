@@ -580,6 +580,32 @@ test("interrupted stream reopens only when watched again, once, in the same call
     assert.equal(f.actions.some(a=>a.type==="STREAM_WATCH"),false);
     assert.equal(inside(f,'isPinned(watched()[0])'),true);
 });
+for (const state of ["fullscreen", "minimized"]) test("restore after interruption follows a " + state + " popout", async () => {
+    const open = async () => {
+        const f = fixture(); await settled();
+        f.menu("11")["Pop Out This Stream"](); f.flush();
+        const w = f.windows.get(handle("11")); w.moveTo(-1777, 50);
+        inside(f, "profile.options.restore=true;recover(watched(),1000)");
+        if (state === "minimized") w.document.hidden = true;
+        else w.document.fullscreenElement = w.document.getElementById("app-mount");
+        return f;
+    };
+    const close = f => { f.windows.delete(handle("11")); f.popped.clear(); };
+    // Watching for longer than the recovery window must not forget the popout.
+    let f = await open();
+    for (let now = 2000; now <= 302000; now += 60000) inside(f, "recover(watched()," + now + ")");
+    close(f); f.states.set("11", "ENDED"); inside(f, "recover(watched(),303000)");
+    f.states.set("11", "ACTIVE"); inside(f, "recover(watched(),310000)"); f.flush();
+    assert.deepEqual(f.windows.get(handle("11"))?.xy, [-1777, 50]);
+    f.plugin.stop();
+    // A reconnect that the window survived is over. Closing it later is the user's choice.
+    f = await open();
+    f.states.set("11", "RECONNECTING"); inside(f, "recover(watched(),2000)");
+    f.states.set("11", "ACTIVE"); inside(f, "recover(watched(),3000)");
+    close(f); inside(f, "recover(watched(),4000);recover(watched(),6000)"); f.flush();
+    assert.equal(f.windows.size, 0);
+    f.plugin.stop();
+});
 test("return, call changes and recovery timeout cancel restoration",()=>{
     for (const mode of ["return","leave","timeout"]) {
         const f=fixture();f.menu("11")["Pop Out This Stream"]();f.flush();
@@ -1211,6 +1237,105 @@ test("mixer rejects ambiguous, closed and reconnecting connections and rolls bac
     f.plugin.stop();
 });
 
+// Drive the shared poll and the plugin's clock together.
+function audioClock(f) {
+    inside(f, "globalThis.testNow = Date.now(); Date.now = () => testNow");
+    return ms => {
+        for (let n = 0; n < ms; n += 750) {
+            inside(f, "testNow += 750");
+            for (const tick of f.intervals.values()) tick();
+        }
+    };
+}
+for (const mode of ["solo", "mute all"]) test("a muted share keeps its level through a long reconnect · " + mode, async () => {
+    const f = fixture(); await settled(); f.flush();
+    const { streams, m, voice } = audioFixture(f), advance = audioClock(f);
+    m.mixMode(mode === "solo" ? m.watched()[0] : undefined);
+    f.states.set("12", "RECONNECTING"); streams[1].connectionState = "DISCONNECTED"; f.flush();
+    advance(30000);
+    assert.equal(streams[1].level, 0, "Wait for the connection before restoring");
+    f.states.set("12", "ACTIVE"); streams[1].connectionState = "CONNECTED";
+    advance(1500);
+    assert.deepEqual(streams.map(s => s.level), [70, 125]);
+    assert.equal(voice.level, 85);
+    assert.ok(!f.messages.some(text => /silent/.test(text)));
+    assert.equal(f.intervals.size, 0);
+    f.plugin.stop();
+});
+test("waiting for a muted share ends when its connection never returns, closes or leaves the engine", async () => {
+    for (const end of ["never", "destroyed", "missing", "duplicate"]) {
+        const f = fixture(); await settled(); f.flush();
+        const { streams, m, connect, writes } = audioFixture(f), advance = audioClock(f);
+        m.mixMode(m.watched()[0]);
+        const peer = streams[1];
+        f.states.set("12", "RECONNECTING"); peer.connectionState = "DISCONNECTED"; f.flush();
+        advance(20000);
+        assert.equal(f.intervals.size, 1, end);
+        const before = writes.length;
+        if (end === "destroyed") peer.destroyed = true;
+        if (end === "missing") streams.pop();
+        if (end === "duplicate") streams.push(connect("12", 90));
+        advance(end === "never" ? 120000 : 1500);
+        assert.equal(inside(f, "deferredLevels.size"), 0, end);
+        assert.equal(f.intervals.size, 0, end);
+        assert.deepEqual(writes.slice(before), end === "never" ? [["12", 125]] : [], end);
+        const notice = f.messages.filter(text => /silent/.test(text));
+        assert.equal(notice.length, ["missing", "duplicate"].includes(end) ? 1 : 0, end);
+        f.plugin.stop();
+    }
+});
+for (const action of ["stop", "audio off"]) test("a disconnected share gets its level back immediately on " + action, async () => {
+    for (const change of ["none", "after refresh", "destroyed", "replaced", "manual", "unreadable"]) {
+        const f = fixture(); await settled(); f.flush();
+        const { streams, m, connect, voice } = audioFixture(f);
+        m.mixMode(m.watched()[0]);
+        const peer = streams[1];
+        f.states.set("12", "RECONNECTING"); peer.connectionState = "DISCONNECTED";
+        if (change === "after refresh") inside(f, "reconcile()");
+        if (change === "destroyed") peer.destroyed = true;
+        if (change === "replaced") streams[1] = connect("12", 0);
+        if (change === "manual") peer.level = 33;
+        if (change === "unreadable") peer.getLocalVolume = () => NaN;
+        if (action === "stop") f.plugin.stop(); else m.changeSetting("audio", false);
+        const restored = change === "none" || change === "after refresh";
+        assert.equal(peer.level, restored ? 125 : change === "manual" ? 33 : 0, change);
+        if (change === "replaced") assert.equal(streams[1].level, 0);
+        assert.equal(streams[0].level, 70);
+        assert.equal(voice.level, 85);
+        const notice = f.messages.filter(text => /silent/.test(text));
+        assert.equal(notice.length, ["replaced", "unreadable"].includes(change) ? 1 : 0, change);
+        assert.ok(notice.every(text => /watch it again/.test(text)));
+        if (action !== "stop") f.plugin.stop();
+    }
+});
+test("ending a temporary mix explains a changed share but stays quiet for the user's own changes", async () => {
+    const quiet = {
+        restore: ({ m }) => m.restoreMix(), toggle: ({ m }) => m.mixMode(m.watched()[0]),
+        slider: ({ m }) => m.changeLevel(m.watched()[1], 40), discord: ({ streams }) => { streams[1].level = 40; },
+        stop: ({ f }) => f.plugin.stop(), off: ({ m }) => m.changeSetting("audio", false),
+        leave: ({ f }) => { f.ctx.SelectedChannelStore.getVoiceChannelId = () => undefined; }
+    };
+    const changed = {
+        added: ({ f, streams, connect }) => { f.states.set("13", "ACTIVE"); streams.push(connect("13", 90)); },
+        left: ({ f, streams }) => { f.states.delete("12"); streams.pop().destroyed = true; },
+        soloist: ({ f, streams }) => { f.states.delete("11"); streams.shift().destroyed = true; },
+        replaced: ({ streams, connect }) => { streams[1].destroyed = true; streams[1] = connect("12", 90); }
+    };
+    for (const solo of [true, false]) for (const [name, act] of Object.entries({ ...quiet, ...changed })) {
+        if (!solo && name === "toggle") continue;
+        const f = fixture(); await settled(); f.flush();
+        const a = audioFixture(f);
+        a.m.mixMode(solo ? a.m.watched()[0] : undefined);
+        f.messages.length = 0;
+        act({ f, ...a });
+        for (let i = 0; i < 3; i++) { if (inside(f, "enabled")) inside(f, "reconcile()"); f.flush(); }
+        assert.equal(a.m.mixing, false, name);
+        const expected = name in changed ? [(solo ? "Solo" : "Mute all") + " ended because a share was added, left or reconnected."] : [];
+        assert.deepEqual(f.messages, expected, name);
+        f.plugin.stop();
+    }
+});
+
 test("saved levels follow a streamer once on reconnect, never override a mute and can be forgotten",async()=>{
     const f=fixture();await settled();
     const {streams,m,connect}=audioFixture(f);
@@ -1459,6 +1584,33 @@ test("changed stream formats and throwing Discord functions fail closed without 
         assert.doesNotMatch(m.diagnosticReport(),/private account information/);
     }
     f.plugin.stop();
+});
+
+test("a runtime store error announces the pause once per episode and leaves retrying to the user", async () => {
+    const pause = /Stream controls are paused.*Check again/;
+    for (const [store, method] of [["ApplicationStreamingStore", "getActiveStreamForStreamKey"], ["UserStore", "getCurrentUser"],
+        ["SelectedChannelStore", "getVoiceChannelId"], ["PopoutWindowStore", "getWindow"], ["ChannelRTCStore", "isParticipantPoppedOut"],
+        ["FluxDispatcher", "dispatch"]]) {
+        const f = fixture(); await settled(); f.flush();
+        const m = inside(f, "model"), original = f.ctx[store][method];
+        const fail = () => {
+            f.ctx[store][method] = () => { throw Error("private account information"); };
+            if (method === "dispatch") m.run("open");
+            for (let i = 0; i < 3; i++) { inside(f, "reconcile()"); f.flush(); }
+            f.ctx[store][method] = original;
+            for (let i = 0; i < 3; i++) { inside(f, "reconcile()"); f.flush(); }
+        };
+        fail();
+        assert.equal(f.messages.length, 1, method + " " + f.messages);
+        assert.match(f.messages[0], pause);
+        assert.ok(m.health.length, "No automatic retry");
+        m.recheck(); f.flush(); await settled(); f.flush();
+        assert.equal(m.health.length, 0);
+        assert.equal(f.messages.length, 1);
+        fail();
+        assert.equal(f.messages.length, 2, method);
+        f.plugin.stop();
+    }
 });
 
 test("missing popout store or account store does not crash startup or shutdown",async()=>{
@@ -3777,6 +3929,25 @@ managerTest("closing a changed layout from another page asks before discarding i
 if (process.env.STREAMWINDOWS_DOM_ROOT) await import("./tests/call.test.mjs");
 else test.skip("simulated calls require the React DOM test dependencies (see docs/development.md)");
 
+test("a specific status replaces the temporary storage warning", async () => {
+    const f = fixture(false, new Map(), "Win32", ctx => { ctx.DataStore.get = async () => { throw Error("blocked"); }; });
+    await settled(); f.flush();
+    const m = inside(f, "model");
+    assert.equal(inside(f, "readOnly"), true);
+    m.openManager();
+    assert.match(m.status, /^Local storage unavailable/);
+    m.notify("Choose two available videos and try again.");
+    assert.equal(m.status, "Choose two available videos and try again.");
+    m.clearStatus();
+    assert.match(m.status, /^Local storage unavailable/);
+    // Never claim a saved default or deleted layout that a restart will undo.
+    m.run("open"); f.flush();
+    m.saveDefault(m.watched()[0]);
+    assert.match(m.status, /temporary/);
+    m.savePreset("Pair"); m.remove(m.profile.presets[0]);
+    assert.match(m.status, /temporary/);
+    f.plugin.stop();
+});
 test("device profiles and history keep new identifiers out of the default sync store", async () => {
     const local = new Map();
     const shared = new Map([["StreamWindows:manager:self", { opacity: 62 }]]);

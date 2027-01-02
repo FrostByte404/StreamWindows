@@ -17,7 +17,7 @@ function afterCall(t, dispose) {
     });
 }
 
-export async function call(t, { shares = ["11"], cameras = [], audio = "gain", helper = true, plugins } = {}) {
+export async function call(t, { shares = ["11"], cameras = [], audio = "gain", helper = true, plugins, storage = true } = {}) {
     const clock = timeline(), errors = [];
     const desk = desktop(clock, errors);
     const { main, windows, displays } = desk, doc = main.document;
@@ -118,7 +118,7 @@ export async function call(t, { shares = ["11"], cameras = [], audio = "gain", h
         findGroupChildrenByChildId: (id, list) => list.find(x => x.props.id === id),
         showNotification: async ({ body }) => { state.notifications.push(body); },
         createStore: () => db,
-        get: async key => db.get(key),
+        get: async key => { if (!storage) throw Error("blocked"); return db.get(key); },
         update: async (key, fn) => db.set(key, structuredClone(fn(db.get(key)))),
         UserStore: user, SelectedChannelStore: channel, ChannelRTCStore: rtc, ApplicationStreamingStore: streaming,
         PopoutWindowStore: popouts, FluxDispatcher: { dispatch },

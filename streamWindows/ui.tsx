@@ -870,7 +870,7 @@ function Editor({ model: m, draft, edit, screens, onSave }: Props & {
     function save() {
         const error = m.savePreset(name, slots, draft.editing);
         if (error) return m.notify(error);
-        m.notify("Layout saved.");
+        m.saved("Layout saved.");
         onSave();
         close();
     }
@@ -1079,7 +1079,9 @@ function LayoutRow({ model: m, preset, edit, share, screens }: Props & { screens
                 setConfirm(capture);
                 return;
             }
-            m.notify(m.savePreset(preset.name, capture.slots, preset) || "Layout updated.");
+            const error = m.savePreset(preset.name, capture.slots, preset);
+            if (error) m.notify(error);
+            else m.saved("Layout updated.");
         }
         setConfirm(null);
     }
@@ -1265,8 +1267,9 @@ function Layouts({ model: m, draft, edit, expanded, setExpanded }: Props & Desig
     </>;
     function save() {
         const error = m.savePreset(name);
-        if (!error) setName("");
-        m.notify(error || "Layout saved.");
+        if (error) return m.notify(error);
+        setName("");
+        m.saved("Layout saved.");
     }
     return (
         <>
@@ -1321,8 +1324,9 @@ function Shortcuts({ model: m }: Props) {
                             if (e.repeat || ["Control", "Meta", "Alt", "Shift"].includes(e.key)) return;
                             if (e.key === "Escape") return setRecording(null);
                             const error = m.binding(action, e.nativeEvent);
-                            m.notify(error || "Shortcut saved.");
-                            if (!error) setRecording(null);
+                            if (error) return m.notify(error);
+                            m.saved("Shortcut saved.");
+                            setRecording(null);
                         }}>
                         {recording === action ? "Press keys…" : m.keyLabel(m.profile.keys[action])}
                     </button>

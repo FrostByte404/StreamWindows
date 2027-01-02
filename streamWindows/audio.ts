@@ -244,8 +244,8 @@ function hasVolumeControls(c: Connection): c is Connection & Required<Pick<Conne
 }
 function createTarget(t: Tile, c: Connection | null | undefined): AudioTarget | undefined {
     if (!c || t.camera) return;
-    const live = () => !c.destroyed && c.context === "stream" && c.streamUserId === t.ownerId
-        && (c.connectionState == null || c.connectionState === "CONNECTED");
+    const owned = () => !c.destroyed && c.context === "stream" && c.streamUserId === t.ownerId;
+    const live = () => owned() && (c.connectionState == null || c.connectionState === "CONNECTED");
     if (!live() || !hasVolumeControls(c)) return;
     const store = mediaStore, actions = audioActions;
     const native = !!actions && typeof store?.getLocalVolume === "function" && (unitOverrides.get(c) ?? "auto") === "auto";
@@ -297,7 +297,8 @@ function createTarget(t: Tile, c: Connection | null | undefined): AudioTarget | 
         native,
         read,
         set: (n, transient = false, originalAmplitude) => {
-            if (!Number.isFinite(n) || !live()) return false;
+            // Undoing our own zero can't always wait for a reconnect.
+            if (!Number.isFinite(n) || !(transient && n ? owned() : live())) return false;
             try {
                 if (transient) {
                     // Keep Discord's persisted volume intact. An early restore
@@ -355,7 +356,7 @@ let defaultsApplied = new WeakSet<Connection>();
 // Allow a short setup delay after STREAM_WATCH without keeping an idle poll.
 const audioWait = new Map<string, number>();
 let waitingForAudio = false;
-const deferredLevels = new Map<string, { saved: Channel; until: number; }>();
+const deferredLevels = new Map<string, { saved: Channel; until: number; deadline: number; }>();
 export let mixer: Mix = new Map();
 export let temporary: { solo?: string; muted: Mix; } | undefined;
 let mediaStore: {
@@ -449,6 +450,9 @@ function writeLevel(channel: Channel, value: number, transient = false, amplitud
     return true;
 }
 
+// Discord's slider can still show the normal level over our zero.
+const stillSilent = "A stream may still be silent. Move its volume slider in Discord or watch it again.";
+
 // Undo only our own zeros. A manual change in Discord, or a new connection
 // with the same streamer ID, takes precedence over the remembered mix.
 function restoreMix(current = readMix(watched())) {
@@ -456,12 +460,12 @@ function restoreMix(current = readMix(watched())) {
     if (temporary) for (const [key, saved] of temporary.muted) {
         const live = current.get(key);
         if (!live && !saved.connection.destroyed) {
-            deferredLevels.set(key, { saved, until: Date.now() + 10000 });
+            deferredLevels.set(key, { saved, until: Date.now() + 10000, deadline: Date.now() + 120000 });
         } else if (live?.connection === saved.connection && live.level === 0 && !writeLevel(live, saved.level, true)) failed++;
     }
     temporary = undefined;
     mixer = current;
-    if (failed) feedback("Some levels could not be restored. Check Discord’s stream volume.");
+    if (failed) feedback(stillSilent);
 }
 
 export function mixMode(solo?: Tile) {
@@ -588,9 +592,9 @@ export function syncAudio(tiles: Tile[], force = false) {
     const connections = audioSnapshot();
     for (const [key, item] of deferredLevels) {
         if (item.saved.connection.destroyed) deferredLevels.delete(key);
-        else if (now >= item.until) {
+        else if (now >= item.until && (now >= item.deadline || !disconnected(item.saved, connections))) {
             deferredLevels.delete(key);
-            if (!restoreDetached(item.saved, connections)) feedback("A stream could not be restored. Check its volume in Discord.");
+            if (!restoreDetached(item.saved, connections)) feedback(stillSilent);
         }
     }
     const visible = managerKey || (profile.options.floating && tracked.size);
@@ -604,7 +608,7 @@ export function syncAudio(tiles: Tile[], force = false) {
         if (!channel) continue;
         deferredLevels.delete(key);
         if (channel.connection === item.saved.connection && channel.level === 0 && !writeLevel(channel, item.saved.level, true))
-            feedback("Could not restore a stream. Check its volume in Discord.");
+            feedback(stillSilent);
     }
     const changed = mixer.size !== current.size || [...current].some(([k, v]) => {
         const old = mixer.get(k);
@@ -613,7 +617,12 @@ export function syncAudio(tiles: Tile[], force = false) {
     const reset = temporary && ((temporary.solo && !current.get(temporary.solo)?.level)
         || [...temporary.muted].some(([key, old]) => current.get(key)?.connection !== old.connection || current.get(key)?.level !== 0)
         || [...current].some(([key, v]) => key !== temporary?.solo && v.level > 0));
-    if (reset) restoreMix(current);
+    if (reset) {
+        // The user didn't end this mix, so explain why other shares are audible.
+        if (tiles.length && (mixer.size !== current.size || [...current].some(([key, v]) => mixer.get(key)?.connection !== v.connection)))
+            feedback((temporary?.solo ? "Solo" : "Mute all") + " ended because a share was added, left or reconnected.");
+        restoreMix(current);
+    }
     for (const t of tiles) {
         const channel = current.get(t.key);
         const saved = profile.volumes.find(v => v.owner === t.ownerId);
@@ -636,6 +645,13 @@ export function syncAudio(tiles: Tile[], force = false) {
     mixer = current;
     if ((changed || reset) && visible) invalidate();
 }
+// A connection the engine still lists can return with our zero intact.
+function disconnected({ connection: c }: Channel, connections: typeof connectionIndex) {
+    try {
+        return c.connectionState != null && c.connectionState !== "CONNECTED"
+            && !!c.streamUserId && connections().get(c.streamUserId) === c;
+    } catch { return false; }
+}
 // The participant may briefly disappear before its connection is destroyed.
 // Restore only our original, still-silent, live connection on timeout or stop.
 function restoreDetached(saved: Channel, connections: typeof connectionIndex) {
@@ -645,7 +661,8 @@ function restoreDetached(saved: Channel, connections: typeof connectionIndex) {
         // A missing tile can outlive the connection it used to represent.
         // Restore only while the engine still reports that unique connection.
         if (!connection.streamUserId || connections().get(connection.streamUserId) !== connection) return false;
-        return saved.read()?.level !== 0 || saved.set(saved.level, true);
+        const reading = saved.read();
+        return !!reading && (reading.level > 0 || saved.set(saved.level, true));
     } catch { return false; }
 }
 
@@ -662,7 +679,7 @@ export function clearAudio() {
             if (!live) { if (!restoreDetached(saved, connections)) failed = true; }
             else if (live.connection === saved.connection && live.level === 0 && !writeLevel(live, saved.level, true)) failed = true;
         }
-        if (failed) notify("A reconnecting stream could not be restored. Check its volume in Discord.");
+        if (failed) notify(stillSilent);
     }
     deferredLevels.clear();
     audioWait.clear();

@@ -548,7 +548,13 @@ function recover(tiles: Tile[], now: number) {
         const w = getWindow(tile);
         if (w) {
             const slot = snapshot(tile, w);
-            if (!slot) continue;
+            if (!slot) {
+                // Keep the last placement while fullscreen or minimized. The
+                // window outlived any interruption, so a later close is manual.
+                const item = recovery.get(owner);
+                if (item) Object.assign(item, { last: now, interrupted: false });
+                continue;
+            }
             slot.area = focusView?.originals.get(w) ?? slot.area;
             recovery.set(owner, { slot, channel: tile.channelId, last: now, interrupted: false });
             continue;
@@ -823,8 +829,9 @@ function saveDefault(t: Tile) {
     const slot = snapshot(t);
     if (!slot) return feedback("Restore this window and leave fullscreen first.");
     profile.friends = [slot, ...profile.friends.filter(s => s.owner !== slotOwner(t))].slice(0, 50);
-    persist();
+    // A read-only profile replaces this with its own warning.
     feedback("Saved display, position, size and pin for this video.");
+    persist();
 }
 
 const model = {
@@ -862,10 +869,13 @@ const model = {
     get config() { return settings.store; },
     setting(key: Setting) { return isProfileOption(key) ? profile.options[key] : settings.store[key]; },
     get profile() { return profile; },
-    get status() { return readOnly ? "Local storage unavailable. Changes are temporary." : status; },
+    get status() { return status || (readOnly ? "Local storage unavailable. Changes are temporary." : ""); },
     get overlays() { return Array.from(tracked.values()); },
     get log() { return log; },
-    labels, defaults, keyLabel, binding, changeSetting, notify: feedback, clearStatus, openManager,
+    labels, defaults, keyLabel, binding, changeSetting, notify: feedback,
+    // Without storage, persist() has already said the change is temporary.
+    saved(text: string) { if (!readOnly) feedback(text); },
+    clearStatus, openManager,
     watched, getWindow, liveDocument, titleFor, slotOwner, bounds, windowArea, minimized, movable, isPinned, fullscreen, fullScreen,
     setPin(tile: Tile, value: boolean) { discardUndo(tile); setPin(tile, value); },
     overlayCorner: (w: Window) => nativeWindows.get(w)?.overlay,
@@ -912,8 +922,8 @@ const model = {
     remove(preset: Preset) {
         if (!profile.presets.includes(preset)) return feedback("Layout no longer exists.");
         profile.presets = profile.presets.filter(p => p !== preset);
-        persist();
         feedback("Layout deleted.");
+        persist();
     },
     resetKeys() {
         profile.keys = { ...defaults };
