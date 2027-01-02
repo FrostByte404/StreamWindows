@@ -179,7 +179,9 @@ async function exercise() {
     const stalls = result.stalls = {};
     async function plays(stage, action, ms = 1500, watch = [...children.keys()]) {
         if (!visible) return action?.();
-        const [samples] = await Promise.all([call("playback", ms, watch), action?.()]);
+        await call("hold", !!action);
+        const [samples] = await Promise.all([call("playback", ms, watch),
+            action && Promise.resolve(action()).finally(() => call("hold", false))]);
         stalls[stage] = Math.max(stalls[stage] ?? 0, ...samples.map(s => s.stall));
         checkPlayback(samples, stage);
     }

@@ -172,6 +172,9 @@ const title = key => {
 };
 // Time the frames each popout presents against the frames its feed drew.
 // Capturing a page would keep a covered window painting and hide a freeze.
+// Held measurements continue until a slow action finishes.
+let held = false;
+export const hold = value => { held = value; };
 export async function playback(ms, keys = [...windows.keys()]) {
     let active = true;
     const videos = keys.map(key => {
@@ -189,6 +192,7 @@ export async function playback(ms, keys = [...windows.keys()]) {
     });
     const start = performance.now();
     await wait(ms);
+    while (held) await wait(20);
     active = false;
     const end = performance.now();
     return videos.map(seen => {
