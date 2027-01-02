@@ -146,7 +146,7 @@ Quit Discord first. In Advanced, select the same client and source folder you us
 
 ### Before you restore v1.3.0
 
-StreamWindows v1.3.3 saves layouts, streamer defaults, stream levels, window positions and manager settings in a new place on this device. v1.3.0 can’t read it. After **Restore 1.3.0**, or **Restore previous** with a v1.3.0 snapshot, you see the copies from before you updated to v1.3.3. If you started with v1.3.3, you see the defaults.
+StreamWindows v1.3.3 saves layouts, streamer defaults, stream levels, window positions and manager settings in a new place on this device. v1.3.0 can’t read it. After **Restore 1.3.0**, or **Restore previous** with a v1.3.0 snapshot, you see the copies from before you updated to v1.3.3. If you started with v1.3.3, you see the defaults. v1.3.0 ignores saved stream levels above 200%.
 
 1. While v1.3.3 is running, open **Layouts → Custom layouts** and choose **Export** on each layout you want to keep. Save the text in a file.
 2. Note your stream levels, streamer defaults and shortcuts. They can’t be exported.
