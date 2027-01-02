@@ -10,8 +10,8 @@
 
 <div align="center">
 
-[<img src="docs/download-windows.svg" width="276" alt="Download the Windows installer (.exe)">](https://github.com/FrostByte404/StreamWindows/releases/download/v1.3.2/StreamWindows-1.3.2-Windows.exe)<br>
-<a href="https://github.com/FrostByte404/StreamWindows/releases/tag/v1.3.2">v1.3.2</a> · Windows 10 or 11 · Discord desktop · .NET Framework 4.8
+[<img src="docs/download-windows.svg" width="276" alt="Download the Windows installer (.exe)">](https://github.com/FrostByte404/StreamWindows/releases/download/v1.3.3/StreamWindows-1.3.3-Windows.exe)<br>
+<a href="https://github.com/FrostByte404/StreamWindows/releases/tag/v1.3.3">v1.3.3</a> · Windows 10 or 11 · Discord desktop · .NET Framework 4.8
 
 </div>
 
@@ -24,15 +24,16 @@
   <a href="#help-and-privacy">Help</a>
 </p>
 
-The installer is unsigned. [Verify your download](docs/setup.md#verify-your-download) against [SHA256SUMS.txt](https://github.com/FrostByte404/StreamWindows/releases/download/v1.3.2/SHA256SUMS.txt) before opening it. Setup downloads and builds your client and can change Discord’s app files.
+The installer is unsigned. [Verify your download](docs/setup.md#verify-your-download) against [SHA256SUMS.txt](https://github.com/FrostByte404/StreamWindows/releases/download/v1.3.3/SHA256SUMS.txt) before opening it. Setup downloads and builds your client and can change Discord’s app files.
 
 ## What’s new
 
-- **Undo placement** restores window sizes more accurately when you move popouts between monitors with different scaling.
-- **Boosted stream volume** works on both the card and the floating slider. With **VolumeBooster** at 2×, [the mixer](docs/manager.md#focus-mode-and-the-stream-mixer) supports up to 400% through **Auto · Discord**.
-- **Upgrading from v1.3.1 or the `e19d6e0` test build?** [Update your existing installation](docs/setup.md#updating-streamwindows) in place.
+- **Solo** stays on when Discord repeats an earlier volume change.
+- **Side by side** windows return to the same halves when you reopen them, and arranged popouts no longer drift.
+- **Layouts and stream levels** save in a separate store on this device. v1.3.0 and v1.3.2 can’t read them. [Export your layouts before going back](docs/setup.md#before-you-restore-v130).
+- **Upgrading from v1.3.2?** [Update your existing installation](docs/setup.md#updating-streamwindows) in place.
 
-[Read the v1.3.2 release notes](https://github.com/FrostByte404/StreamWindows/releases/tag/v1.3.2) · [Known issue with Solo](docs/compatibility.md#known-limitations)
+[Read the v1.3.3 release notes](https://github.com/FrostByte404/StreamWindows/releases/tag/v1.3.3) · [Known issue with tiled videos](docs/compatibility.md#known-limitations)
 
 ## Your first call
 
@@ -77,7 +78,7 @@ Already using **UserPlugins** or a Git clone? [Update that copy](docs/setup.md#u
   </picture>
 </p>
 
-[Release notes](https://github.com/FrostByte404/StreamWindows/releases/tag/v1.3.2) · [Earlier releases](https://github.com/FrostByte404/StreamWindows/releases) · [Setup and recovery](docs/setup.md) · [Verified builds](docs/compatibility.md#what-the-checks-cover)
+[Release notes](https://github.com/FrostByte404/StreamWindows/releases/tag/v1.3.3) · [Earlier releases](https://github.com/FrostByte404/StreamWindows/releases) · [Setup and recovery](docs/setup.md) · [Verified builds](docs/compatibility.md#what-the-checks-cover)
 
 ## Help and privacy
 
