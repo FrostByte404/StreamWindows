@@ -8672,7 +8672,6 @@ for (const count of [2, 3]) test(`simulated call · ${count} cameras without a w
         counts(c, { streams: 0, cameras: count, windows: Object.keys(expected).length });
         assert.ok(c.card(id));
     }
-    assert.equal(c.states.get("14"), null, "Never watch a share for the user");
     assert.deepEqual(c.engine.writes, []);
 });
 

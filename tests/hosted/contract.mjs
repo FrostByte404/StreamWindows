@@ -59,7 +59,7 @@ export function checkPlayback(samples, stage, limit = stallLimit) {
             throw Error("Invalid playback sample for " + name);
         // Discord stops all incoming video 30 seconds after Chromium reports its
         // main window and every call popout hidden. Catch the report itself.
-        if (hidden) throw Error(name + " was reported hidden while on screen during " + stage);
+        if (hidden) throw Error(name + " was reported hidden while open during " + stage);
         if (feedStall > limit) throw Error("Call page stalled for " + feedStall + " ms during " + stage);
         if (!frames || stall > limit)
             throw Error(name + " froze for " + stall + " ms during " + stage + " while its feed sent " + missed + " frames");
@@ -68,12 +68,12 @@ export function checkPlayback(samples, stage, limit = stallLimit) {
 
 // Keep the baseline independent of the observed TAP counts so a missing
 // group of tests cannot qualify two equally incomplete runs.
-const minimumCalls = 763;
+const minimumCalls = 924;
 export const frameStyles = ["framed", "frameless", "thin", "transparent"];
 
 export function verifyRuns(runs) {
     if (runs.length !== 2) throw Error("Two fresh runs required");
-    const required = ["preflight", "video", "controls", "snapping", "priority", "tile", "fullscreen", "fresh-split", "restore-split", "card-reopen", "freeze-control", "layout-playback", "reopen-each", "camera-call", "cleanup"];
+    const required = ["preflight", "video", "controls", "snapping", "priority", "tile", "fullscreen", "fresh-split", "restore-split", "card-reopen", "freeze-control", "layout-playback", "reopen-each", "covered-pin", "camera-call", "cleanup"];
     for (const [index, run] of runs.entries()) {
         if (run.attempt !== index + 1 || run.error || run.desktop !== "passed" || run.windows !== frameStyles.length ||
             !Number.isInteger(run.calls) || run.calls < minimumCalls || !Array.isArray(run.checks) ||
@@ -96,9 +96,6 @@ export function finishReport(report, removeScratch) {
     for (const r of report.runs)
         summary.push("- Run " + r.attempt + " · " + (r.calls || 0) + " call tests · " + (r.windows || 0) +
             " frame styles · desktop " + r.desktop + (r.error ? " · failed" : ""));
-    // Known plugin problem. Keep it visible without failing unrelated changes.
-    if (report.runs.some(r => r.pinCovered?.covered && !r.pinCovered.frames))
-        summary.push("Known issue: a covered popout stays frozen after Pin brings it forward.");
     if (report.scratchCleanup === "warning") summary.push("Warning: scratch cleanup failed. Temporary files may remain.");
     return summary.join("\n") + "\n";
 }

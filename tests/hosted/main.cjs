@@ -22,6 +22,9 @@ app.commandLine.appendSwitch("disable-renderer-backgrounding");
 app.commandLine.appendSwitch("disable-features", ["WinRetrieveSuggestionsOnlyOnDemand", "HardwareMediaKeyHandling",
     "MediaSessionService", "UseEcoQoSForBackgroundProcess", "IntensiveWakeUpThrottling",
     "AllowAggressiveThrottlingWithWebSocket"].join(","));
+// Both clients add this unless Disable Background Optimization is turned off.
+// Without it Chromium can pause a window that another one fully covers.
+app.commandLine.appendSwitch("disable-backgrounding-occluded-windows");
 const read = file => readFileSync(join(__dirname, file), "utf8");
 const handle = win => win.getNativeWindowHandle().readBigUInt64LE().toString();
 const measure = (...args) => execFileSync(join(__dirname, "FrameBounds.exe"), args.map(String),
@@ -119,8 +122,8 @@ async function exercise() {
         <main></main><div id="modal"></div>`, {
         headers: { "Content-Type": "text/html", "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'; media-src blob:" }
     }));
-    // Discord leaves background throttling on for the call and its popouts, so
-    // Chromium can pause a fully covered window. Only hidden runs turn it off.
+    // Discord leaves background throttling on for the call and its popouts.
+    // Only hidden runs turn it off.
     const prefs = { session: local, sandbox: true, contextIsolation: true, nodeIntegration: false,
         ...(!visible && { backgroundThrottling: false }) };
     const home = screen.getPrimaryDisplay(), area = home.workArea;
@@ -176,30 +179,10 @@ async function exercise() {
     const stalls = result.stalls = {};
     async function plays(stage, action, ms = 1500, watch = [...children.keys()]) {
         if (!visible) return action?.();
-        const [samples] = await Promise.all([call("playback", ms, watch, !!action), action?.()]);
+        const [samples] = await Promise.all([call("playback", ms, watch), action?.()]);
         stalls[stage] = Math.max(stalls[stage] ?? 0, ...samples.map(s => s.stall));
         checkPlayback(samples, stage);
     }
-    // Chromium ignores a change of window order until a window moves or gains
-    // focus. Nudge the manager so it notices whether its page is covered.
-    function nudge() {
-        const bounds = host.getBounds();
-        host.setBounds({ ...bounds, x: bounds.x + 1 });
-        host.setBounds(bounds);
-    }
-    async function manager() {
-        if (!visible) return;
-        for (let i = 0; i < 100; i++) {
-            if (i % 10 === 0) {
-                host.moveTop();
-                nudge();
-            }
-            await wait(40);
-            if (await wc.executeJavaScript("!document.hidden")) return;
-        }
-        throw Error("The manager stayed hidden after coming forward");
-    }
-    const applyPair = async overlay => { await manager(); await call("applyPair", overlay); };
     try {
         await wc.insertCSS(read("renderer.css"));
         await wc.executeJavaScript(read("renderer.js"));
@@ -303,7 +286,7 @@ async function exercise() {
         if (visible) {
             await plays("tiled pair");
             await motion([stream, camera], "Tile windows");
-            await applyPair(true);
+            await run("applyPair(true)");
             assert.ok(camera.isAlwaysOnTop(), "Camera overlay lost its pin");
             const checkCorner = () => {
                 const a = stream.getBounds(), b = camera.getBounds();
@@ -316,7 +299,7 @@ async function exercise() {
             await until(checkCorner, "Camera did not follow the resized share");
             above(camera, stream);
             const resized = [stream, camera].map(win => win.getBounds());
-            await applyPair(false);
+            await plays("apply Side by side", () => run("applyPair(false)"), 2000);
             await until(() => !camera.isAlwaysOnTop(), "Side by side kept the automatic camera pin");
             verifyTile(area, [stream, camera].map(painted), "side by side");
             await plays("Side by side");
@@ -325,7 +308,7 @@ async function exercise() {
             await until(() => checkCorner() && camera.isAlwaysOnTop(), "Undo did not restore the camera and share");
             assert.deepEqual([stream, camera].map(win => win.getBounds()), resized, "Undo changed the resized overlay");
             above(camera, stream);
-            await applyPair(false);
+            await run("applyPair(false)");
             await until(() => !camera.isAlwaysOnTop(), "Undo changed an automatic pin into a manual pin");
         }
         passed("tile");
@@ -346,7 +329,6 @@ async function exercise() {
         if (visible) {
             const pair = () => keys.map(key => children.get(key));
             for (const remember of [false, true]) {
-                await manager();
                 await run("prepareReopen(" + remember + ")");
                 const old = pair();
                 verifyTile(area, old.map(painted), "side by side");
@@ -377,8 +359,8 @@ async function exercise() {
             origins.clear();
             if (left) host.setBounds(before);
             passed("card-reopen");
-            await manager();
-            const third = await run("tileThree()");
+            let third;
+            await plays("open and tile a third", async () => { third = await run("tileThree()"); }, 2500, keys);
             await wait(2200);
             const all = [...keys, third], grid = () => all.map(key => children.get(key));
             checkVisibility();
@@ -390,14 +372,13 @@ async function exercise() {
                 "Freeze control: " + JSON.stringify(control));
             assert.throws(() => checkPlayback(control, "control"), /Camera 12 froze/);
             passed("freeze-control");
-            // Cover the call completely. Discord keeps sending video while any
-            // popout is visible, whatever Chromium reports for the main window.
-            if (visible) {
-                for (const win of grid()) win.moveTop();
-                nudge();
+            // The grid covers the whole work area, including the call behind it.
+            if (visible) for (const win of grid()) {
+                win.moveTop();
+                above(win, host);
             }
             await wait(1500);
-            result.coveredCall = await wc.executeJavaScript("document.visibilityState");
+            assert.ok(!await wc.executeJavaScript("document.hidden"), "The covered call was paused");
             await plays("three-window grid", undefined, 3000);
             await motion(grid(), "three-window grid");
             passed("layout-playback");
@@ -416,10 +397,13 @@ async function exercise() {
                 await plays("single return", () => call("returnCard", key), 700, others.map(([name]) => name));
                 assert.ok(win.isDestroyed(), "Returned window survived");
                 assert.deepEqual(frames(others.map(([name]) => name)), others, "A return moved another window");
-                await call("openCard", key);
-                await unmoved(before, "A single reopen moved a window");
+                // The other videos must play on while this window opens and settles.
+                await plays("single reopen", async () => {
+                    await call("openCard", key);
+                    await unmoved(before, "A single reopen moved a window");
+                }, 1500, others.map(([name]) => name));
                 checkVisibility();
-                await plays("single reopen", undefined, 700);
+                await plays("reopened window", undefined, 700);
             }
             for (const [remember, order] of [[false, all], [true, [...all].reverse()]]) {
                 await call("remember", remember);
@@ -428,14 +412,14 @@ async function exercise() {
                 // A late correction can arrive after the window looks settled.
                 await wait(5000);
                 assert.deepEqual(frames(all), before, "Windows drifted after single reopens, Remember=" + remember);
+                await plays("after single reopens");
             }
             await call("remember", false);
             origins.clear();
             passed("reopen-each");
 
-            await manager();
             const cameras = await run("cameraCall()"), pairOfCameras = cameras.slice(0, 2);
-            assert.equal(children.size, 0, "A window survived the switch to cameras");
+            await until(() => children.size === 0, "A window survived the switch to cameras");
             for (const key of pairOfCameras) await call("openCard", key);
             await call("pinCard", cameras[0]);
             await until(() => children.get(cameras[0]).isAlwaysOnTop(), "Camera pin did not reach Electron");
@@ -444,45 +428,48 @@ async function exercise() {
             await wait(1500);
             verifyTile(area, pairOfCameras.map(key => painted(children.get(key))));
             const halves = frames(pairOfCameras);
-            await call("openCard", cameras[2]);
-            await wait(1500);
+            await plays("third camera opening", () => call("openCard", cameras[2]), 1500, pairOfCameras);
             assert.deepEqual(frames(pairOfCameras), halves, "A third camera moved the tiled pair");
             await run("click('Tile windows')");
             await wait(2200);
             verifyGrid(area, cameras.map(key => painted(children.get(key))));
             await plays("camera grid");
             await motion(cameras.map(key => children.get(key)), "camera grid");
+            const cells = frames(cameras);
             await reopenOne(cameras[1], cameras);
             origins.clear();
+            await wait(2500);
+            assert.deepEqual(frames(cameras), cells, "A camera drifted after its single reopen");
             // The owner can switch a camera off while its popout is open.
             const rest = [cameras[0], cameras[2]], kept = frames(rest);
             await plays("camera off", () => call("cameraOff", cameras[1]), 700, rest);
             await wait(800);
             assert.deepEqual(frames(rest), kept, "A camera switching off moved another window");
             await call("cameraOn", cameras[1]);
-            await call("openCard", cameras[1]);
+            await plays("camera on again", () => call("openCard", cameras[1]), 1500, rest);
             assert.equal(children.size, 3);
+            assert.deepEqual(frames(rest), kept, "A camera coming back moved another window");
+            await plays("three cameras");
             checkVisibility();
             if (visible) {
-                // Pin a fully covered camera. It comes forward without focus, and
-                // Chromium can leave its video paused on screen. Record the known
-                // problem until the plugin handles it, then make this a failure.
+                // A covered popout must keep playing, then come forward with Pin.
+                // Unpin the first camera so that only one window covers it.
+                await call("unpinCard", cameras[0]);
                 const [, under, over] = cameras, rect = { x: area.x + 40, y: area.y + 40, width: 360, height: 240 };
                 children.get(under).setBounds(rect);
                 children.get(over).setBounds({ x: area.x, y: area.y, width: 460, height: 340 });
                 children.get(over).moveTop();
                 await wait(1500);
-                const hidden = () => children.get(under).webContents.executeJavaScript("document.hidden");
-                const covered = await hidden();
+                above(children.get(over), children.get(under));
+                await plays("covered camera", undefined, 1000, [under]);
                 await call("pinCard", under);
                 await until(() => children.get(under).isAlwaysOnTop(), "Covered camera did not pin");
-                await wait(1500);
+                await wait(1000);
                 above(children.get(under), children.get(over));
-                const [sample] = await call("playback", 1000, [under]);
-                result.pinCovered = { covered, hidden: await hidden(), frames: sample.frames, stall: sample.stall };
+                await plays("pinned camera", undefined, 1000, [under]);
+                passed("covered-pin");
                 await call("unpinCard", under);
             }
-            await manager();
             await call("restorePair");
             passed("camera-call");
         }

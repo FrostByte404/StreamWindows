@@ -76,26 +76,17 @@ test("hosted · a blocked call page is not blamed on one window, and missing sam
     assert.throws(() => checkPlayback([{ ...healthy, hidden: true }], "Tile"), /Stream 11 was reported hidden/);
 });
 
-test("hosted · the summary names the known covered-pin freeze only when it was measured", async () => {
-    const { finishReport } = await import("./contract.mjs");
-    const summary = pinCovered => finishReport({ client: "Vencord", status: "passed", integration: "Test",
-        runs: [{ attempt: 1, desktop: "passed", pinCovered }] }, () => {});
-    assert.match(summary({ covered: true, frames: 0 }), /Known issue: a covered popout stays frozen/);
-    for (const clear of [undefined, { covered: true, frames: 17 }, { covered: false, frames: 0 }])
-        assert.doesNotMatch(summary(clear), /Known issue/);
-});
-
 test("hosted · incomplete, divergent and unavailable desktop runs cannot pass", () => {
-    const run = { checks: ["preflight", "video", "controls", "snapping", "priority", "tile", "fullscreen", "fresh-split", "restore-split", "card-reopen", "freeze-control", "layout-playback", "reopen-each", "camera-call", "cleanup"],
-        calls: 763, windows: 4, desktop: "passed", attempt: 1 };
+    const run = { checks: ["preflight", "video", "controls", "snapping", "priority", "tile", "fullscreen", "fresh-split", "restore-split", "card-reopen", "freeze-control", "layout-playback", "reopen-each", "covered-pin", "camera-call", "cleanup"],
+        calls: 924, windows: 4, desktop: "passed", attempt: 1 };
     const pair = [run, { ...run, attempt: 2 }];
     verifyRuns(pair);
     assert.throws(() => verifyRuns([run]), /Two fresh runs/);
     assert.throws(() => verifyRuns([run, structuredClone(run)]), /Missing desktop/);
-    assert.throws(() => verifyRuns([run, { ...pair[1], calls: 764 }]), /disagree/);
-    for (const name of ["controls", "fresh-split", "restore-split", "card-reopen", "freeze-control", "layout-playback", "reopen-each", "camera-call"])
+    assert.throws(() => verifyRuns([run, { ...pair[1], calls: 925 }]), /disagree/);
+    for (const name of ["controls", "fresh-split", "restore-split", "card-reopen", "freeze-control", "layout-playback", "reopen-each", "covered-pin", "camera-call"])
         assert.throws(() => verifyRuns(pair.map(r => ({ ...r, checks: r.checks.filter(x => x !== name) }))), /Missing desktop/);
-    for (const missing of [{ calls: 762 }, { checks: [] }, { checks: ["video"] }, { desktop: "unavailable" }, { windows: 3 }])
+    for (const missing of [{ calls: 923 }, { checks: [] }, { checks: ["video"] }, { desktop: "unavailable" }, { windows: 3 }])
         assert.throws(() => verifyRuns(pair.map(r => ({ ...r, ...missing }))), /Missing desktop/);
 });
 

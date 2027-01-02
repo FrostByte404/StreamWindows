@@ -172,9 +172,7 @@ const title = key => {
 };
 // Time the frames each popout presents against the frames its feed drew.
 // Capturing a page would keep a covered window painting and hide a freeze.
-// Popouts can cover each other until a layout moves them apart. In that case
-// only require every page to be visible by the end.
-export async function playback(ms, keys = [...windows.keys()], moving = false) {
+export async function playback(ms, keys = [...windows.keys()]) {
     let active = true;
     const videos = keys.map(key => {
         const { doc } = windows.get(key), video = doc.querySelector("video"), presented = [];
@@ -196,7 +194,7 @@ export async function playback(ms, keys = [...windows.keys()], moving = false) {
     return videos.map(seen => {
         const { key, presented, doc, check, hidden } = seen;
         doc.removeEventListener("visibilitychange", check);
-        return { name: title(key), hidden: moving ? doc.hidden : hidden, ...longestStall(start, end, presented, feedTicks(participant(key))) };
+        return { name: title(key), hidden, ...longestStall(start, end, presented, feedTicks(participant(key))) };
     });
 }
 // Hold one picture while its feed continues. The monitor must report it.
@@ -224,6 +222,7 @@ export async function openCard(key) {
     cardButton("Pop out", key).click();
     await until(() => windows.get(key)?.doc.querySelector(".vc-sw-launch") && cardButton("Return", key),
         title(key) + " did not reopen");
+    await until(() => windows.get(key).doc.querySelector("video").readyState >= 2, title(key) + " showed no video");
 }
 export const remember = value => model.changeSetting("remember", value);
 export async function unpinCard(key) {
