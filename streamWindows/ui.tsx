@@ -5,7 +5,7 @@ import "./style.css";
 import ErrorBoundary from "@components/ErrorBoundary";
 import type { RenderModalProps } from "@vencord/discord-types";
 import { React, ReactDOM, useState } from "@webpack/common";
-import type { CSSProperties, ReactNode, Ref } from "react";
+import type { CSSProperties, KeyboardEvent as ReactKeyboardEvent, ReactNode, Ref } from "react";
 
 import type { Model } from "./controller";
 import type { Area, CameraCorner, Slot, Tile } from "./layout";
@@ -787,16 +787,17 @@ function previewPosition(area: Area, screen: Area) {
     };
 }
 
-function PercentField({ label, value, commit, markDirty }: {
-    label: string; value: number; commit(n: number): void; markDirty(): void;
+function NumberField({ label, value, commit, markDirty, percent }: {
+    label: string; value: number; commit(n: number): void; markDirty(): void; percent?: boolean;
 }) {
     const [text, setText] = useState<string>();
     function finish(input: HTMLInputElement) {
-        const n = input.valueAsNumber;
+        const typed = input.valueAsNumber;
+        const n = percent ? Math.max(0, Math.min(100, typed)) : typed;
         setText(undefined);
-        if (Number.isFinite(n) && n !== value && n >= 0 && n <= 100) commit(n);
+        if (Number.isFinite(n) && n !== value) commit(n);
     }
-    return <input type="number" aria-label={label} min={0} max={100} step="any" value={text ?? value}
+    return <input type="number" aria-label={label} min={percent ? 0 : undefined} max={percent ? 100 : undefined} step="any" value={text ?? value}
         onChange={e => {
             markDirty();
             setText(e.currentTarget.value);
@@ -819,6 +820,7 @@ function Editor({ model: m, draft, edit, screens, onSave }: Props & {
         if (index === selected) reveal();
         else edit({ ...draft, selected: index });
     };
+    const markDirty = () => { if (!draft.dirty) edit({ ...draft, dirty: true }); };
     const setSlots = (slots: Slot[], index = selected) => edit({ ...draft, slots, selected: index, dirty: true });
     const tiles = m.visibleTiles;
     const sources = new Map([...m.matchSlots(tiles, slots)].map(([t, slot]) => [slot, t]));
@@ -963,8 +965,7 @@ function Editor({ model: m, draft, edit, screens, onSave }: Props & {
                     const extent = key === "left" || key === "width" ? target.width : target.height;
                     const value = Math.round((area[key] - origin) * 1000 / extent) / 10;
                     return <label key={key}><span>{key}</span>
-                        <PercentField label={number + " " + key + " percent"} value={value}
-                            markDirty={() => { if (!draft.dirty) edit({ ...draft, dirty: true }); }}
+                        <NumberField percent label={number + " " + key + " percent"} value={value} markDirty={markDirty}
                             commit={n => {
                                 const next = { ...area, [key]: origin + Math.round(n * extent / 100) };
                                 update(i, { screen: target, area: m.scaleArea(next, target, target) });
@@ -1033,13 +1034,7 @@ function Editor({ model: m, draft, edit, screens, onSave }: Props & {
                         {(["left", "top", "width", "height"] as const).map(key => {
                             const value = area[key] - (key === "left" || key === "top" ? screen[key] : 0);
                             return <label key={key}>{key}
-                                <input type="number" key={selected + "/" + value} defaultValue={value}
-                                    onKeyDown={e => { if (e.key === "Enter") e.currentTarget.blur(); }}
-                                    onBlur={e => {
-                                        const n = e.currentTarget.valueAsNumber;
-                                        e.currentTarget.value = String(value);
-                                        adjust(key, n);
-                                    }} />
+                                <NumberField key={selected} label={key} value={value} markDirty={markDirty} commit={n => adjust(key, n)} />
                             </label>;
                         })}
                     </div>
@@ -1605,7 +1600,10 @@ function ManagerPanel({ model, modalProps, dialog }: ManagerProps) {
     }, []);
     // An action can remove the button that initiated it. Keep keyboard
     // navigation inside the manager without moving focus off a surviving control.
+    // A field that saves on blur renders while the browser is still focusing the next one.
+    const nextFocus = React.useRef<Element | null>(null);
     React.useEffect(() => {
+        if (nextFocus.current?.isConnected && !nextFocus.current.closest(":disabled, [inert]")) return;
         const root = settings ? panel.current?.querySelector<HTMLElement>(".vc-sw-settings") : panel.current;
         const active = root?.ownerDocument.activeElement;
         if (root && root.ownerDocument.hasFocus() && (active === root.ownerDocument.body || active?.closest("[inert]")))
@@ -1652,6 +1650,8 @@ function ManagerPanel({ model, modalProps, dialog }: ManagerProps) {
         <div id="vc-stream-windows-manager" ref={panel} tabIndex={-1}
             role="dialog" aria-modal="true" aria-labelledby="vc-sw-title"
             data-layout-sheet={table || undefined} data-settings={settings ? true : undefined}
+            onBlurCapture={e => { nextFocus.current = e.currentTarget.contains(e.relatedTarget) ? e.relatedTarget : null; }}
+            onFocusCapture={() => { nextFocus.current = null; }}
             onKeyDown={e => {
                 if (e.defaultPrevented || e.nativeEvent.isComposing) return;
                 if (e.key === "Escape") {
@@ -1898,6 +1898,8 @@ function usePointerIdle(host: HTMLElement | null, control: "launcher" | "grip", 
 
 function ManagerButton({ model: m, host, w }: Props & { host: HTMLElement; w?: Window; }) {
     const idle = usePointerIdle(host, "launcher");
+    // Discord's call tile is a button too. Let only the launcher handle its activation keys.
+    const keepKey = (e: ReactKeyboardEvent) => { if (e.key === "Enter" || e.key === " ") e.stopPropagation(); };
     const shortcut = m.config.shortcuts ? " · " + m.keyLabel(m.profile.keys.manager) : "";
     return <>
         <style>{launcherCSS}</style>
@@ -1906,6 +1908,7 @@ function ManagerButton({ model: m, host, w }: Props & { host: HTMLElement; w?: W
             data-popout={w ? m.fullScreen(w) ? "full" : "window" : undefined}
             onMouseDown={e => e.stopPropagation()} onDoubleClick={e => e.stopPropagation()}
             onPointerDown={e => e.stopPropagation()}
+            onKeyDown={keepKey} onKeyPress={keepKey} onKeyUp={keepKey}
             onClick={e => { e?.stopPropagation(); if (w) m.openFromPopout(); else m.openManager(); }}>
             <BrandIcon launcher />
         </button>

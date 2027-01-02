@@ -908,6 +908,26 @@ for (const floating of [false, true]) test("simulated call · launchers and dela
     assert.ok(manager(c));
 });
 
+test("simulated call · launcher keys stay out of the call tile without blocking shortcuts", async t => {
+    const c = await call(t);
+    c.close();
+    await c.advance(1300);
+    const button = launcher(c.inline(screen)), leaked = [];
+    for (const type of ["keydown", "keypress", "keyup"])
+        c.inline(screen).parentElement.addEventListener(type, e => leaked.push(type + " " + e.key));
+    button.focus();
+    for (const key of ["Enter", " ", "Escape"]) for (const type of ["keydown", "keypress", "keyup"]) {
+        const event = new c.doc.defaultView.KeyboardEvent(type, { key, charCode: type === "keypress" ? key === " " ? 32 : 13 : 0, bubbles: true, cancelable: true });
+        button.dispatchEvent(event);
+        assert.ok(!event.defaultPrevented, "The browser still has to click the button");
+    }
+    assert.deepEqual(leaked.filter(x => !x.includes("Escape")), []);
+    assert.ok(leaked.includes("keydown Escape"), "Other keys belong to Discord");
+    assert.ok(c.key("KeyM", button), "Ctrl+Alt+M on the launcher");
+    await c.advance();
+    assert.ok(manager(c));
+});
+
 test("simulated call · camera-only automation and share auto-open are independent", async t => {
     const c = await call(t, { shares: [] });
     assert.match(manager(c).textContent, /Ready for video/);
@@ -6752,6 +6772,73 @@ test("simulated call · percentage Escape returns to Layouts and protects an unf
     c.key("Escape", layoutField(c, "Design name"));
     c.click("Discard and close");
     assert.ok(manager(c)?.querySelector(".vc-sw-builtins"));
+});
+
+async function pixelEditor(t) {
+    const c = await call(t);
+    c.click("Pop out");
+    await c.advance(1500);
+    c.click("Layouts");
+    c.click("Design layout");
+    c.input(layoutField(c, "Design name"), "Desk");
+    c.click("Save layout");
+    c.click("Edit / rename");
+    return { c, field: i => manager(c).querySelectorAll(".vc-sw-dimensions input")[i] };
+}
+
+test("simulated call · Enter previews a pixel value and keeps focus in its field", async t => {
+    const { c, field } = await pixelEditor(t);
+    field(2).focus();
+    for (const [typed, shown] of [["900", 900], ["901.6", 902], ["12", 180], ["", 180]]) {
+        c.input(field(2), typed);
+        c.key("Enter", field(2));
+        assert.ok(c.doc.activeElement === field(2), "Focus moved to " + c.doc.activeElement.id + " after " + typed);
+        assert.equal(field(2).valueAsNumber, shown);
+    }
+});
+
+test("simulated call · Escape protects an unfinished pixel value", async t => {
+    const { c, field } = await pixelEditor(t);
+    field(2).focus();
+    c.input(field(2), "900");
+    c.key("Escape", field(2));
+    assert.ok(manager(c), "Escape closed the manager without asking");
+    c.click("Keep editing");
+    assert.equal(field(2).valueAsNumber, 900);
+    c.click("Save changes");
+    c.click("Edit / rename");
+    assert.equal(field(2).valueAsNumber, 900);
+    c.key("Escape", field(2));
+    assert.ok(!manager(c), "An unchanged layout still closes directly");
+});
+
+test("simulated call · percentages outside the display use the nearest limit and still save", async t => {
+    const c = await call(t, { shares: ["11", "12"] });
+    c.click("Layouts");
+    c.click("Design layout");
+    c.input(layoutField(c, "Design name"), "Limits");
+    c.input(layoutField(c, "Template for display 1"), "Side by side");
+    c.click("Percentages");
+    const field = dimension => layoutField(c, "Slot 1 " + dimension + " percent");
+    function enter(dimension, value) {
+        field(dimension).focus();
+        c.input(field(dimension), value);
+        c.key("Enter", field(dimension));
+        const [left, top, width, height] = ["left", "top", "width", "height"].map(d => field(d).valueAsNumber);
+        assert.ok(left >= 0 && top >= 0 && width > 0 && height > 0 && left + width <= 100.1 && top + height <= 100.1,
+            dimension + " " + value + " left the display: " + [left, top, width, height]);
+        return field(dimension).valueAsNumber;
+    }
+    assert.equal(enter("left", "150"), 50, "The right edge stops at the display");
+    assert.equal(enter("left", ""), 50, "An empty value keeps the last one");
+    assert.equal(enter("left", "-5"), 0);
+    assert.equal(enter("height", "400"), 100);
+    assert.equal(enter("top", "150"), 0, "A full-height slot has no room to move");
+    const smallest = enter("width", "-20");
+    assert.ok(smallest > 0 && smallest < 50, "Width stops at the smallest window");
+    assert.equal(enter("width", "1e9"), 100);
+    c.click("Save layout");
+    assert.equal(c.report().layouts, 1, layoutStatus(c));
 });
 
 test("simulated call · percentage previews focus and reveal even the already selected slot", async t => {

@@ -122,6 +122,7 @@ async function compileManager() {
                         outside: new Set(tiles), focusable: new Set(windows) }),
                     monitors: () => [area], windowArea: () => area, bounds: () => area, displayFor: () => area,
                     fullScreen: () => false, expanded: () => false, minimized: () => false, movable: () => true,
+                    captureLayout: () => ({ slots: [], skipped: 0 }),
                     isPinned: () => false, liveDocument: () => null, channelCount: tiles.length, level: () => level, volumeMax: () => max,
                     volumeUnits: () => "auto", discordVolume: () => true,
                     mixMode: tile => { model.solo = tile?.key; model.mixing = true; render(); },
@@ -1021,6 +1022,55 @@ test("layout cards show centered three-quarter previews and full saved positions
         for (const name of ["Apply", "Edit / rename", "Duplicate", "Export", "Update", "Delete"])
             await saved.getByRole("button", { name, exact: true }).click({ trial: true, timeout: 1500 });
     }
+});
+
+for (const pixels of [false, true]) test("layout fields pass focus to the next field after a change, pixels=" + pixels, async t => {
+    const { page, errors } = await mountManager(t);
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await page.getByRole("button", { name: "Layouts", exact: true }).click();
+    await page.getByRole("button", { name: "Design layout", exact: true }).click();
+    await page.getByLabel("Template for display 1").selectOption("Side by side");
+    if (pixels) await page.getByLabel("Selected slot").selectOption("1");
+    await (pixels ? page.getByText("Position and size") : page.getByRole("button", { name: "Percentages" })).click();
+    const fields = pixels ? page.locator(".vc-sw-dimensions input") : page.getByLabel(/^Slot 2 \w+ percent$/);
+    const focused = () => fields.evaluateAll(nodes => nodes.indexOf(document.activeElement));
+    await fields.nth(2).click();
+    await fields.nth(2).fill(pixels ? "1400" : "40");
+    await page.keyboard.press("Tab");
+    assert.equal(await focused(), 3, "Tab lost the next field");
+    await page.keyboard.type("70");
+    assert.equal(await fields.nth(3).inputValue(), "70");
+    // Widening the right slot also moves its left edge. That field must survive the click.
+    await fields.nth(2).fill(pixels ? "1500" : "60");
+    await fields.nth(0).click();
+    assert.equal(await focused(), 0, "Clicking another field lost it");
+    await fields.nth(0).fill("10");
+    await page.keyboard.press("Shift+Tab");
+    assert.ok(await page.evaluate(() => document.activeElement.matches("summary, select")), "Shift+Tab lost the previous control");
+    await fields.nth(3).focus();
+    await fields.nth(3).evaluate(n => n.blur());
+    await page.getByLabel("Design name").fill("Desk");
+    assert.ok(await page.getByLabel("Design name").evaluate(n => n === document.activeElement));
+    // Removing the focused control still returns focus to the manager.
+    await page.getByRole("button", { name: "Cancel", exact: true }).press("Enter");
+    assert.equal(await page.evaluate(() => document.activeElement.id), "vc-stream-windows-manager");
+    assert.deepEqual(errors, []);
+});
+
+test("layout editor wraps the longest names in narrow windows", async t => {
+    const { page, errors } = await mountManager(t);
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await page.evaluate(() => window.testSources(["W".repeat(32), "M".repeat(32)]));
+    await page.getByRole("button", { name: "Layouts", exact: true }).click();
+    await page.getByRole("button", { name: "Design layout", exact: true }).click();
+    await page.getByLabel("Template for display 1").selectOption("Side by side");
+    await page.getByText("Position and size").click();
+    for (const width of [931, 600, 420, 360]) {
+        await page.setViewportSize({ width, height: 720 });
+        const overflow = await page.locator("section").evaluate(n => n.scrollWidth - n.clientWidth);
+        assert.ok(overflow <= 0, "The editor scrolls sideways by " + overflow + " px at " + width);
+    }
+    assert.deepEqual(errors, []);
 });
 
 test("saved overlay shows the camera even when only its full-size share is pinned", async t => {

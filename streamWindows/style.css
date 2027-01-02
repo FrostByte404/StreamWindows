@@ -1946,6 +1946,9 @@
     & button[draggable="true"] {
         cursor: grab;
     }
+    & .vc-sw-actions > button[draggable="true"] {
+        overflow-wrap: anywhere;
+    }
     & .vc-sw-dimensions label {
         flex: 1 1 70px;
         min-width: 0;
