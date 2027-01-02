@@ -108,12 +108,16 @@ New managed copies start with a [tested client revision](compatibility.md#what-t
 The installer opens in **Standard**. It checks Git, Node.js, npm, and the detected Discord application. When the tools are available it also inspects managed client folders, verifies the source and build, and checks whether Discord loads the right client. Opening the installer won’t download dependencies, run a client build or modify Discord.
 
 1. Check the client and Discord channel. **Detected** means setup identified the client in the Discord loader. Windows also recognizes an unpacked Equicord loader. For a first install, choose Vencord or Equicord. If Discord is missing, launch it once and click **Rescan**.
-2. If prompted, use **Get Git**. If Node.js is missing, **Prepare and install** downloads a verified runtime after confirmation, then checks the selected source.
+2. If prompted, use **Get Git**. If Node.js is missing, **Prepare and install** downloads a verified runtime after confirmation, then checks the selected source. If setup then finds Discord using the other client, it stops and asks you to rescan.
 3. Compare the installed plugin with the version included in the installer. Use **Show path** to check or copy a folder. If several builds match, **Choose source…** opens **Advanced** for the detected client. **Locate Discord…** opens the installation picker.
 4. Quit Discord completely before applying changes. Choose **Quit Discord** in the Windows tray. **Check again** rechecks the same selection. Review the paths and confirm separately to start setup. Changes to the selected build can require another scan.
 5. Wait for setup to verify the plugin and its desktop helper. Choose **Open Discord** and enable StreamWindows under **Settings → Vencord or Equicord → Plugins**. Open Stream Manager with **Ctrl+Alt+M**.
 
 **Details** shows the detected build and opens automatically after a failed operation. Choose **Open full log**. Review private paths before sharing logs.
+
+Setup downloads dependencies before it replaces the plugin or build. If that download fails, your current build stays as it was. If a first client download is interrupted, rescan and start again. Setup begins with a fresh copy.
+
+If you’re told another setup is running, wait for it to finish. Setup clears the lock itself after an earlier run was closed or the computer restarted. If the message stays and no other setup is open, delete the `.lock` or `.recover` file named in the log, then rescan.
 
 After a Discord update, **Repair connection** reuses a verified v1.3.3 build. If verification failed, choose **Rebuild and repair**. In **Advanced**, select an existing source first for repair, removal, client updates or either restore action.
 

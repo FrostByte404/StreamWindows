@@ -92,7 +92,7 @@ In **Settings → Audio**, turn on **Enable stream volume**. You can also open *
 - The usual range is 0–200%. With **VolumeBooster** enabled, **Auto · Discord** follows the configured multiplier on both the card and the floating slider. A 2× multiplier allows up to 400%. If the multiplier is unavailable, a boosted Discord reading can extend the range for that connection. A saved level above the available range is skipped.
 - Lowering the limit leaves a higher Discord volume unchanged. The percentage shows the current volume and the slider stops at the new limit. If you mute a share above that limit, choose a supported level with the slider or raise the limit before using **Restore**.
 - **Auto · Discord** uses Discord’s stream volume setting. Moving a slider follows the same volume curve as Discord and can persist in Discord’s settings. **Auto · Connection** uses the individual stream connection when that setting is unavailable. For an incorrect connection reading, **Gain (0–2)** treats 1 as normal and **Percent (0–200)** treats 100 as normal. The override resets on reconnect or when you disable the mixer.
-- **Solo** temporarily silences other available streams. **Mute all streams** silences all available shares. **Restore mix** brings back the previous levels. Adjusting a slider ends the temporary mix. Levels changed outside the plugin and replacement connections keep their own values.
+- **Solo** temporarily silences other available streams. **Mute all streams** silences all available shares. **Restore mix** brings back the previous levels. Adjusting a slider ends the temporary mix. It also ends, with a notice, when a share is added, leaves or reconnects. If a muted share drops out, its level returns when it reconnects within two minutes. Levels changed outside the plugin and replacement connections keep their own values. If a notice says a stream may still be silent, move its volume slider in Discord or watch it again.
 - On a share, **More → Save level** stores a local preference for that streamer. The next time their share connects, the mixer applies it once if the stream is audible. **Update level** replaces the preference. To remove it, choose **Settings → Audio → Forget level** and confirm with **Remove level**. Each account can store up to 50 levels.
 
 ## Choose a built-in layout
@@ -114,14 +114,14 @@ Switching the same camera to **Side by side** removes the automatic pin. A pin y
 
 ## Design a layout
 
-Open **Layouts → Design layout**. With open windows, the editor starts from their current positions and pins when all can be measured. Each row lets you change the display, left and top offsets, width, height and pin. Enter percentages of the display’s usable area and press Enter or move focus to another field. **Save layout** keeps your windows in place. **Apply now** moves them.
+Open **Layouts → Design layout**. With open windows, the editor starts from their current positions and pins when all can be measured. Each row lets you change the display, left and top offsets, width, height and pin. Enter percentages of the display’s usable area and press Enter or move to another field. Values below 0 or above 100 use the nearest limit. Slots stay on their display and at least 180 × 100 pixels. **Save layout** keeps your windows in place. **Apply now** moves them.
 
 Choose **Templates and slots** for pixel controls and additional windows. Before a call, the editor opens these tools directly. **Percentages** returns to the table once you have a slot.
 
 1. Choose **Find displays** to let Discord report all monitors. If your client cannot list them, drag a popout to each display first.
 2. Pick a template for each screen. Try **One large + two small** for a main stream with two side views, or **Ultrawide** for a centered stream. Other choices include a single window, side by side, vertical stack and four-grid.
 3. Drag a watched stream onto a slot. Dropping an assigned stream swaps the assignments. You can also select a slot and choose a stream from **Assign stream**. Leave **Any stream** for a guest. Use **Pin** for windows that should stay on top.
-4. Check the slot number, display and assigned video above the controls. Use **Change template…** to replace a display’s layout. For a custom arrangement, add or remove slots, change the display, or open **Position and size** to enter the left, top, width and height in pixels. Press Enter after editing a value. Select overlapping windows from the slot list.
+4. Check the slot number, display and assigned video above the controls. Use **Change template…** to replace a display’s layout. For a custom arrangement, add or remove slots, change the display, or open **Position and size** to enter the left, top, width and height in pixels. Press Enter or move to another field to apply a value. Select overlapping windows from the slot list.
 5. Name the layout and choose **Save layout**. Saving leaves live windows unchanged. **Apply now** moves watched streams immediately and turns off auto-tile. **Cancel** discards edits and leaves any applied changes in place.
 
 **Custom layouts** starts closed each time you enter **Layouts**. Expand it to see saved layouts and streamer defaults. Saving a design opens the list automatically.
@@ -148,7 +148,7 @@ With the desktop helper or a successful **Find displays** scan, StreamWindows ch
 | **Shortcuts** | Change the six key bindings, turn main-window shortcuts on or off, or reset them to their defaults. |
 | **Advanced** | Reduce the frequency of background checks or enable **Local diagnostics** for up to 30 events in memory. Slower checks can delay snapping and recovery. |
 
-**Restore after interruption** under **Automation** can reopen a window if viewing resumes in the same call within two minutes. If a stream ended, click **Watch** again.
+**Restore after interruption** under **Automation** can reopen a window if viewing resumes in the same call within two minutes. Fullscreen and minimized windows reopen at their last normal size and position. If a stream ended, click **Watch** again.
 
 After an upgrade, quit Discord completely and relaunch it so the desktop helper loads. If fullscreen still won’t start, focus the popout first. In windowed mode the title bar stays available for dragging. Alt-click Maximize for normal maximization.
 
