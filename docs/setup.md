@@ -22,7 +22,7 @@ Save the Windows EXE and `SHA256SUMS.txt` from the [same release](https://github
 ```powershell
 & {
     $folder = Join-Path $HOME 'Downloads'
-    $file = 'StreamWindows-1.3.3-Windows.exe'
+    $file = 'StreamWindows-1.3.4-Windows.exe'
     $actual = (Get-FileHash -Algorithm SHA256 -LiteralPath (Join-Path $folder $file) -ErrorAction Stop).Hash
     $expected = Get-Content -LiteralPath (Join-Path $folder 'SHA256SUMS.txt') -ErrorAction Stop
     if ($expected -contains "$actual  $file") {
@@ -94,14 +94,15 @@ Use the method that installed your current copy. Installing twice can put two co
 
 Fully quit and reopen Discord so it loads the new desktop helper. Check the version under **Stream Manager → Advanced**. **Update client** is a separate operation that changes your managed Vencord or Equicord revision.
 
-**Standard** can upgrade unchanged builds of v0.5.0, v0.7.0, v0.8.0, v0.9.0, v1.0.0, v1.1.0, v1.1.1, v1.1.2, v1.1.3, v1.1.4, v1.1.5, v1.2.0, v1.2.1, v1.2.2, v1.2.3, v1.2.4, v1.2.5, v1.2.6, v1.2.7, v1.2.8, v1.2.9, v1.2.10, v1.2.11, v1.2.12, v1.3.0, v1.3.1 and v1.3.2 in place. The v1.3.3 installer also recognizes unchanged v1.1.1 Windows previews through Test Build 6, both v1.1.2 test builds and the first v1.1.2 release candidate. If setup detects edited source files, keep those edits and choose a separate source folder under **Advanced**.
+**Standard** can upgrade unchanged builds of v0.5.0, v0.7.0, v0.8.0, v0.9.0, v1.0.0, v1.1.0, v1.1.1, v1.1.2, v1.1.3, v1.1.4, v1.1.5, v1.2.0, v1.2.1, v1.2.2, v1.2.3, v1.2.4, v1.2.5, v1.2.6, v1.2.7, v1.2.8, v1.2.9, v1.2.10, v1.2.11, v1.2.12, v1.3.0, v1.3.1, v1.3.2 and v1.3.3 in place. The v1.3.4 installer also recognizes unchanged v1.1.1 Windows previews through Test Build 6, both v1.1.2 test builds and the first v1.1.2 release candidate. If setup detects edited source files, keep those edits and choose a separate source folder under **Advanced**.
 
-In **Standard**, an unchanged published v1.3.2 installation appears as **1.3.2 → 1.3.3**. Setup identifies test builds by their files. The build from `4e193f2` appears as **1.3.3-rc5 → 1.3.3**. Setup also recognizes `329d168` as **1.3.3-rc1**, `b4a6cb5` as **1.3.3-rc2**, `d0c3bd0` as **1.3.3-rc3** and `da8deba` as **1.3.3-rc4**. The earlier `bc3ea20` (`1.3.1-rc10`) and `e19d6e0` (`1.3.2-rc1`) builds can also update in place. Choose **Update to 1.3.3**, then fully restart Discord and check **Advanced → Preview report** for `SW_RENDERER_133_RELEASE_6`.
+In **Standard**, an unchanged published v1.3.3 installation appears as **1.3.3 → 1.3.4**. Setup identifies test builds by their files. The build from `4e193f2` appears as **1.3.3-rc5 → 1.3.4**. Setup also recognizes `329d168` as **1.3.3-rc1**, `b4a6cb5` as **1.3.3-rc2**, `d0c3bd0` as **1.3.3-rc3** and `da8deba` as **1.3.3-rc4**. The earlier `bc3ea20` (`1.3.1-rc10`) and `e19d6e0` (`1.3.2-rc1`) builds can also update in place. Choose **Update to 1.3.4**, then fully restart Discord and check **Advanced → Preview report** for `SW_RENDERER_134_RELEASE`.
 
 <a id="standard-setup-in-v131"></a>
 <a id="standard-setup-in-v132"></a>
+<a id="standard-setup-in-v133"></a>
 
-## Standard setup in v1.3.3
+## Standard setup in v1.3.4
 
 New managed copies start with a [tested client revision](compatibility.md#what-the-checks-cover). Existing checkouts keep their client revision when you update only StreamWindows.
 
@@ -119,7 +120,7 @@ Setup downloads dependencies before it replaces the plugin or build. If that dow
 
 If you’re told another setup is running, wait for it to finish. Setup clears the lock itself after an earlier run was closed or the computer restarted. If the message stays and no other setup is open, delete the `.lock` or `.recover` file named in the log, then rescan.
 
-After a Discord update, **Repair connection** reuses a verified v1.3.3 build. If verification failed, choose **Rebuild and repair**. In **Advanced**, select an existing source first for repair, removal, client updates or either restore action.
+After a Discord update, **Repair connection** reuses a verified v1.3.4 build. If verification failed, choose **Rebuild and repair**. In **Advanced**, select an existing source first for repair, removal, client updates or either restore action.
 
 **Build only** hides the Discord location. It can still change a connected checkout. Quit Discord before rebuilding the copy it uses. Switch back to **Standard** for a fresh check.
 
@@ -146,17 +147,17 @@ Quit Discord first. In Advanced, select the same client and source folder you us
 | **Remove plugin** | Removes recognized StreamWindows files and rebuilds. Keeps the client and other plugins installed. |
 | **Update client** | Review the latest upstream revision and build a new managed copy with the bundled StreamWindows plugin. Quit Discord first. |
 | **Restore previous** | Restore the most recent eligible **Update client** snapshot offline. It must contain verified v1.3.0 or the exact current build. |
-| **Restore 1.3.0** | Rebuild from all 17 verified v1.3.0 source files for the same client. Requires an unchanged 1.3.3 plugin. The client version and Discord settings stay in place. [Changes saved in v1.3.3 won’t appear](#before-you-restore-v130). |
+| **Restore 1.3.0** | Rebuild from all 17 verified v1.3.0 source files for the same client. Requires an unchanged 1.3.4 plugin. The client version and Discord settings stay in place. [Changes saved since v1.3.3 won’t appear](#before-you-restore-v130). |
 
 ### Before you restore v1.3.0
 
-StreamWindows v1.3.3 saves layouts, streamer defaults, stream levels, window positions and manager settings in a new place on this device. v1.3.0 can’t read it. After **Restore 1.3.0**, or **Restore previous** with a v1.3.0 snapshot, you see the copies from before you updated to v1.3.3. If you started with v1.3.3, you see the defaults. v1.3.0 ignores saved stream levels above 200%.
+Since v1.3.3, StreamWindows saves layouts, streamer defaults, stream levels, window positions and manager settings in a new place on this device. v1.3.0 can’t read it. After **Restore 1.3.0**, or **Restore previous** with a v1.3.0 snapshot, you see the copies from before you updated to v1.3.3 or later. If you started with v1.3.3 or later, you see the defaults. v1.3.0 ignores saved stream levels above 200%.
 
-1. While v1.3.3 is running, open **Layouts → Custom layouts** and choose **Export** on each layout you want to keep. Save the text in a file.
+1. Before restoring, open **Layouts → Custom layouts** and choose **Export** on each layout you want to keep. Save the text in a file.
 2. Note your stream levels, streamer defaults and shortcuts. They can’t be exported.
 3. After restoring, use **Custom layouts → Import** to add each layout. Exports leave out names, so assign streamers to the slots again.
 
-Restoring v1.3.0 doesn’t delete what v1.3.3 saved. It returns when you update to v1.3.3 again with the same client. Changes you made in v1.3.0 in the meantime won’t carry over if v1.3.3 already has its own copy, so export those layouts before updating.
+Restoring v1.3.0 doesn’t delete what newer versions saved. It returns when you update again with the same client. Changes you made in v1.3.0 in the meantime won’t carry over if a newer copy already exists, so export those layouts before updating.
 
 If another modification is detected, use its own installer to remove it before reconnecting. If setup refuses to overwrite edited plugin files, keep a copy of your changes and use a separate trusted checkout.
 

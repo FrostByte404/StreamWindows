@@ -625,7 +625,7 @@ export function snapshot(event: IpcMainInvokeEvent, keys: string[], cameras: str
     }
     managers.get(parent)?.update(matches);
     return {
-        build: "SW_NATIVE_133_RELEASE_6",
+        build: "SW_NATIVE_134_RELEASE",
         displays: screen.getAllDisplays().map(({ id, scaleFactor, workArea: a }) => ({
             id, scaleFactor, left: a.x, top: a.y, width: a.width, height: a.height
         })),

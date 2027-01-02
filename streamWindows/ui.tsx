@@ -1392,7 +1392,7 @@ function Support({ model: m }: Props) {
         preview.current?.scrollIntoView?.({ block: "nearest" });
     }, [report]);
     return <>
-        {m.releasePage ? <Row title="StreamWindows 1.3.3" hint={m.updateStatus || "Check GitHub for a newer stable version."}>
+        {m.releasePage ? <Row title="StreamWindows 1.3.4" hint={m.updateStatus || "Check GitHub for a newer stable version."}>
             <div className="vc-sw-actions">
                 <button disabled={m.checking} onClick={() => void m.checkUpdates()}>Check for updates</button>
                 <a href={m.releasePage} target="_blank" rel="noreferrer">Releases ↗</a>

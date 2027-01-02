@@ -29,7 +29,7 @@ export function trace(text: string) {
     if (log.length > 30) log.shift();
 }
 
-const version = "1.3.3";
+const version = "1.3.4";
 export const releasePage = "https://github.com/FrostByte404/StreamWindows/releases/latest";
 export let checking: AbortController | undefined;
 export let updateStatus = "";
@@ -81,7 +81,7 @@ type Activity = {
 export function diagnosticReport(activity: Activity) {
     return JSON.stringify({
         compatibility: { unavailable: health() },
-        version, build: "SW_RENDERER_133_RELEASE_6", platform: /^Win/.test(navigator.platform) ? "Windows" : "Other",
+        version, build: "SW_RENDERER_134_RELEASE", platform: /^Win/.test(navigator.platform) ? "Windows" : "Other",
         ...activity, ...layerCounts(),
         button: profile.options.button, floating: profile.options.floating,
         layouts: profile.presets.length, streamerDefaults: profile.friends.length,

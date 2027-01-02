@@ -282,6 +282,7 @@ The bare command skips tests when optional inputs are absent. For manual runs, p
 | `STREAMWINDOWS_TEST133C` | `d0c3bd0` | Third v1.3.3 Windows candidate (`1.3.3-rc3`), before the fix for restoring remembered splits |
 | `STREAMWINDOWS_TEST133D` | `da8deba` | Fourth v1.3.3 Windows candidate (`1.3.3-rc4`), before the fix for drift on repeated split restores |
 | `STREAMWINDOWS_TEST133E` | `4e193f2` | Fifth v1.3.3 Windows candidate (`1.3.3-rc5`), before the fixes for individual popout positions and scaled window borders |
+| `STREAMWINDOWS_RELEASE133` | `e9b3af1` | v1.3.3 Windows upgrade and failed-update recovery |
 | `STREAMWINDOWS_PREVIEW` | `eb6b2df` | Original v1.1.1 test build |
 
 Tests simulate Discord stores, windows, React hooks, button presses and portals. They cannot verify compatibility with a live call.
