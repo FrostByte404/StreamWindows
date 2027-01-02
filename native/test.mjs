@@ -478,9 +478,9 @@ importers:
         if (argv[0] === "build") f.build();
         return { status: 0 };
     });
-    function run(progress) {
+    function run(progress, ready) {
         syncBuiltinESMExports();
-        try { buildDesktop(project, "build", progress); }
+        try { buildDesktop(project, "build", progress, ready); }
         finally {
             stub.mock.restore();
             syncBuiltinESMExports();
@@ -501,7 +501,16 @@ test("dependencies finish before the connected build is touched", t => {
             assert.equal(readFileSync(f.loader, "utf8"), patcher);
             assert.ok(!existsSync(f.plugin));
         };
-        if (!fail) { f.run(); continue; }
+        if (!fail) {
+            // Discord can be reopened while dependencies download.
+            assert.throws(() => f.run(undefined, () => {
+                assert.equal(f.calls.at(-1)[0], "install");
+                throw Error("Quit Discord");
+            }), /^Error: Quit Discord$/);
+            f.duringInstall();
+            assert.ok(!f.calls.some(([command]) => command === "build"));
+            continue;
+        }
         assert.throws(f.run, /were not changed/);
         f.duringInstall();
     }
@@ -1253,6 +1262,42 @@ test("a running Discord locks its build but unrelated checkouts remain usable", 
     acquireLock(f.root, dirname(f.root))();
 });
 
+if (process.platform === "win32") test("an edit saved while setup waits for a locked file survives", { skip: !fixtureFor("1.3.2-stable") }, t => {
+    const f = managedFixture(t, "Vencord");
+    f.copy("1.3.2-stable");
+    f.build();
+    const project = inspect(f.root, "Vencord"), file = join(f.plugin, "diagnostics.ts");
+    const rename = fs.renameSync;
+    let blocked = false;
+    const stub = t.mock.method(fs, "renameSync", (from, to) => {
+        if (to !== file || blocked) return rename(from, to);
+        blocked = true;
+        writeFileSync(file, "local work");
+        throw Object.assign(Error("EPERM"), { code: "EPERM" });
+    });
+    syncBuiltinESMExports();
+    try {
+        assert.throws(() => replaceAndBuild(project, () => assert.fail("The build must not start"), join(f.root, "backups")),
+            /source changed during setup/);
+    } finally {
+        stub.mock.restore();
+        syncBuiltinESMExports();
+    }
+    assert.ok(blocked);
+    assert.equal(readFileSync(file, "utf8"), "local work");
+    assert.equal(readFileSync(f.renderer, "utf8"), bundle);
+});
+
+test("an edit saved while a client switch waits keeps the original client", t => {
+    const f = updateFixture(t, "Vencord");
+    assert.throws(() => f.update({ move(from, to) {
+        if (from === f.root) writeFileSync(f.other, "local work");
+        renameSync(from, to);
+    } }), /Previous client restored.*changed during setup/);
+    assert.equal(readFileSync(f.other, "utf8"), "local work");
+    assert.equal(clientRevision(f.root), f.from);
+});
+
 test("an interrupted setup leaves a recoverable lock", t => {
     const f = fixture(t), dir = join(f.root, "locks");
     const first = acquireLock(f.root, dir), file = join(dir, readdirSync(dir)[0]);
@@ -1267,6 +1312,10 @@ test("an interrupted setup leaves a recoverable lock", t => {
     const release = acquireLock(f.root, dir);
     assert.equal(readFileSync(file, "utf8"), String(process.pid));
     assert.throws(() => acquireLock(f.root, dir), /Another setup/, "The recovered lock is exclusive");
+    hold(String(process.ppid));
+    release();
+    assert.equal(readFileSync(file, "utf8"), String(process.ppid), "Another owner keeps its lock");
+    hold(String(process.pid));
     release();
     assert.deepEqual(readdirSync(dir), []);
     hold(String(process.ppid));
@@ -1303,6 +1352,10 @@ test("a failed first download never takes the managed name", t => {
     assert.ok(existsSync(join(parent, old, ".git")));
     assert.ok(!unfinishedClone(root));
     assert.match(newCheckout("Vencord", parent), /Vencord-\d+$/);
+    const linked = join(f.root, "linked"), bare = join(f.root, "bare");
+    git(bare);
+    symlinkSync(bare, linked, "junction");
+    assert.ok(!unfinishedClone(linked), "A linked folder needs the user's decision");
     // Anything besides Git data still needs the user's decision.
     rmSync(join(root, "package.json"));
     writeFileSync(join(root, "notes.txt"), "mine");
@@ -1355,7 +1408,7 @@ if (process.platform === "win32") test("setup checks real Discord folder permiss
     acl("/deny", account + ":(WD)");
     t.after(() => { if (existsSync(f.resources)) acl("/remove:d", account); });
     fs.accessSync(f.resources, fs.constants.W_OK);
-    const result = runWorker(f, { SW_PLAN: "install" });
+    const result = runWorker(f, { SW_ACTION: "install" });
     acl("/remove:d", account);
     assert.equal(result.status, 1);
     assert.match(result.stderr, /SWHELP\|permission/);

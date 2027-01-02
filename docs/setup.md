@@ -115,7 +115,7 @@ The installer opens in **Standard**. It checks Git, Node.js, npm, and the detect
 
 **Details** shows the detected build and opens automatically after a failed operation. Choose **Open full log**. Review private paths before sharing logs.
 
-Setup downloads dependencies before it replaces the plugin or build. If that download fails, your current build stays as it was. If a first client download is interrupted, rescan and start again. Setup begins with a fresh copy.
+Setup downloads dependencies before it replaces the plugin or build. If that download fails, your current build stays as it was. If a first client download is interrupted, rescan and start again. Setup begins with a fresh copy. You can delete leftover `.sw-download-…` and `.sw-unfinished-…` folders from `clients` while setup is closed.
 
 If you’re told another setup is running, wait for it to finish. Setup clears the lock itself after an earlier run was closed or the computer restarted. If the message stays and no other setup is open, delete the `.lock` or `.recover` file named in the log, then rescan.
 

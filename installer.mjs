@@ -702,7 +702,10 @@ export function acquireLock(folder, dir = base) {
             claim(file);
         } finally { unlinkSync(guard); }
     } else claim(file);
-    return () => unlinkSync(file);
+    return () => {
+        // Another setup may own the lock if this one was deleted by hand.
+        if (existsSync(file) && readFileSync(file, "utf8") === String(process.pid)) unlinkSync(file);
+    };
 }
 // A killed setup cannot remove its lock. Reclaim it only when its process is
 // gone. Windows can reuse an ID, so any live process keeps the lock in place.
@@ -719,9 +722,11 @@ function abandoned(file) {
 }
 // Antivirus and search indexing briefly hold new files open. Windows then
 // refuses to rename any parent folder, even though nothing is wrong with it.
-export function moveFolder(from, to, wait = 5000) {
-    const deadline = Date.now() + wait;
+// That program may also save a change, so callers can recheck before each try.
+export function moveFolder(from, to, check = () => {}) {
+    const deadline = Date.now() + 5000;
     for (;;) {
+        check();
         try { return renameSync(from, to); }
         catch (error) {
             if (!windows || !["EPERM", "EACCES", "EBUSY"].includes(error.code) || Date.now() >= deadline
@@ -863,6 +868,7 @@ export function checkoutClient(name, root, revision) {
 // first download left only Git data there, with no client files.
 export function unfinishedClone(root) {
     try {
+        if (!lstatSync(root).isDirectory()) return false;
         const entries = readdirSync(root, { withFileTypes: true });
         return entries.length === 1 && entries[0].name === ".git" && entries[0].isDirectory();
     } catch { return false; }
@@ -993,12 +999,13 @@ export function verifyRenderer(name, dist, action = "install") {
         throw unexpected();
 }
 
-export function buildDesktop(project, action, progress = () => {}) {
+export function buildDesktop(project, action, progress = () => {}, ready = () => {}) {
     const env = buildEnvironment(project);
     const pnpm = (...args) => packageTool("pnpm", args, project.root, env);
     checkReplacement(project, action === "rollback", action === "remove");
     progress("dependencies");
     installDependencies(pnpm);
+    ready();
     replaceAndBuild(project, () => {
         progress("build");
         console.log("Building " + project.name + "…");
@@ -1098,9 +1105,10 @@ export function replaceAndBuild(project, build, backupDir = join(base, "backups"
         try {
             copyFileSync(join(from, file), temp);
             if (sourceHash(temp) !== next) throw Error("Invalid staged file: " + file);
-            checkBuildPaths(project.root, sourcePaths);
-            if (sourceHash(dest) !== expected) throw Error("Plugin source changed during setup: " + file);
-            moveFolder(temp, dest);
+            moveFolder(temp, dest, () => {
+                checkBuildPaths(project.root, sourcePaths);
+                if (sourceHash(dest) !== expected) throw Error("Plugin source changed during setup: " + file);
+            });
         } finally {
             if (existsSync(temp)) unlinkSync(temp);
             rmdirSync(stage);

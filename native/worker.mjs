@@ -344,11 +344,16 @@ export function updateClient(folder, name, from, revision, options = {}) {
     (options.build ?? buildDesktop)(project, "build", progress);
     const after = snapshotClient(next, name);
     if (after.revision !== revision || after.plugin !== currentVersion) throw Error("Staged build verification failed.");
+    options.ready?.({ name, root });
     checkUnchanged(root, name, before);
     writeFileSync(join(storage, "snapshot.json"), JSON.stringify(before), { flag: "wx", mode: 0o600 });
     progress("switch");
     console.log("Verifying the new client and retaining the previous build…");
-    swapClient(root, next, saved, () => checkUnchanged(root, name, after), options.move);
+    swapClient(root, next, saved, () => {
+        // The move can wait for a program that then saves an edit.
+        checkUnchanged(saved, name, before);
+        checkUnchanged(root, name, after);
+    }, options.move);
     console.log((eligible ? "Previous client: " : "Retired client files: ") + saved);
     console.log(name + " updated to " + revision.slice(0, 10) + ". Restart Discord to try it.");
 }
@@ -409,7 +414,7 @@ export function recoveryHint(error) {
         return "The previous build was restored. Check the first build error above before retrying.";
     if (/^Another setup is running/.test(reason)) return "Wait for the other setup to finish. If none is open, delete the lock file named in the log and rescan.";
     if (/^Tools are ready/.test(reason)) return "Click Rescan to continue with the client Discord is using.";
-    if (/^Dependencies could not be installed/.test(reason) && !/ENOSPC/.test(reason))
+    if (/^Dependencies could not be installed/.test(reason) && !/EACCES|EPERM|ENOSPC/.test(reason))
         return "Check your connection and the first error above, then retry. Your existing build was not changed.";
     if (denied(error) || /permission denied|operation not permitted|EACCES|EPERM/i.test(reason)) return permissionHint;
     if (error.code === "ENOSPC" || /no space left|ENOSPC/i.test(reason)) return "Free disk space on the build drive, then rescan.";
@@ -506,8 +511,10 @@ export function main(config = process.env) {
     progress("checks");
     console.log("Checking the selected installation…");
     checkRunning(config);
+    // The launcher only saw which Discord was running before a long download.
+    const ready = project => checkInteractive(project, false);
     if (action === "restore") return restoreClient(requested, name, undefined, progress);
-    if (action === "client") return updateClient(requested, name, config.SW_FROM, config.SW_REVISION, { progress });
+    if (action === "client") return updateClient(requested, name, config.SW_FROM, config.SW_REVISION, { progress, ready });
     if (action === "auto") {
         if (config.SW_PLAN === "prepare") {
             // Detection needs Node.js, so the first scan could only assume a client.
@@ -534,7 +541,8 @@ export function main(config = process.env) {
     if (target && (!target.loader || !same(target.loader, expected({name,dist:join(folder,"dist")})))) {
         // Permissions can still change after this preliminary check. On Windows
         // accessSync ignores folder permissions, so create and remove a file.
-        const probe = join(target.resources, ".sw-write-" + process.pid + "-" + Date.now());
+        const probe = join(target.resources, ".sw-write-test");
+        if (lstatSync(probe, { throwIfNoEntry: false })?.isFile()) unlinkSync(probe);
         writeFileSync(probe, "", { flag: "wx" });
         unlinkSync(probe);
     }
@@ -544,7 +552,7 @@ export function main(config = process.env) {
     const project = inspect(root, name);
     if (action !== "link") {
         console.log("Checking the package manager…");
-        buildDesktop(project, action, progress);
+        buildDesktop(project, action, progress, () => ready(project));
     }
     if (connect) {
         console.log("Verifying the Discord connection…");
