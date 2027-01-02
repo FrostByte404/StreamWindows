@@ -2394,7 +2394,9 @@ test("native helper authenticates the opener, rejects ambiguous or replaced chil
         null, { count: 1, index: 0 }, { count: 51, index: 0 }, { count: 3.5, index: 0 },
         { count: 3, index: 3 }, { count: 3, index: -1 }, { count: 3, index: 0.5 },
         { template: "__proto__", index: 0 }, { template: ["Four-grid"], index: 0 },
-        { template: "Four-grid", index: 4 }, { template: "Ultrawide", index: "1" }
+        { template: "Four-grid", index: 4 }, { template: "Ultrawide", index: "1" },
+        { focus: 1, index: 0 }, { focus: 51, index: 0 }, { focus: 2.5, index: 0 }, { focus: "3", index: 0 },
+        { focus: 3, index: 3 }, { focus: 3, index: -1 }, { focus: 3, index: 0.5 }, { focus: 50, index: 0 }
     ]) assert.equal(ctx.split(event, handle("11"), 34, 2, cell), false);
     assert.equal(rect, unchanged);
     // Adjacent cells share the rounded boundary even at negative origins.

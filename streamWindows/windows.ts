@@ -3,7 +3,7 @@
 import * as DataStore from "@api/DataStore";
 
 import { health, trace } from "./diagnostics";
-import { activeDisplayList, awaitingFirstMeasurement, currentDisplay, delayedWindows, displaced, domOwned, expanded, focusView, fullScreen, isPinned, monitors, movable, moves, moveToDisplay, pendingSizes, place, placements, placeTile, positions, putSlot, resizeFrame, restoreWindow, scanDesktop, setPin } from "./displays";
+import { activeDisplayList, awaitingFirstMeasurement, currentDisplay, delayedWindows, displaced, domOwned, expanded, focusView, frameToSave, fullScreen, isPinned, monitors, movable, moves, moveToDisplay, pendingSizes, place, placements, placeTile, positions, positionSlot, putSlot, resizeFrame, restoreWindow, scanDesktop, setPin } from "./displays";
 import { attachBorderless, fullscreen, releaseFullscreen } from "./fullscreen";
 import { type Area, focusAreas, grid, sameArea, type Slot, slotOwner, templateSplit, type Tile, valid } from "./layout";
 import { account, currentAccount, deviceStore, generation, profile, readDevice, ready, settings } from "./profiles";
@@ -122,7 +122,7 @@ function centeredOpening(w: Window) {
         && (centered(frame.height) || centered(w.innerHeight));
 }
 
-type MeasurementMode = "layout" | "display" | "history" | "opener" | "reuse";
+type MeasurementMode = "layout" | "display" | "history" | "opener" | "reuse" | "slot";
 
 // Chromium can publish its real frame after the first native snapshot.
 // Pair it with a fresh sample before deriving the invisible resize margins.
@@ -182,16 +182,24 @@ function watchWindow(tile: Tile, w: Window) {
             // Wait for the current scan, including both sets of margins.
             const cancel = () => custom.request?.complete(false);
             afterFirstMeasurement([tile], () => alive && doc.getElementById("app-mount") ? apply() : cancel(), cancel);
+        } else if (!directed && !settings.store.autoTile && desktop()?.split) {
+            // Without the margins a split would fill its cell and lose the
+            // border it was saved with. Pin now, then place the measured frame.
+            apply(false);
+            afterFirstMeasurement([tile], () => {
+                const entry = tracked.get(tile.key);
+                if (entry?.w === w && !entry.historyCancelled && !settings.store.autoTile && movable(w)) positionSlot(w, slot);
+            }, undefined, "slot");
         } else apply();
     }
     const remember = settings.store.remember && !settings.store.autoTile && !friend;
-    let last = bounds(w), candidate: Area | undefined, written = false;
+    let last = frameToSave(w), candidate: Area | undefined, written = false;
     type Layout = Record<string, Area>;
     let initialLayout: Layout | undefined;
     const save = (force = false) => {
         if (!remember || !historyReady || restoringSplit || displayOpenings.has(tile.key) || w.closed || settings.store.autoTile || !movable(w)
             || displaced.has(w) || delayedWindows.has(w) || focusView?.originals.has(w)) return;
-        const area = bounds(w);
+        const area = frameToSave(w);
         if (!valid(area) || area.left <= -30000 || area.top <= -30000) return;
         if ((!force || written) && sameArea(area, last)) {
             candidate = undefined;
@@ -294,7 +302,7 @@ function watchWindow(tile: Tile, w: Window) {
         }).then(() => {
             if (!alive || w.closed) return;
             historyReady = true;
-            last = bounds(w);
+            last = frameToSave(w);
             // Chromium provides no reliable move event. Poll only while open.
             historySaves.add(save);
             resetPulse();
@@ -861,7 +869,8 @@ export function afterFirstMeasurement(tiles: Tile[], arrange: (ready: Tile[], pa
                     if (mode === "layout" && !provisional(before)) return sameArea(before, rendererBounds(w));
                     // confirmedOpener validates both native samples and the live
                     // renderer together, even if publication beat the first scan.
-                    if (mode === "opener" || mode === "reuse") return true;
+                    // A default replaces whatever frame Discord opens with.
+                    if (mode === "opener" || mode === "reuse" || mode === "slot") return true;
                     return unchangedOpening(w, before, openingMove);
                 };
                 observed.set(tile, { w, unchanged: () => liveDocument(w) === doc && unchangedFrame()

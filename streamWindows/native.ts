@@ -3,7 +3,7 @@
 // code or a free-standing BrowserWindow ID from the renderer.
 import { BrowserWindow, type IpcMainInvokeEvent, screen, systemPreferences, type WebContents } from "electron";
 
-import { type Area, type CameraCorner, cameraCorners, grid, maxGridCount, snapArea, type Split, template, templateSplit, valid } from "./layout";
+import { type Area, type CameraCorner, cameraCorners, focusAreas, grid, maxGridCount, snapArea, type Split, template, templateSplit, valid } from "./layout";
 import type { DesktopWindow } from "./windowState";
 
 const prefix = "DISCORD_CALL_TILE_POPOUT_";
@@ -698,6 +698,11 @@ function splitCell(area: Area, cell: Split) {
         return;
     }
     // Bound renderer-controlled work before computing a grid.
+    if ("focus" in cell) {
+        if (Number.isInteger(cell.focus) && cell.focus >= 2 && cell.focus <= maxGridCount && cell.index < cell.focus)
+            return focusAreas(area, cell.focus)[cell.index];
+        return;
+    }
     if (Number.isInteger(cell.count) && cell.count >= 2 && cell.count <= maxGridCount && cell.index < cell.count)
         return grid(area, cell.count)[cell.index];
 }

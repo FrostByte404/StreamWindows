@@ -110,7 +110,8 @@ export function template(screen: Area, name: string): Area[] {
 // Saved slots contain rectangles, not the design name. Only exact matches
 // can be reconstructed on the desktop without sending window coordinates.
 export type GridCell = { count: number; index: number; };
-export type Split = "left" | "right" | GridCell | { template: string; index: number; };
+export type FocusCell = { focus: number; index: number; };
+export type Split = "left" | "right" | GridCell | FocusCell | { template: string; index: number; };
 export const maxGridCount = 50;
 
 export function templateSplit(screen: Area, cell: Area, cameraLayouts = true): Split | undefined {

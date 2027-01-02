@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 import { trace } from "./diagnostics";
-import { type Area, constrain, correctedSize, displayFor, focusAreas, type GridCell, maxGridCount, sameArea, scaleArea, type Slot, slotOwner, snapArea, templateSplit, type Tile, valid } from "./layout";
+import { type Area, constrain, correctedSize, displayFor, focusAreas, type FocusCell, type GridCell, maxGridCount, sameArea, scaleArea, type Slot, slotOwner, snapArea, templateSplit, type Tile, valid } from "./layout";
 import { generation, profile, settings } from "./profiles";
 import { clearStatus, enabled, feedback, invalidate, later, resetPulse, safely } from "./runtime";
 import { watched } from "./video";
@@ -295,6 +295,19 @@ export function resizeFrame({ area, observed, splitBorder = 0 }: WindowMeasureme
     return dx > 0 && dx <= 16 && Math.abs(extra - 2 * dx) <= 2;
 }
 
+// A close can beat the snapshot after a drag or resize. Derive the native
+// frame from the last measured margins, never save Chromium's outer bounds.
+export function frameToSave(w: Window): Area {
+    const state = nativeWindows.get(w), raw = rendererBounds(w);
+    if (!state?.area || !resizeFrame(state)) return bounds(w);
+    const { area, observed, screen, splitBorder = 0 } = state;
+    // Only an exact template keeps its painted border for the next split.
+    if (sameArea(raw, observed) && (!splitBorder || (screen && templateSplit(screen, area)))) return area;
+    const extra = { width: area.width - 2 * splitBorder - observed.width, height: area.height - splitBorder - observed.height };
+    return { left: raw.left + area.left + splitBorder - observed.left, top: raw.top + area.top - observed.top,
+        width: raw.width + extra.width, height: raw.height + extra.height };
+}
+
 // Only an in-memory Undo slot can carry the helper's single-use token.
 // A portable preset or a slot rescaled for a different monitor never gets one.
 const undoTokens = new WeakMap<Area, number>();
@@ -324,7 +337,7 @@ export function rememberForUndo(w: Window, slot: Slot) {
 
 // A saved slot and a grid cell both describe outer bounds. Keep a fresh
 // placement identity even when the same preset is applied twice in a row.
-export function placeTile(w: Window, cell: Area, screen: Area, request?: LayoutRequest, gridCell?: GridCell) {
+export function placeTile(w: Window, cell: Area, screen: Area, request?: LayoutRequest, gridCell?: GridCell | FocusCell) {
     const doc = liveDocument(w), session = generation;
     let before = bounds(w), target = { ...cell };
     // Between a move and its snapshot, Chromium supplies a fresh work-area
@@ -566,7 +579,7 @@ export function placeTile(w: Window, cell: Area, screen: Area, request?: LayoutR
     // A renderer move with invisible margins can cross the seam before
     // verification runs. Let Electron set the entire cell in one operation.
     const api = desktop(), state = nativeWindows.get(w);
-    function commitNative(windowId: number, place: () => Promise<boolean>) {
+    function commitNative(windowId: number, place: () => Promise<boolean>, fallback?: () => void) {
         if (!beginPlacement(w, target)) {
             finish(false);
             return false;
@@ -574,6 +587,7 @@ export function placeTile(w: Window, cell: Area, screen: Area, request?: LayoutR
         positions.set(w, { last: before, settleUntil: Date.now() + 600 });
         void place().then(ok => {
             if (!current()) return;
+            if (!ok && fallback) return fallback();
             if (!ok || nativeWindows.get(w)?.id !== windowId) return finish(false);
             later(() => check(6), 200);
         }, () => { if (current()) finish(false); });
@@ -586,21 +600,26 @@ export function placeTile(w: Window, cell: Area, screen: Area, request?: LayoutR
         return commitNative(state.id, () => restore(state.key, state.id, id, undo));
     const split = api?.split;
     if (split && id != null && state?.area && needsNativeFrame(state)) {
-        const shape = gridCell && gridCell.count <= maxGridCount ? gridCell : templateSplit(screen, cell, !!api.dockCamera);
+        const shape = gridCell && ("focus" in gridCell || gridCell.count <= maxGridCount) ? gridCell : templateSplit(screen, cell, !!api.dockCamera);
         if (shape) {
             const inset = resizeFrame(state);
             if (!inset && state.supportsStreamWindowSplit)
                 confirmInset = () => split(state.key, state.id, id, shape, true);
-            return commitNative(state.id, () => split(state.key, state.id, id, shape, inset));
+            // A helper from before a renderer reload doesn't know the focus cells.
+            return commitNative(state.id, () => split(state.key, state.id, id, shape, inset),
+                "focus" in Object(shape) ? () => { sendAndCheck(); } : undefined);
         }
     }
-    if (!send()) {
-        finish(false);
-        return false;
+    function sendAndCheck() {
+        if (!send()) {
+            finish(false);
+            return false;
+        }
+        last = bounds(w);
+        later(() => check(6), 200);
+        return true;
     }
-    last = bounds(w);
-    later(() => check(6), 200);
-    return true;
+    return sendAndCheck();
 }
 
 export function moveToDisplay(w: Window, screen: Area, interactive = false) {
@@ -675,7 +694,10 @@ export function moveToDisplay(w: Window, screen: Area, interactive = false) {
 }
 export function snapshot(t: Tile, w = getWindow(t)): Slot | undefined {
     if (!w || !movable(w)) return;
-    const { area, screen } = windowPlacement(w);
+    const { area: current, screen } = windowPlacement(w);
+    // A window that just moved still reports Chromium's outer bounds.
+    const state = nativeWindows.get(w);
+    const area = state && !sameArea(state.observed, rendererBounds(w)) ? frameToSave(w) : current;
     if (valid(area)) return { owner: slotOwner(t), area, pin: isPinned(t, w), screen };
 }
 export function putSlot(t: Tile, slot: Slot, position = true, request?: LayoutRequest) {
@@ -684,16 +706,23 @@ export function putSlot(t: Tile, slot: Slot, position = true, request?: LayoutRe
     if (!w || !valid(slot.area)) return request?.complete(false);
     if (position && movable(w)) {
         request?.placed?.(t, w);
-        if (valid(slot.screen)) positionOnDisplay(w, slot, monitors(), request);
-        else placeTile(w, slot.area, windowArea(w), request);
+        positionSlot(w, slot, request);
     } else request?.complete(false);
     const automatic = request?.automaticPin?.(t);
     setPin(t, slot.pin);
     if (automatic) overlayPins.add(w);
 }
+export function positionSlot(w: Window, slot: Slot, request?: LayoutRequest) {
+    if (valid(slot.screen)) positionOnDisplay(w, slot, monitors(), request);
+    else placeTile(w, slot.area, windowArea(w), request);
+}
 // Keep temporary fallback positions separate from the preferred display.
 type Placement = Pick<Slot, "screen" | "area">;
-export const displaced = new WeakMap<Window, { original: Placement; fallback: Area; }>();
+export const displaced = new WeakMap<Window, { original: Placement; fallback: Area; settleUntil: number; }>();
+// Windows can move a popout off a lost monitor before or after the next
+// snapshot reports it. Neither that move nor our own frame is a user's choice.
+const departureGrace = 2000, fallbackGrace = 3000;
+const departed = new WeakMap<Window, { original: Placement; until: number; }>();
 const recent = new WeakMap<Window, Placement & { topology: Area[]; }>();
 let topology: Area[] | undefined;
 
@@ -708,7 +737,7 @@ function positionOnDisplay(w: Window, original: Placement, screens: Area[], requ
     else {
         const home = workArea(window.screen);
         const fallback = scaleArea(area, screen, displayFor(home, screens) ?? screens[0]);
-        if (place(w, fallback)) displaced.set(w, { original, fallback });
+        if (place(w, fallback)) displaced.set(w, { original, fallback, settleUntil: desktopAreas ? Date.now() + fallbackGrace : 0 });
         request?.complete(false);
     }
 }
@@ -722,7 +751,7 @@ export function updateDisplays(refresh = false) {
         if (refresh) invalidate();
         return;
     }
-    const changed = topology !== screens;
+    const changed = topology !== screens, now = Date.now();
     topology = screens;
     for (const { w } of tracked.values()) {
         if (!liveDocument(w)) continue;
@@ -733,12 +762,23 @@ export function updateDisplays(refresh = false) {
         const { area, screen } = current;
         if (!valid(area) || !valid(screen)) continue;
         const changedWhileOpen = last && last.topology !== screens;
+        if (last && !changedWhileOpen && !sameArea(last.screen, screen)) {
+            const home = screens.find(s => sameArea(s, last.screen));
+            if (home) departed.set(w, { original: { area: last.area, screen: home }, until: now + departureGrace });
+        }
         let restore: Placement | undefined;
         if (missing) {
             if (changedWhileOpen || displayFor(missing.original.screen, screens)) restore = missing.original;
-            else if (!sameArea(area, missing.fallback)) displaced.delete(w);
+            else if (!sameArea(area, missing.fallback)) {
+                if (now < missing.settleUntil) missing.fallback = area;
+                else displaced.delete(w);
+            }
         } else if (changedWhileOpen || !displayFor(screen, screens)) {
-            const previous = last ?? current;
+            const left = departed.get(w);
+            // A scale or resolution change keeps the display's ID.
+            const lost = changedWhileOpen && left && now < left.until
+                && !screens.some(s => displayIds.get(s) === displayIds.get(left.original.screen));
+            const previous = lost ? left.original : last ?? current;
             const target = displayFor(previous.screen, screens);
             if (!target || !sameArea(target, previous.screen)) restore = previous;
         }
@@ -789,12 +829,16 @@ export function focusMode(tile: Tile) {
     }
     const areas = focusAreas(screen, windows.length);
     if (!areas.length) return feedback("Focus mode needs room for at least two windowed streams on this display.");
+    // Switching streams keeps the bounds from before the first focus. The
+    // windows are still in the old arrangement until a restore completes.
+    const previous = focusView && sameArea(focusView.screen, screen) ? focusView.originals : undefined;
+    const originals = new Map(windows.map(w => [w, previous?.get(w) ?? bounds(w)]));
+    for (const w of windows) previous?.delete(w);
     endFocus();
-    const originals = new Map(windows.map(w => [w, bounds(w)]));
     focusView = { key: tile.key, originals, screen };
     if (profile.options.snap) void scanDesktop(true);
     try {
-        windows.forEach((w, i) => place(w, areas[i]));
+        windows.forEach((w, i) => placeTile(w, areas[i], screen, undefined, { focus: windows.length, index: i }));
         main.focus?.();
     } catch {
         endFocus();
@@ -825,6 +869,12 @@ export const positions = new WeakMap<Window, { last: Area; before?: Area; settle
 export function adjust(w: Window, areas: Map<Window, Area>) {
     const state = nativeWindows.get(w);
     if (focusView?.originals.has(w) || state?.attached) { positions.delete(w); return; }
+    // Chromium's outer bounds include margins that Electron's omit. Wait for
+    // a matching snapshot, or a plain move would look like a manual resize.
+    if (state?.area && !sameArea(state.observed, rendererBounds(w)) && resizeFrame(state)) {
+        void scanDesktop(true);
+        return;
+    }
     const a = areas.get(w)!, s = windowArea(w), prev = positions.get(w);
     const same = (b?: Area) => b && b.left === a.left && b.top === a.top && b.width === a.width && b.height === a.height;
     // A new or programmatically positioned window must settle before we
@@ -876,12 +926,11 @@ export function adjust(w: Window, areas: Map<Window, Area>) {
     if (!old) return;
     prev.before = undefined;
     let target = a;
-    // Windows rounds the two edges independently at fractional DPI. A
-    // one-DIP change during a move must not trigger a renderer resize.
-    const roundedDrag = profile.options.snap && (old.left !== a.left || old.top !== a.top)
-        && !Number.isInteger(displayScales.get(s) ?? w.devicePixelRatio)
-        && Math.abs(old.width - a.width) <= 1 && Math.abs(old.height - a.height) <= 1;
-    if (profile.options.aspect && !roundedDrag && (old.width !== a.width || old.height !== a.height)) {
+    // A dragged split drops its painted border, up to two DIP. Windows also
+    // rounds the two edges independently at fractional DPI. Neither is a resize.
+    const moved = (old.left !== a.left || old.top !== a.top)
+        && Math.abs(old.width - a.width) <= 3 && Math.abs(old.height - a.height) <= 3;
+    if (profile.options.aspect && !moved && (old.width !== a.width || old.height !== a.height)) {
         // Read geometry only. Discord owns the video and its playback.
         const video = w.document.querySelector("video");
         const ratio = video?.videoWidth && video.videoHeight ? video.videoWidth / video.videoHeight : 16 / 9;

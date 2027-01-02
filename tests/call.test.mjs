@@ -2998,7 +2998,7 @@ for (const refresh of [true, false]) test("simulated call · wait for the 175% s
 
 // Frameless Windows popouts can report an invisible border in the renderer
 // even when the Electron rectangles meet exactly at the shared edge.
-function framelessWindow(win, mode = "immediate") {
+function framelessWindow(win, mode = "immediate", margin = 8) {
     const set = win.setBounds;
     let rect = win.getBounds(), sized;
     win.getBounds = () => rect;
@@ -3007,9 +3007,9 @@ function framelessWindow(win, mode = "immediate") {
         set(next);
         const margins = () => {
             if (rect !== next) return;
-            win.w.screenX -= 8;
-            win.w.outerWidth += 16;
-            win.w.outerHeight += 8;
+            win.w.screenX -= margin;
+            win.w.outerWidth += 2 * margin;
+            win.w.outerHeight += margin;
         };
         if (mode === "delayed") queueMicrotask(margins);
         else margins();
@@ -3026,8 +3026,8 @@ function framelessWindow(win, mode = "immediate") {
         if (mode === "electron44") {
             // The requested rectangle is visible synchronously. The outer
             // size and right/bottom work-area clamp land on the next turn.
-            const width = Math.min(2560, sized ? sized.width + 16 : win.w.outerWidth);
-            const height = Math.min(1392, sized ? sized.height + 8 : win.w.outerHeight);
+            const width = Math.min(2560, sized ? sized.width + 2 * margin : win.w.outerWidth);
+            const height = Math.min(1392, sized ? sized.height + margin : win.w.outerHeight);
             Object.assign(win.w, { screenX: x, screenY: y });
             queueMicrotask(() => win.setBounds({ x: Math.min(x, 2560 - width), y: Math.min(y, 1392 - height), width, height }));
         } else win.setBounds({ x, y, ...(sized ?? { width: win.w.outerWidth, height: win.w.outerHeight }) });
@@ -3042,6 +3042,242 @@ function useFramelessBounds(c, mode) {
 
 // DWM paints a one-pixel border outside the frameless client on three sides.
 const painted = ({ x, y, width, height }) => ({ x: x - 1, y, width: width + 2, height: height + 1 });
+
+// Chromium's outer rectangle includes invisible margins that Electron's omits.
+// Keep a second display on the left, clear of the host's right-edge clamp.
+async function framelessCall(t, settings = {}, { scale = 1, framed = false, ...options } = {}) {
+    const c = await call(t, options);
+    c.displays.splice(0, 3, ...[[70, 0], [71, -2560]].map(([id, x]) => ({ ...display(id, x, 0, [2560, 1392], 1), scaleFactor: scale })));
+    c.state.destination = c.displays[0];
+    c.settings({ autoTile: false, remember: false, aspect: false, snap: false, ...settings });
+    const open = c.desk.open;
+    c.desk.open = (...args) => {
+        const win = open(...args);
+        if (!framed) {
+            // Electron reports 7-DIP margins at fractional scales.
+            framelessWindow(win, "electron44", scale === 1 ? 8 : 7);
+            win.getContentBounds = win.getBounds;
+        }
+        win.setBounds({ x: 80 + 700 * (c.windows.size - 1), y: 80, width: 680, height: 400 });
+        return win;
+    };
+    c.click("Find displays");
+    await c.advance(950);
+    c.click(c.doc.querySelectorAll(".vc-sw-video").length === 1 ? "Pop out" : "Pop out all");
+    await c.advance(4000);
+    // Undo the initial grid so a test starts with ordinary windows.
+    [...c.windows.values()].forEach((win, i) => win.setBounds({ x: 80 + 700 * i, y: 80, width: 680, height: 400 }));
+    await c.advance(5000);
+    return c;
+}
+const nativeBounds = win => {
+    const { x, y, width, height } = win.getBounds();
+    return [x, y, width, height];
+};
+
+for (const framed of [false, true]) for (const order of ["window first", "display first", "display only", "late relocation"]) for (const eco of [false, true])
+    test("simulated call · windows return to a reconnected monitor · framed=" + framed + " " + order + " eco=" + eco, async t => {
+        const c = await framelessCall(t, { eco }, { framed, shares: ["11", "12"] });
+        const wins = [c.pop(screen), c.pop(share("12"))];
+        wins[0].setBounds({ x: -2200, y: 200, width: 1000, height: 600 });
+        wins[1].setBounds({ x: -1100, y: 300, width: 800, height: 450 });
+        await c.advance(4000);
+        const home = wins.map(nativeBounds);
+        const relocate = () => wins.forEach((win, i) => win.setBounds({ ...win.getBounds(), x: 900 + 40 * i }));
+        if (order === "window first") { relocate(); await c.advance(800); }
+        const [removed] = c.displays.splice(1, 1);
+        if (order === "display first") { await c.advance(50); relocate(); }
+        if (order === "late relocation") { await c.advance(1500); relocate(); }
+        await c.advance(8000);
+        assert.ok(wins.every(win => win.getBounds().x >= 0));
+        c.displays.push(removed);
+        await c.advance(8000);
+        assert.deepEqual(wins.map(nativeBounds), home);
+    });
+
+for (const way of ["drag", "display menu"]) test("simulated call · a window moved while its monitor is away stays put after " + way, async t => {
+    const c = await framelessCall(t, {}, { shares: ["11", "12"] });
+    c.displays.push(display(72, 2560, 0, [2560, 1392], 1));
+    const win = c.pop(screen), peer = c.pop(share("12"));
+    for (const [i, w] of [win, peer].entries()) w.setBounds({ x: -2200 + 900 * i, y: 200, width: 800, height: 500 });
+    await c.advance(4000);
+    const home = nativeBounds(peer), [removed] = c.displays.splice(1, 1);
+    for (const w of [win, peer]) w.setBounds({ ...w.getBounds(), x: 900 });
+    await c.advance(8000);
+    if (way === "drag") win.dragTo(win.getBounds().x + 12, win.getBounds().y);
+    else move(c, screen, 1);
+    await c.advance(4000);
+    const moved = nativeBounds(win);
+    c.displays.push(removed);
+    await c.advance(8000);
+    assert.deepEqual(nativeBounds(win), moved);
+    assert.deepEqual(nativeBounds(peer), home);
+});
+
+for (const scaleFactor of [1.25, 1.5, 1.75]) test("simulated call · rescaling a connected monitor to " + scaleFactor + " never treats it as removed", async t => {
+    const c = await framelessCall(t), win = c.pop(screen);
+    win.setBounds({ x: -2200, y: 200, width: 1000, height: 600 });
+    await c.advance(4000);
+    const width = Math.round(2560 / scaleFactor), { id } = c.displays[1];
+    const rescaled = { id, scaleFactor, workArea: { x: -width, y: 0, width, height: Math.round(1392 / scaleFactor) } };
+    // Chromium can publish the new screen before the next desktop snapshot.
+    c.displays[1] = rescaled;
+    win.setBounds({ x: 40 - width, y: 100, width: 700, height: 420 });
+    await c.advance(8000);
+    assert.deepEqual(nativeBounds(win), [40 - width, 100, 700, 420]);
+});
+
+for (const snap of [false, true]) for (const tiled of [false, true]) for (const scale of [1, 1.25, 1.5, 1.75])
+    test("simulated call · Match video shape ignores moves · snap=" + snap + " tiled=" + tiled + " scale=" + scale, async t => {
+        const eco = snap !== tiled;
+        const c = await framelessCall(t, { aspect: true, snap, eco }, { scale, shares: ["11", "12"] });
+        const win = c.pop(screen), size = () => nativeBounds(win).slice(2);
+        if (tiled) {
+            c.click("Tile windows");
+            await c.advance(8000);
+        }
+        const before = size();
+        win.resizes.length = 0;
+        for (let i = 1; i <= 4; i++) {
+            win.dragTo(300 + 90 * i, 200 + 30 * i);
+            await c.advance(3000 + 170 * i);
+            assert.deepEqual(size(), before, "Drag " + i);
+        }
+        // Move keeps the scaled resize border of a full-height window on screen.
+        if (tiled && scale > 1) before[1] = 1389;
+        for (const index of [1, 0]) {
+            move(c, screen, index);
+            await c.advance(3170);
+            assert.deepEqual(size(), before, "Move to display " + index);
+        }
+        assert.equal(win.resizes.length, 0);
+        win.setBounds({ ...win.getBounds(), width: 900 });
+        await c.advance(6500);
+        assert.equal(win.resizes.length, 1, "A manual resize is still corrected once");
+        assert.ok(Math.abs(size()[0] / size()[1] - 4 / 3) < .02);
+    });
+
+test("simulated call · Match video shape ignores a Move clamped by a smaller display", async t => {
+    const c = await framelessCall(t, { aspect: true }), win = c.pop(screen);
+    c.displays[1] = display(71, -1463, 0, [2560, 1356], 1.75);
+    win.setBounds({ x: 100, y: 0, width: 900, height: 1300 });
+    await c.advance(8000);
+    const { x, y } = win.getBounds();
+    win.setBounds({ x, y, width: 900, height: 1300 });
+    c.settings({ aspect: false });
+    await c.advance(3000);
+    c.settings({ aspect: true });
+    await c.advance(3000);
+    move(c, screen, 1);
+    await c.advance(5000);
+    assert.equal(win.getBounds().width, 900);
+    assert.equal(win.getBounds().height, 772);
+});
+
+for (const scale of [1, 1.25, 1.5, 1.75]) for (const tiled of [false, true]) test("simulated call · Focus mode windows meet and restore at " + scale + " tiled=" + tiled, async t => {
+    const c = await framelessCall(t, {}, { scale, shares: three });
+    const wins = three.map(id => c.pop(share(id)));
+    if (tiled) {
+        c.click("Tile windows");
+        await c.advance(8000);
+    }
+    const before = wins.map(nativeBounds);
+    const focused = order => {
+        const frames = order.map(i => painted(wins[i].getBounds()));
+        assert.deepEqual(frames.map(({ x, y, width, height }) => [x, y, width, height]),
+            [[0, 0, 1843, 1392], [1843, 0, 717, 696], [1843, 696, 717, 696]]);
+    };
+    c.click(action(c.card(screen), "Focus mode"));
+    await c.advance(7000);
+    focused([0, 1, 2]);
+    // Changing the focused stream keeps the sizes from before focus.
+    c.click(action(c.card(share("12")), "Focus mode"));
+    await c.advance(7000);
+    focused([1, 0, 2]);
+    c.click("Exit focus", c.card(share("12")));
+    await c.advance(7000);
+    assert.deepEqual(wins.map(nativeBounds), before);
+});
+
+test("simulated call · Focus mode keeps working with an older desktop helper", async t => {
+    const c = await framelessCall(t, {}, { shares: ["11", "12"] }), { split } = c.desk.helper;
+    c.desk.helper.split = async (key, id, target, cell, frame) => cell.focus ? false : split(key, id, target, cell, frame);
+    c.click(action(c.card(screen), "Focus mode"));
+    await c.advance(7000);
+    assert.deepEqual(nativeBounds(c.pop(screen)), [0, 0, 1843, 1392]);
+    assert.deepEqual(nativeBounds(c.pop(share("12"))), [1843, 0, 717, 1392]);
+});
+
+for (const gesture of ["move", "resize"]) for (const wait of [100, 800]) for (const tiled of [false, true]) for (const scale of [1, 1.25, 1.5, 1.75])
+    test("simulated call · Remember each call saves the native frame " + wait + " ms after a " + gesture + " tiled=" + tiled + " scale=" + scale, async t => {
+        const c = await framelessCall(t, { remember: true }, { scale, shares: ["11", "12"] }), win = c.pop(screen);
+        if (tiled) {
+            c.click("Tile windows");
+            await c.advance(8000);
+        }
+        if (gesture === "move") win.dragTo(300, 0);
+        else win.setBounds({ ...win.getBounds(), width: 900, height: 520 });
+        await c.advance(wait);
+        const expected = nativeBounds(win);
+        c.click("Return", c.card(screen));
+        await c.advance(1200);
+        c.click("Pop out", c.card(screen));
+        await c.advance(8000);
+        assert.deepEqual(nativeBounds(c.pop(screen)), expected);
+    });
+
+for (const gesture of ["move", "resize"]) for (const wait of [0, 400]) test("simulated call · Set default saves the native frame " + wait + " ms after a " + gesture, async t => {
+    const c = await framelessCall(t, { profiles: true }, { shares: ["11", "12"] }), win = c.pop(screen);
+    if (gesture === "move") win.dragTo(300, 300);
+    else win.setBounds({ ...win.getBounds(), width: 900, height: 520 });
+    await c.advance(wait);
+    const expected = nativeBounds(win);
+    c.click("Set default", c.card(screen));
+    c.click("Return", c.card(screen));
+    await c.advance(1200);
+    c.click("Pop out", c.card(screen));
+    await c.advance(8000);
+    assert.deepEqual(nativeBounds(c.pop(screen)), expected);
+});
+
+for (const way of ["one", "all"]) for (const left of [false, true]) for (const scale of [1, 1.25, 1.5, 1.75])
+    test("simulated call · streamer defaults reopen tiled frames exactly · " + way + " left=" + left + " scale=" + scale, async t => {
+        const c = await framelessCall(t, { profiles: true }, { scale, cameras: [camera] });
+        const ids = [screen, camera], frames = () => ids.map(id => nativeBounds(c.pop(id)));
+        if (left) for (const id of ids) move(c, id, 1);
+        await c.advance(2000);
+        c.click("Tile windows");
+        await c.advance(7000);
+        const before = frames(), x = left ? -2560 : 0;
+        assert.deepEqual(before, [[x + 1, 0, 1278, 1391], [x + 1281, 0, 1278, 1391]]);
+        for (const id of ids) c.click("Set default", c.card(id));
+        for (const id of way === "one" ? ids : [undefined]) {
+            c.click(...id ? ["Return", c.card(id)] : ["Return all"]);
+            await c.advance(800);
+            c.click(...id ? ["Pop out", c.card(id)] : ["Pop out all"]);
+            await c.advance(1500);
+        }
+        assert.deepEqual(frames(), before, "Applied soon after opening");
+        await c.advance(7000);
+        assert.deepEqual(frames(), before);
+    });
+
+for (const mode of ["missing", "stalled", "no split"]) test("simulated call · a streamer default still applies with the helper " + mode, async t => {
+    const c = await call(t, { helper: mode !== "missing" });
+    c.settings({ profiles: true, autoTile: false, remember: false });
+    await popAll(c);
+    c.pop(screen).setBounds({ x: 300, y: 200, width: 700, height: 420 });
+    await c.advance(2000);
+    c.click("Set default", c.card(screen));
+    c.click("Return", c.card(screen));
+    await c.advance(1000);
+    if (mode === "stalled") c.desk.helper.snapshot = () => new Promise(() => {});
+    if (mode === "no split") delete c.desk.helper.split;
+    c.click("Pop out", c.card(screen));
+    await c.advance(mode === "stalled" ? 6000 : 700);
+    assert.deepEqual(nativeBounds(c.pop(screen)), [300, 200, 700, 420]);
+});
+
 test("simulated call · standalone camera corner snaps keep the same size and painted border on one display", async t => {
     const c = await call(t, { shares: [], cameras: [camera] });
     const home = display(70, 0, 0, [2560, 1392], 1);
