@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // StreamWindows 1.3.3 - run Setup.cmd on Windows.
-import { rmdirSync, writeFileSync, mkdtempSync, copyFileSync, cpSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, unlinkSync } from "node:fs";
+import { rmdirSync, rmSync, writeFileSync, mkdtempSync, copyFileSync, cpSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, unlinkSync } from "node:fs";
 import { createHash } from "node:crypto";
 import { spawnSync } from "node:child_process";
 import { homedir } from "node:os";
@@ -683,12 +683,52 @@ export function acquireLock(folder, dir = base) {
     const key = createHash("sha256").update(windows ? path.toLowerCase() : path).digest("hex");
     mkdirSync(dir, { recursive: true });
     const file = join(dir, "setup-" + key + ".lock");
-    try { writeFileSync(file, String(process.pid), { flag: "wx", mode: 0o600 }); }
-    catch (error) {
-        if (error.code === "EEXIST") throw Error("Another setup is running. Check for a stale lock only after it exits: " + file);
-        throw error;
-    }
+    const claim = path => {
+        try { writeFileSync(path, String(process.pid), { flag: "wx", mode: 0o600 }); }
+        catch (error) {
+            if (error.code === "EEXIST") throw Error("Another setup is running. Wait for it to finish. If none is open, delete this file and rescan: " + path);
+            throw error;
+        }
+    };
+    if (abandoned(file)) {
+        // Serialize recovery so a second setup cannot remove the new owner's lock.
+        const guard = file + ".recover";
+        claim(guard);
+        try {
+            if (abandoned(file)) {
+                unlinkSync(file);
+                console.log("Recovered the lock from an interrupted setup.");
+            }
+            claim(file);
+        } finally { unlinkSync(guard); }
+    } else claim(file);
     return () => unlinkSync(file);
+}
+// A killed setup cannot remove its lock. Reclaim it only when its process is
+// gone. Windows can reuse an ID, so any live process keeps the lock in place.
+function abandoned(file) {
+    const item = lstatSync(file, { throwIfNoEntry: false });
+    if (!item?.isFile()) return false;
+    let owner;
+    try { owner = readFileSync(file, "utf8"); }
+    catch { return false; }
+    // Power loss can leave an empty file. A live setup writes its ID at once.
+    if (!/^[1-9]\d{0,9}$/.test(owner)) return Date.now() - item.mtimeMs > 60000;
+    try { process.kill(Number(owner), 0); return false; }
+    catch (error) { return error.code === "ESRCH"; }
+}
+// Antivirus and search indexing briefly hold new files open. Windows then
+// refuses to rename any parent folder, even though nothing is wrong with it.
+export function moveFolder(from, to, wait = 5000) {
+    const deadline = Date.now() + wait;
+    for (;;) {
+        try { return renameSync(from, to); }
+        catch (error) {
+            if (!windows || !["EPERM", "EACCES", "EBUSY"].includes(error.code) || Date.now() >= deadline
+                || lstatSync(to, { throwIfNoEntry: false })?.isDirectory()) throw error;
+            Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 250);
+        }
+    }
 }
 const official = name => "https://github.com/" + clients[name].repo + ".git";
 const json = path => JSON.parse(readFileSync(path, "utf8"));
@@ -810,18 +850,44 @@ export function latestClient(name) {
 export function checkoutClient(name, root, revision) {
     if (!/^[a-f0-9]{40}$/.test(revision) || existsSync(root)) throw Error("A new checkout and an exact revision are required.");
     console.log("Downloading " + name + " " + revision.slice(0, 10) + "…");
-    run(git, ["clone", "--depth", "1", "--branch", "main", "--no-checkout", official(name), root], here);
+    // Stop a stalled download. Git otherwise waits indefinitely.
+    const env = { GIT_HTTP_LOW_SPEED_LIMIT: "1000", GIT_HTTP_LOW_SPEED_TIME: "60", ...process.env };
+    run(git, ["clone", "--depth", "1", "--branch", "main", "--no-checkout", official(name), root], here, env);
     if (clientRevision(root) !== revision)
-        run(git, ["fetch", "--depth", "1", "origin", revision], root);
+        run(git, ["fetch", "--depth", "1", "origin", revision], root, env);
     // Only the new, empty checkout is changed. Leave the active branch alone.
     run(git, ["checkout", "-B", "main", revision], root);
     if (clientRevision(root) !== revision) throw Error("Client revision changed. Review the update again.");
 }
-export function clone(name) {
-    const preferred = managed(name);
-    const root = existsSync(preferred) ? preferred + "-" + Date.now() : preferred;
+// Older installers cloned straight into the managed folder. An interrupted
+// first download left only Git data there, with no client files.
+export function unfinishedClone(root) {
+    try {
+        const entries = readdirSync(root, { withFileTypes: true });
+        return entries.length === 1 && entries[0].name === ".git" && entries[0].isDirectory();
+    } catch { return false; }
+}
+export function newCheckout(name, parent = dirname(managed(name))) {
+    const preferred = join(parent, name);
+    return existsSync(preferred) && !unfinishedClone(preferred) ? preferred + "-" + Date.now() : preferred;
+}
+// Give the checkout its managed name only when it is complete.
+export function clone(name, root = newCheckout(name), checkout = checkoutClient) {
     mkdirSync(dirname(root), { recursive: true });
-    checkoutClient(name, root, clients[name].tested);
+    if (unfinishedClone(root)) {
+        const old = join(dirname(root), ".sw-unfinished-" + name + "-" + Date.now());
+        moveFolder(root, old);
+        console.log("Moved an unfinished download to " + old);
+    }
+    const stage = mkdtempSync(join(dirname(root), ".sw-download-"));
+    try {
+        const next = join(stage, name);
+        checkout(name, next, clients[name].tested);
+        moveFolder(next, root);
+    } finally {
+        try { rmSync(stage, { recursive: true, force: true, maxRetries: 5 }); }
+        catch { console.warn("You can delete this incomplete download: " + stage); }
+    }
     return root;
 }
 
@@ -930,15 +996,23 @@ export function verifyRenderer(name, dist, action = "install") {
 export function buildDesktop(project, action, progress = () => {}) {
     const env = buildEnvironment(project);
     const pnpm = (...args) => packageTool("pnpm", args, project.root, env);
+    checkReplacement(project, action === "rollback", action === "remove");
     progress("dependencies");
-    console.log("Installing dependencies from the lockfile…");
+    installDependencies(pnpm);
     replaceAndBuild(project, () => {
-        pnpm("install", "--frozen-lockfile");
         progress("build");
         console.log("Building " + project.name + "…");
         pnpm("build");
         progress("verify");
     }, undefined, action === "rollback", action === "remove");
+}
+
+// Downloads can take minutes or fail. Finish them while the existing plugin
+// and build are still in place.
+function installDependencies(pnpm) {
+    console.log("Installing dependencies from the lockfile…");
+    try { pnpm("install", "--frozen-lockfile"); }
+    catch (error) { throw Error("Dependencies could not be installed. The existing plugin and build were not changed. " + error.message); }
 }
 
 function matchesRollback(folder) {
@@ -967,11 +1041,10 @@ export function stableSource(name, dir = join(base, "backups")) {
         }
     }
 }
-export function replaceAndBuild(project, build, backupDir = join(base, "backups"), rollback = false, remove = false, move = renameSync) {
-    const { name, target, dist } = project;
+function checkReplacement(project, rollback = false, remove = false, backupDir = join(base, "backups")) {
+    const { name, target } = project;
     checkBuildPaths(project.root);
     const dir = dirname(target);
-    const hadBuild = existsSync(dist), hadDir = existsSync(dir);
     const { installed: before, plugin } = checkSource(dir);
     if (!sameInventory(before, project.installed))
         throw Error("The plugin changed during setup. Please retry.");
@@ -981,6 +1054,13 @@ export function replaceAndBuild(project, build, backupDir = join(base, "backups"
 
     if (remove && (!before.size || readdirSync(dir).some(file => !before.has(file))))
         throw Error("Removal requires a recognized StreamWindows folder with no extra files.");
+    return { before, plugin, input };
+}
+export function replaceAndBuild(project, build, backupDir = join(base, "backups"), rollback = false, remove = false, move = moveFolder) {
+    const { name, target, dist } = project;
+    const { before, plugin, input } = checkReplacement(project, rollback, remove, backupDir);
+    const dir = dirname(target);
+    const hadBuild = existsSync(dist), hadDir = existsSync(dir);
     let backup;
     function checkBackupFolder() {
         const stat = lstatSync(backupDir, { throwIfNoEntry: false });
@@ -1020,7 +1100,7 @@ export function replaceAndBuild(project, build, backupDir = join(base, "backups"
             if (sourceHash(temp) !== next) throw Error("Invalid staged file: " + file);
             checkBuildPaths(project.root, sourcePaths);
             if (sourceHash(dest) !== expected) throw Error("Plugin source changed during setup: " + file);
-            renameSync(temp, dest);
+            moveFolder(temp, dest);
         } finally {
             if (existsSync(temp)) unlinkSync(temp);
             rmdirSync(stage);
@@ -1145,11 +1225,9 @@ export async function main(name, mode = "setup") {
         if (!choice || choice === "Q") return;
         let root;
         if (choice === "N") {
-            const folder = existsSync(managed(name)) ? managed(name) + "-" + Date.now() : managed(name);
+            const folder = newCheckout(name);
             unlock = acquireLock(folder);
-            mkdirSync(dirname(folder), { recursive: true });
-            checkoutClient(name, folder, clients[name].tested);
-            root = folder;
+            root = clone(name, folder);
         }
         else if (choice === "P") {
             const path = (await ask("Existing " + name + " source folder: ")).replace(/^"|"$/g, "");
@@ -1177,8 +1255,13 @@ export async function main(name, mode = "setup") {
         const install = fresh || await yes("Dependencies already exist. Refresh them from the lockfile?");
         const { checkInteractive, withConnectionLock } = await import("./native/worker.mjs");
         checkInteractive(project, false);
+        if (install) {
+            checkReplacement(project, rollback);
+            installDependencies(pnpm);
+            // Discord may have been reopened during a long download.
+            checkInteractive(project, false);
+        }
         replaceAndBuild(project, () => {
-            if (install) pnpm("install", "--frozen-lockfile");
             // An existing build can use the official build entry directly without
             // prompting pnpm to resolve the entire dependency tree again.
             if (!install && project.script === "node --require=./scripts/suppressExperimentalWarnings.js scripts/build/build.mjs")

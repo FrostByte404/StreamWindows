@@ -1,16 +1,17 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Native launchers supply paths in the environment, never as shell fragments.
 import { createHash } from "node:crypto";
-import { openSync, readSync, closeSync, cpSync, mkdtempSync, renameSync, accessSync, constants, existsSync, lstatSync, readFileSync, readdirSync, realpathSync, writeFileSync } from "node:fs";
+import { openSync, readSync, closeSync, cpSync, mkdtempSync, accessSync, constants, existsSync, lstatSync, readFileSync, readdirSync, realpathSync, unlinkSync, writeFileSync } from "node:fs";
 import { basename, dirname, join, resolve, isAbsolute } from "node:path";
 import { pathToFileURL } from "node:url";
 import { spawnSync } from "node:child_process";
 import {
     acquireLock, base, buildDesktop, canRestore, ChangedBuild, checkoutClient, clientRevision, clients, clone, currentVersion,
-    inspect, latestClient, managed, rendererPath, rollbackVersion, snapshotAction, verifyRenderer
+    inspect, latestClient, managed, moveFolder, rendererPath, rollbackVersion, snapshotAction, unfinishedClone, verifyRenderer
 } from "../installer.mjs";
 
 const denied = e => ["EPERM", "EACCES"].includes(e.code);
+const busyHint = "Another program is using the client folder. Close editors, let antivirus scans finish and retry.";
 const permissionHint = "Exit Discord from the system tray. Check folder permissions and retry.";
 const expected = p => p.name === "Equicord" ? join(p.dist, "desktop") : join(p.dist, "patcher.js");
 const same = (a, b) => a.toLowerCase() === b.toLowerCase();
@@ -180,7 +181,7 @@ export function plan(config, parent = dirname(managed("Vencord"))) {
         throw sourceProblem("Multiple " + name + " builds found. Choose the source you want to update.");
     const root = (current || matching[0])?.root || join(parent, name);
     if (/[\u0000-\u001f|]/.test(basename(root))) throw sourceProblem("Choose a valid source folder.");
-    const found = existsSync(root);
+    const found = existsSync(root) && !unfinishedClone(root);
     if (found && (!matching.length || !same(realpathSync(root), root)))
         throw sourceProblem("The managed folder is incomplete or linked. Choose a trusted source.");
     if (!current) accessSync(target.resources, constants.W_OK);
@@ -297,7 +298,7 @@ function checkUnchanged(root, name, before) {
     return detected;
 }
 
-function swapClient(root, replacement, saved, verify, move = renameSync) {
+function swapClient(root, replacement, saved, verify, move = moveFolder) {
     move(root, saved);
     let active = false;
     try {
@@ -402,11 +403,18 @@ export function recoveryHint(error) {
         return "The build passed verification. Check the log and retry Repair connection.";
     }
     const reason = error.message || "";
+    // These errors can name a folder such as Downloads. Check them before the general patterns.
+    if (/^Previous client restored/.test(reason) && /EACCES|EPERM|EBUSY/.test(reason)) return busyHint;
+    if (/previous plugin and build files restored/i.test(reason) && !/EACCES|EPERM|ENOSPC/.test(reason))
+        return "The previous build was restored. Check the first build error above before retrying.";
+    if (/^Another setup is running/.test(reason)) return "Wait for the other setup to finish. If none is open, delete the lock file named in the log and rescan.";
+    if (/^Tools are ready/.test(reason)) return "Click Rescan to continue with the client Discord is using.";
+    if (/^Dependencies could not be installed/.test(reason) && !/ENOSPC/.test(reason))
+        return "Check your connection and the first error above, then retry. Your existing build was not changed.";
     if (denied(error) || /permission denied|operation not permitted|EACCES|EPERM/i.test(reason)) return permissionHint;
     if (error.code === "ENOSPC" || /no space left|ENOSPC/i.test(reason)) return "Free disk space on the build drive, then rescan.";
     if (/unrecognized edits|duplicate plugin/i.test(reason)) return "Keep the edited files. Choose a separate source folder under Advanced.";
     if (/clone|download|ETIMEDOUT|ENOTFOUND|ECONNRESET/i.test(reason)) return "Check your connection and GitHub access. Rescan before retrying.";
-    if (/previous plugin and build files restored/i.test(reason)) return "The previous build was restored. Check the first build error above before retrying.";
     if (/installation changed/i.test(reason)) return "Click Rescan and confirm the new Discord and source selections.";
     return "Review the first error in the log, correct it and rescan.";
 }
@@ -501,6 +509,11 @@ export function main(config = process.env) {
     if (action === "restore") return restoreClient(requested, name, undefined, progress);
     if (action === "client") return updateClient(requested, name, config.SW_FROM, config.SW_REVISION, { progress });
     if (action === "auto") {
+        if (config.SW_PLAN === "prepare") {
+            // Detection needs Node.js, so the first scan could only assume a client.
+            const { kind } = targetAt(path, undefined);
+            if (kind && kind !== name) throw Error("Tools are ready. Discord is using " + kind + ". Rescan to continue with it.");
+        }
         // Recheck after confirmation. Never silently turn repair into a rebuild.
         const next = plan({ ...config, SW_DETECT:"0" });
         const selected = next.source ? join(base, "clients", next.source) : managed(name);
@@ -514,13 +527,16 @@ export function main(config = process.env) {
     const target = connect ? targetAt(path, name) : null;
     const folder = requested || managed(name);
     if (!isAbsolute(folder)) throw Error("Choose an absolute source path.");
-    const fresh = !existsSync(folder);
+    const fresh = !existsSync(folder) || (!requested && unfinishedClone(folder));
     if (fresh && (requested || !["build","install"].includes(action)))
         throw Error("Existing source required. Choose the source folder or install first.");
     if (!fresh && lstatSync(folder).isSymbolicLink()) throw Error("Select the actual source directory.");
     if (target && (!target.loader || !same(target.loader, expected({name,dist:join(folder,"dist")})))) {
-        // Permissions can still change after this preliminary check.
-        accessSync(target.resources, constants.W_OK);
+        // Permissions can still change after this preliminary check. On Windows
+        // accessSync ignores folder permissions, so create and remove a file.
+        const probe = join(target.resources, ".sw-write-" + process.pid + "-" + Date.now());
+        writeFileSync(probe, "", { flag: "wx" });
+        unlinkSync(probe);
     }
     if (fresh) progress("download");
     const root = fresh ? clone(name) : realpathSync(folder);

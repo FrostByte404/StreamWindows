@@ -633,6 +633,8 @@ sealed class Installer : Form
             throw new InvalidOperationException("DPI round trip moved the primary action.");
     }
     void SmokeTest() {
+        if((System.Net.ServicePointManager.SecurityProtocol&System.Net.SecurityProtocolType.Tls12)==0)
+            throw new InvalidOperationException("Update checks need TLS 1.2.");
         if(!ReleaseMessage("v1.3.4").Contains("available") || !ReleaseMessage("v1.3.3").Contains("No newer"))
             throw new InvalidOperationException("Version comparison failed.");
         advancedMode.Checked=true;
@@ -1388,7 +1390,7 @@ sealed class Installer : Form
                 File.WriteAllText(logFile,"");
                 openLog.Enabled=true; openLog.Visible=expanded;
             }
-            var info=new ProcessStartInfo(Path.Combine(Environment.SystemDirectory,"cmd.exe"),"/d /c Setup.cmd --desktop") {
+            var info=new ProcessStartInfo(Path.Combine(Environment.SystemDirectory,"cmd.exe"),"/d /c .\\Setup.cmd --desktop") {
                 WorkingDirectory=RuntimeDir, UseShellExecute=false,CreateNoWindow=true,
                 RedirectStandardOutput=true,RedirectStandardError=true,RedirectStandardInput=true,
                 StandardOutputEncoding=Encoding.UTF8, StandardErrorEncoding=Encoding.UTF8
@@ -1463,6 +1465,8 @@ sealed class Installer : Form
     }
     [STAThread] static int Main(string[] args) {
         bool smoke=args.Contains("--smoke-test");
+        // .NET Framework defaults to protocols GitHub no longer accepts.
+        System.Net.ServicePointManager.SecurityProtocol|=System.Net.SecurityProtocolType.Tls12;
         try {
             PrepareFiles();
             Application.EnableVisualStyles();

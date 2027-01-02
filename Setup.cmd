@@ -140,6 +140,7 @@ node.exe -e "const [major,minor]=process.versions.node.split('.').map(Number); p
 if errorlevel 1 exit /b 1
 where.exe npm.cmd >nul 2>&1 || exit /b 1
 node.exe --version || exit /b 1
+if /i "%SW_MODE%"=="desktop" if "%SW_ACTION%"=="probe" exit /b 0
 call npm.cmd --version
 if errorlevel 1 exit /b 1
 exit /b 0

@@ -6,7 +6,7 @@ import { join, dirname, delimiter } from "node:path";
 import { tmpdir } from "node:os";
 import { fileURLToPath } from "node:url";
 import { checkRunning, reviewClient, updateClient, restoreClient, apply, targetAt, plan, recoveryHint } from "./worker.mjs";
-import { files as pluginFiles, acquireLock, clients, dataFolder, clientRevision, installedVersion, replaceAndBuild, verifyRenderer, inspect, rendererPath, buildDesktop, toolArgs, stableSource } from "../installer.mjs";
+import { files as pluginFiles, acquireLock, clone, newCheckout, moveFolder, unfinishedClone, clients, dataFolder, clientRevision, installedVersion, replaceAndBuild, verifyRenderer, inspect, rendererPath, buildDesktop, toolArgs, stableSource } from "../installer.mjs";
 import childProcess, { execFileSync } from "node:child_process";
 import { syncBuiltinESMExports } from "node:module";
 
@@ -473,6 +473,7 @@ importers:
         assert.equal(cwd, f.root);
         unchanged();
         assert.deepEqual(policy(env), name === "Equicord" ? { pnpm_config_pm_on_fail: "ignore" } : original);
+        if (argv[0] === "install") result.duringInstall?.();
         if (argv[0] === "install" && failInstall) return { status: 1 };
         if (argv[0] === "build") f.build();
         return { status: 0 };
@@ -487,8 +488,24 @@ importers:
             assert.deepEqual(policy(process.env), original);
         }
     }
-    return { calls, plugin: f.plugin, run };
+    const result = { ...f, calls, run };
+    return result;
 }
+
+test("dependencies finish before the connected build is touched", t => {
+    for (const fail of [false, true]) {
+        const f = pnpmFixture(t, "Vencord", "12.29.0", fail);
+        f.build();
+        f.duringInstall = () => {
+            assert.equal(readFileSync(f.renderer, "utf8"), bundle);
+            assert.equal(readFileSync(f.loader, "utf8"), patcher);
+            assert.ok(!existsSync(f.plugin));
+        };
+        if (!fail) { f.run(); continue; }
+        assert.throws(f.run, /were not changed/);
+        f.duringInstall();
+    }
+});
 
 test("installer phases describe the build and stop before verification on failure", t => {
     for (const fail of [false, true]) {
@@ -513,7 +530,7 @@ test("pnpm keeps Vencord's package manager policy and frozen install", t => {
 });
 test("pnpm install failure rolls back Equicord without retrying with an unfrozen lockfile", t => {
     const f = pnpmFixture(t, "Equicord", "12.28.0", true);
-    assert.throws(f.run, /install --frozen-lockfile failed/);
+    assert.throws(f.run, /existing plugin and build were not changed.*install --frozen-lockfile failed/);
     assert.deepEqual(f.calls, [["--version"], ["install", "--frozen-lockfile"]]);
     assert.ok(!existsSync(f.plugin));
 });
@@ -673,7 +690,7 @@ if (process.platform === "win32") {
         const f=fixture(t,"Vencord");
         const env = desktopEnv(f, "probe"), home = env.HOME;
         const cmd=process.env.ComSpec;
-        const args=["/d","/c","Setup.cmd","--desktop"];
+        const args=["/d","/c",".\\Setup.cmd","--desktop"];
         const probe=()=>execFileSync(cmd,args,{cwd:fileURLToPath(new URL("../",import.meta.url)),env,encoding:"utf8",timeout:30000});
         assert.match(probe(),/SWPLAN\|install\|Vencord\|\|None\|/);
         assert.equal(readFileSync(f.file,"utf8"),"original");
@@ -693,7 +710,12 @@ test("setup errors give targeted next steps without disclosing paths",()=>{
     for(const [message,hint] of [
         ["ENOSPC","disk space"],["unrecognized edits in ui.tsx","separate source"],
         ["ENOTFOUND","connection"],["installation changed","Rescan"],
-        ["Previous plugin and build files restored","previous build"],["EPERM","permissions"]
+        ["Previous plugin and build files restored","previous build"],["EPERM","permissions"],
+        ["No new build applied. Previous plugin and build files restored where present. Missing build at C:\\Downloads\\Vencord", "previous build"],
+        ["Previous client restored. EPERM: operation not permitted, rename", "antivirus"],
+        ["Another setup is running. C:\\Downloads\\setup.lock", "delete the lock file"],
+        ["Dependencies could not be installed.", "connection"],
+        ["Tools are ready. Discord is using Equicord.", "Rescan"]
     ]) {
         const result=recoveryHint(Error(message+" /Users/test/private"));
         assert.match(result,new RegExp(hint,"i"));
@@ -1229,6 +1251,116 @@ test("a running Discord locks its build but unrelated checkouts remain usable", 
     acquireLock(f.plugin, dirname(f.root))();
     release();
     acquireLock(f.root, dirname(f.root))();
+});
+
+test("an interrupted setup leaves a recoverable lock", t => {
+    const f = fixture(t), dir = join(f.root, "locks");
+    const first = acquireLock(f.root, dir), file = join(dir, readdirSync(dir)[0]);
+    first();
+    const hold = (content, age = 0) => {
+        writeFileSync(file, content);
+        if (age) fs.utimesSync(file, new Date(Date.now() - age), new Date(Date.now() - age));
+    };
+    // The child has exited, so its process ID is no longer running.
+    const dead = childProcess.spawnSync(process.execPath, ["-e", ""]).pid;
+    hold(String(dead));
+    const release = acquireLock(f.root, dir);
+    assert.equal(readFileSync(file, "utf8"), String(process.pid));
+    assert.throws(() => acquireLock(f.root, dir), /Another setup/, "The recovered lock is exclusive");
+    release();
+    assert.deepEqual(readdirSync(dir), []);
+    hold(String(process.ppid));
+    assert.throws(() => acquireLock(f.root, dir), /Another setup/, "A live process keeps its lock");
+    assert.equal(readFileSync(file, "utf8"), String(process.ppid));
+    hold("");
+    assert.throws(() => acquireLock(f.root, dir), /Another setup/, "A new empty lock may still be in progress");
+    hold("", 120000);
+    acquireLock(f.root, dir)();
+    // Only one of two recoveries may proceed.
+    hold(String(dead));
+    writeFileSync(file + ".recover", String(process.ppid));
+    assert.throws(() => acquireLock(f.root, dir), /Another setup/);
+    assert.equal(readFileSync(file, "utf8"), String(dead));
+});
+
+test("a failed first download never takes the managed name", t => {
+    const f = fixture(t), parent = join(f.root, "clients"), root = join(parent, "Vencord");
+    const git = target => mkdirSync(join(target, ".git"), { recursive: true });
+    const config = { SW_DISCORD: f.location, SW_CLIENT: "Vencord", SW_DETECT: "1" };
+    assert.throws(() => clone("Vencord", root, (name, target) => { git(target); throw Error("fetch failed"); }), /fetch failed/);
+    assert.deepEqual(readdirSync(parent), []);
+    assert.equal(plan(config, parent).action, "install");
+    // v1.3.3 left this folder behind and then refused to continue.
+    git(root);
+    assert.ok(unfinishedClone(root));
+    assert.equal(plan(config, parent).action, "install");
+    assert.equal(newCheckout("Vencord", parent), root);
+    const complete = (name, target) => { git(target); writeFileSync(join(target, "package.json"), "{}"); };
+    assert.equal(clone("Vencord", root, complete), root);
+    assert.ok(existsSync(join(root, "package.json")));
+    const [old] = readdirSync(parent).filter(item => item.startsWith("."));
+    assert.match(old, /^\.sw-unfinished-Vencord-/);
+    assert.ok(existsSync(join(parent, old, ".git")));
+    assert.ok(!unfinishedClone(root));
+    assert.match(newCheckout("Vencord", parent), /Vencord-\d+$/);
+    // Anything besides Git data still needs the user's decision.
+    rmSync(join(root, "package.json"));
+    writeFileSync(join(root, "notes.txt"), "mine");
+    assert.throws(() => plan(config, parent), /incomplete or linked/);
+});
+
+if (process.platform === "win32") test("a briefly open file does not discard a finished folder", t => {
+    const f = fixture(t), from = join(f.root, "from"), to = join(f.root, "to");
+    mkdirSync(from);
+    writeFileSync(join(from, "file.txt"), "new");
+    const ready = join(f.root, "ready");
+    const holder = childProcess.spawn(process.execPath, ["-e",
+        `const fs=require("fs");fs.openSync(${JSON.stringify(join(from, "file.txt"))},"r");fs.writeFileSync(${JSON.stringify(ready)},"");setTimeout(()=>{},1200)`]);
+    t.after(() => holder.kill());
+    while (!existsSync(ready)) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 20);
+    assert.throws(() => renameSync(from, to), { code: "EPERM" });
+    moveFolder(from, to);
+    assert.equal(readFileSync(join(to, "file.txt"), "utf8"), "new");
+    const start = Date.now();
+    mkdirSync(from);
+    assert.throws(() => moveFolder(from, to));
+    assert.ok(Date.now() - start < 1000, "A real collision fails immediately");
+});
+
+// Run the worker as the launcher does, with an isolated profile.
+function runWorker(f, env) {
+    const home = join(f.root, "Test User");
+    mkdirSync(home, { recursive: true });
+    return childProcess.spawnSync(process.execPath, [fileURLToPath(new URL("./worker.mjs", import.meta.url))], {
+        env: { ...process.env, HOME: home, LOCALAPPDATA: home, SW_ACTION: "auto", SW_REVIEW: "0", SW_DETECT: "0",
+            SW_SOURCE: "", SW_RUNNING: "[]", SW_DISCORD: f.location, SW_CLIENT: "Vencord", ...env },
+        encoding: "utf8", timeout: 30000
+    });
+}
+test("setup without Node.js asks for a rescan when Discord uses the other client", t => {
+    const f = fixture(t, "Equicord");
+    f.point();
+    const before = readFileSync(f.file, "utf8");
+    const result = runWorker(f, { SW_PLAN: "prepare" });
+    assert.equal(result.status, 1);
+    assert.match(result.stderr, /Discord is using Equicord/);
+    assert.match(result.stderr, /Next step: Click Rescan/);
+    assert.doesNotMatch(result.stdout + result.stderr, /Remove it|SWPHASE\|download/);
+    assert.equal(readFileSync(f.file, "utf8"), before);
+});
+if (process.platform === "win32") test("setup checks real Discord folder permissions before downloading", t => {
+    const f = fixture(t);
+    const account = process.env.USERDOMAIN + "\\" + process.env.USERNAME;
+    const acl = (...args) => execFileSync("icacls.exe", [f.resources, ...args], { stdio: "ignore" });
+    acl("/deny", account + ":(WD)");
+    t.after(() => { if (existsSync(f.resources)) acl("/remove:d", account); });
+    fs.accessSync(f.resources, fs.constants.W_OK);
+    const result = runWorker(f, { SW_PLAN: "install" });
+    acl("/remove:d", account);
+    assert.equal(result.status, 1);
+    assert.match(result.stderr, /SWHELP\|permission/);
+    assert.doesNotMatch(result.stdout, /SWPHASE\|download/);
+    assert.deepEqual(readdirSync(f.resources), ["app.asar"]);
 });
 
 test("a reclassified preview stays retired and a no-op rebuild fails", {skip:!preview}, t => {
@@ -2226,7 +2358,7 @@ if (process.platform === "win32") {
         const original = readFileSync(renderer);
         const wrapper = join(source, "scripts/runInstaller.mjs");
         const run = () => childProcess.spawnSync(process.env.ComSpec,
-            ["/d","/c","Setup.cmd","--desktop"],
+            ["/d","/c",".\\Setup.cmd","--desktop"],
             { cwd:fileURLToPath(new URL("../",import.meta.url)), env, encoding:"utf8", timeout:30000 });
         writeFileSync(wrapper, "process.exitCode=1;");
         const stopped = run();
@@ -2248,7 +2380,7 @@ if (process.platform === "win32") {
         f.copy();
         const env = desktopEnv(f, "link");
         const cmd=process.env.ComSpec;
-        const args=["/d","/c","Setup.cmd","--desktop"];
+        const args=["/d","/c",".\\Setup.cmd","--desktop"];
         const run=()=>execFileSync(cmd,args,{cwd:fileURLToPath(new URL("../",import.meta.url)),env,
             stdio:"pipe",encoding:"utf8",timeout:30000});
         const phases = text => [...text.matchAll(/^SWPHASE\|(\w+)\s*$/gm)].map(m => m[1]);
