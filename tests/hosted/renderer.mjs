@@ -1,7 +1,7 @@
 import plugin from "clientPlugin";
 import { share, windowKey } from "../fictional.mjs";
-import { call, connect, dismiss, errors, model, stopVideo, view, windows } from "./host.mjs";
-import { checkMix, checkShare, originalGains } from "./contract.mjs";
+import { call, connect, dismiss, errors, feedTicks, model, stopVideo, view, windows } from "./host.mjs";
+import { checkMix, checkShare, longestStall, originalGains } from "./contract.mjs";
 
 const { state, states, rtc, engine } = call;
 const stream = windowKey(share("11")), camera = windowKey("11");
@@ -163,6 +163,121 @@ export { dismiss };
 export async function reopen() {
     windows.get(camera).doc.querySelector(".vc-sw-launch").click();
     await until(() => document.querySelector("#vc-stream-windows-manager"), "Manager did not reopen");
+}
+
+const participant = key => key.slice(windowKey("").length);
+const title = key => {
+    const id = participant(key);
+    return id.startsWith("guild:") ? "Stream " + id.split(":").at(-1) : "Camera " + id;
+};
+// Time the frames each popout presents against the frames its feed drew.
+// Capturing a page would keep a covered window painting and hide a freeze.
+export async function playback(ms, keys = [...windows.keys()]) {
+    let active = true;
+    const videos = keys.map(key => {
+        const { doc } = windows.get(key), video = doc.querySelector("video"), presented = [];
+        const seen = { key, presented, doc, hidden: doc.hidden };
+        seen.check = () => { seen.hidden ||= doc.hidden; };
+        doc.addEventListener("visibilitychange", seen.check);
+        const next = () => video.requestVideoFrameCallback(() => {
+            if (!active) return;
+            presented.push(performance.now());
+            next();
+        });
+        next();
+        return seen;
+    });
+    const start = performance.now();
+    await wait(ms);
+    active = false;
+    const end = performance.now();
+    return videos.map(seen => {
+        const { key, presented, doc, check, hidden } = seen;
+        doc.removeEventListener("visibilitychange", check);
+        return { name: title(key), hidden, ...longestStall(start, end, presented, feedTicks(participant(key))) };
+    });
+}
+// Hold one picture while its feed continues. The monitor must report it.
+export async function freeze(key, ms) {
+    const video = windows.get(key).doc.querySelector("video");
+    await wait(400);
+    video.pause();
+    await wait(ms);
+    await video.play();
+}
+
+const cardButton = (label, key) => {
+    const root = card(title(key));
+    return root && button(label, root);
+};
+// Use one card at a time so a group action cannot repair a neighbour.
+export async function returnCard(key) {
+    await until(() => cardButton("Return", key), "No Return for " + title(key));
+    cardButton("Return", key).click();
+    await until(() => !windows.has(key) && !call.popped.has(participant(key)), title(key) + " did not return");
+    await until(() => cardButton("Pop out", key), title(key) + " left the call after Return");
+}
+export async function openCard(key) {
+    await until(() => cardButton("Pop out", key), "No Pop out for " + title(key));
+    cardButton("Pop out", key).click();
+    await until(() => windows.get(key)?.doc.querySelector(".vc-sw-launch") && cardButton("Return", key),
+        title(key) + " did not reopen");
+    await until(() => windows.get(key).doc.querySelector("video").readyState >= 2, title(key) + " showed no video");
+}
+export const remember = value => model.changeSetting("remember", value);
+export async function unpinCard(key) {
+    cardButton("Unpin", key).click();
+    await until(() => cardButton("Pin", key), title(key) + " did not unpin");
+}
+export async function pinCard(key) {
+    cardButton("Pin", key).click();
+    await until(() => cardButton("Unpin", key), title(key) + " did not pin");
+}
+
+// Leave only cameras in the call. Nothing here may start watching a share.
+export async function cameraCall() {
+    await click("Return all");
+    await until(() => windows.size === 0 && !call.popped.size, "Return all left a popout");
+    states.delete("11");
+    state.cameras = ["11", "12", "13"];
+    view();
+    rtc.emit();
+    await until(() => !card() && ["11", "12", "13"].every(id => card("Camera " + id)), "Camera-only call missing");
+    if (document.querySelectorAll("main .vc-sw-launch").length !== 3) throw Error("Missing a camera launcher in the call");
+    if (["11", "12", "13"].some(id => card("Camera " + id).querySelector('input[type="range"]')))
+        throw Error("A camera offered stream volume");
+    return ["11", "12", "13"].map(windowKey);
+}
+// The owner switches the camera off. Discord closes that popout itself.
+export async function cameraOff(key) {
+    const id = participant(key);
+    state.cameras = state.cameras.filter(x => x !== id);
+    windows.get(key).w.close();
+    windows.delete(key);
+    call.popped.delete(id);
+    view();
+    call.popouts.emit();
+    rtc.emit();
+    await until(() => !card(title(key)), title(key) + " kept its card after switching off");
+}
+export async function cameraOn(key) {
+    state.cameras = [...state.cameras, participant(key)].sort();
+    view();
+    rtc.emit();
+    await until(() => cardButton("Pop out", key), title(key) + " did not come back");
+}
+export async function restorePair() {
+    await click("Return all");
+    await until(() => windows.size === 0 && !call.popped.size, "Return all left a camera");
+    if (!["11", "12", "13"].every(id => card("Camera " + id))) throw Error("Return all ended a camera");
+    states.set("11", "ACTIVE");
+    state.cameras = ["11"];
+    view();
+    rtc.emit();
+    await until(() => card() && card("Camera 11") && !card("Camera 12"), "Share and camera did not come back");
+    await click("Pop out all");
+    await until(() => windows.size === 2 && [...windows.values()].every(w =>
+        w.doc.querySelector(".vc-sw-launch")), "Missing launchers before shutdown");
 }
 
 // An offline signal path exercises connection gain without audio output.

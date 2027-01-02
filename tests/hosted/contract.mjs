@@ -31,14 +31,49 @@ export async function checkMix(engine, meter, solo) {
         throw Error("Unexpected write outside watched streams");
 }
 
+// A frozen video holds one picture while its feed keeps producing new ones.
+// Compare both clocks so a blocked call page is reported as its own fault.
+export const stallLimit = 300;
+export function longestStall(start, end, presented, produced) {
+    const inside = list => list.filter(t => t > start && t < end);
+    const widest = list => {
+        const times = [start, ...inside(list), end];
+        let from = start, gap = 0;
+        for (let i = 1; i < times.length; i++) if (times[i] - times[i - 1] > gap) {
+            from = times[i - 1];
+            gap = times[i] - from;
+        }
+        return { from, gap };
+    };
+    const { from, gap } = widest(presented);
+    return {
+        frames: inside(presented).length, stall: Math.round(gap), feedStall: Math.round(widest(produced).gap),
+        missed: produced.filter(t => t > from && t < from + gap).length
+    };
+}
+
+export function checkPlayback(samples, stage, limit = stallLimit) {
+    if (!samples.length) throw Error("No videos measured during " + stage);
+    for (const { name, frames, stall, feedStall, missed, hidden } of samples) {
+        if (![frames, stall, feedStall, missed].every(Number.isFinite) || typeof hidden !== "boolean")
+            throw Error("Invalid playback sample for " + name);
+        // Discord stops all incoming video 30 seconds after Chromium reports its
+        // main window and every call popout hidden. Catch the report itself.
+        if (hidden) throw Error(name + " was reported hidden while open during " + stage);
+        if (feedStall > limit) throw Error("Call page stalled for " + feedStall + " ms during " + stage);
+        if (!frames || stall > limit)
+            throw Error(name + " froze for " + stall + " ms during " + stage + " while its feed sent " + missed + " frames");
+    }
+}
+
 // Keep the baseline independent of the observed TAP counts so a missing
 // group of tests cannot qualify two equally incomplete runs.
-const minimumCalls = 763;
+const minimumCalls = 924;
 export const frameStyles = ["framed", "frameless", "thin", "transparent"];
 
 export function verifyRuns(runs) {
     if (runs.length !== 2) throw Error("Two fresh runs required");
-    const required = ["preflight", "video", "controls", "snapping", "priority", "tile", "fullscreen", "fresh-split", "restore-split", "card-reopen", "layout-playback", "cleanup"];
+    const required = ["preflight", "video", "controls", "snapping", "priority", "tile", "fullscreen", "fresh-split", "restore-split", "card-reopen", "freeze-control", "layout-playback", "reopen-each", "covered-pin", "camera-call", "cleanup"];
     for (const [index, run] of runs.entries()) {
         if (run.attempt !== index + 1 || run.error || run.desktop !== "passed" || run.windows !== frameStyles.length ||
             !Number.isInteger(run.calls) || run.calls < minimumCalls || !Array.isArray(run.checks) ||
@@ -86,6 +121,19 @@ export async function waitForSample(sample, accepts, label, delay) {
         await delay(80);
     }
     throw Error("Desktop unavailable: " + label + " (" + reason + ")");
+}
+
+// Every cell must lie inside the work area, touch its neighbors and leave no gap.
+export function verifyGrid(area, cells) {
+    for (const [i, a] of cells.entries()) {
+        if (a.x < area.x || a.y < area.y || a.x + a.width > area.x + area.width || a.y + a.height > area.y + area.height)
+            throw Error("Grid extends past the work area: " + JSON.stringify(cells));
+        for (const b of cells.slice(i + 1))
+            if (a.x + a.width > b.x && b.x + b.width > a.x && a.y + a.height > b.y && b.y + b.height > a.y)
+                throw Error("Overlapping grid cells: " + JSON.stringify(cells));
+    }
+    if (!cells.length || cells.reduce((sum, a) => sum + a.width * a.height, 0) !== area.width * area.height)
+        throw Error("Incomplete grid: " + JSON.stringify(cells));
 }
 
 // For two 16:9 videos the larger fit switches orientation at 16:9.

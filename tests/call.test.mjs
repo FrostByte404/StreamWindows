@@ -8617,3 +8617,255 @@ test("simulated call · tiled playback shares each position read with its size c
         }
     }
 });
+
+// Three frameless popouts on the primary with Discord on a display to the left.
+// Each reopened window reuses its previous Chromium origin as its native origin,
+// so a missed correction moves it eight DIP left.
+async function reopenCall(t, { shares = ["11"], cameras = ["11", "12"], scale = 1, remember = false, opening = "clamped" } = {}) {
+    const c = await call(t, { shares, cameras });
+    const ids = [...shares.map(share), ...cameras];
+    const primary = display(70, 0, 0, scale === 1 ? [2560, 1392] : [3841, 2101], scale);
+    const left = display(71, -2560, -123, [2560, 1392], 1);
+    c.displays.splice(0, c.displays.length, primary, left);
+    c.state.destination = primary;
+    Object.assign(c.desk.main, { screenX: -2560, screenY: -123, outerWidth: 2560, outerHeight: 1392 });
+    Object.defineProperties(c.desk.main.screen, {
+        availLeft: { configurable: true, value: -2560 }, availTop: { configurable: true, value: -123 }
+    });
+    c.settings({ autoTile: false, remember, aspect: false, snap: false });
+    c.click("Find displays");
+    await c.advance(950);
+
+    const origins = new Map(), create = c.desk.open, area = primary.workArea;
+    c.desk.open = (key, destination) => {
+        const win = create(key, destination), set = win.setBounds;
+        let rect, size;
+        const publish = () => Object.assign(win.w, {
+            screenX: rect.x - 8, screenY: rect.y, outerWidth: rect.width + 16, outerHeight: rect.height + 8
+        });
+        win.getBounds = () => ({ ...rect });
+        win.getContentBounds = win.getBounds;
+        win.setBounds = next => {
+            rect = { ...next };
+            set(next);
+            publish();
+        };
+        // A renderer move forwards the invisible margins to Electron.
+        win.w.resizeTo = (width, height) => {
+            size = { width, height };
+            Object.assign(win.w, { outerWidth: width, outerHeight: height });
+        };
+        win.w.moveTo = (x, y) => {
+            const width = Math.min(area.width, size ? size.width + 16 : win.w.outerWidth);
+            const height = Math.min(area.height, size ? size.height + 8 : win.w.outerHeight);
+            size = undefined;
+            Object.assign(win.w, { screenX: x, screenY: y });
+            queueMicrotask(() => win.setBounds({ x: Math.min(x, area.width - width), y: Math.min(y, area.height - height), width, height }));
+        };
+        const prior = origins.get(key);
+        if (!prior) win.setBounds({ x: 80, y: 80, width: 680, height: 400 });
+        else {
+            const centered = opening !== "clamped";
+            const { width, height } = centered ? { width: 520, height: 340 } : prior;
+            win.setBounds(centered ? { x: (area.width - width) >> 1, y: (area.height - height) >> 1, width, height } : prior);
+            // The opener on the left briefly clamps the requested frame against x=0.
+            Object.assign(win.w, { screenX: -width, screenY: prior.y, outerWidth: width, outerHeight: height });
+            win.w.setTimeout(publish, { clamped: 40, centered: 0, "centered late": 250 }[opening]);
+        }
+        return win;
+    };
+    // Compare the painted rectangle of every window, not just the one that moved.
+    const frames = () => Object.fromEntries(ids.filter(id => c.pop(id)).map(id => {
+        const { x, y, width, height } = painted(c.pop(id).getBounds());
+        return [id, { left: x, top: y, right: x + width, bottom: y + height, pinned: c.pop(id).pinned }];
+    }));
+    async function giveBack(id) {
+        const win = c.pop(id);
+        origins.set(windowKey(id), { ...win.getBounds(), x: win.w.screenX });
+        c.click("Return", c.card(id));
+        await c.advance(800);
+        assert.ok(win.isDestroyed() && !c.popped.has(id));
+        assert.ok(launcher(c.inline(id)), "The returned video stays in the call");
+    }
+    return { c, ids, frames, giveBack, area };
+}
+
+const without = (frames, id) => Object.fromEntries(Object.entries(frames).filter(([key]) => key !== id));
+const edges = (left, top, right, bottom, pinned = false) => ({ left, top, right, bottom, pinned });
+// Two cells above one full-width cell.
+function threeEdges(ids, { width, height }) {
+    const middle = Math.round(width / 2), half = Math.round(height / 2);
+    return { [ids[0]]: edges(0, 0, middle, half), [ids[1]]: edges(middle, 0, width, half), [ids[2]]: edges(0, half, width, height) };
+}
+
+for (const [via, remember, scale, opening] of [
+    ["card", false, 1, "clamped"], ["card", false, 1.5, "clamped"],
+    ["card", true, 1, "centered late"], ["card", true, 1.5, "clamped"],
+    ["shortcut", false, 1.5, "clamped"], ["shortcut", true, 1, "clamped"], ["shortcut", true, 1.5, "centered"]
+]) test(`simulated call · one share and two cameras return and reopen one at a time via ${via}, Remember=${remember}, scale=${scale}, ${opening}`, async t => {
+    const { c, ids, frames, giveBack, area } = await reopenCall(t, { remember, scale, opening });
+    c.click("Pop out all");
+    await c.advance(1800);
+    c.click("Tile windows");
+    await c.advance(6400);
+    const expected = threeEdges(ids, area);
+    assert.deepEqual(frames(), expected);
+    for (const [cycle, order] of [[0, 1, 2], [2, 0, 1], [1, 2, 0]].entries()) for (const index of order) {
+        const id = ids[index], step = `${id} in cycle ${cycle + 1}`;
+        await giveBack(id);
+        assert.deepEqual(frames(), without(expected, id), "Returned " + step);
+        if (via === "card") c.click("Pop out", c.card(id));
+        else {
+            c.close();
+            assert.ok(c.key("KeyP"));
+        }
+        await c.advance(6400);
+        assert.deepEqual(frames(), expected, "Reopened " + step);
+        if (via === "shortcut") assert.ok(c.key("KeyM"));
+    }
+});
+
+for (const opening of ["clamped", "centered", "centered late"]) test("simulated call · a moved camera keeps its remembered position when reopened alone, " + opening, async t => {
+    const { c, ids, frames, giveBack } = await reopenCall(t, { remember: true, opening });
+    c.click("Pop out all");
+    await c.advance(1800);
+    c.click("Tile windows");
+    await c.advance(6400);
+    const moved = ids[2];
+    c.pop(moved).setBounds({ x: 301, y: 97, width: 640, height: 360 });
+    await c.advance(3000);
+    const expected = frames();
+    assert.deepEqual(expected[moved], edges(300, 97, 942, 458));
+    for (const id of [moved, ids[0], moved, ids[1], moved]) {
+        await giveBack(id);
+        assert.deepEqual(frames(), without(expected, id), "Returned " + id);
+        c.click("Pop out", c.card(id));
+        await c.advance(6400);
+        assert.deepEqual(frames(), expected, "Reopened " + id);
+    }
+});
+
+for (const count of [2, 3]) test(`simulated call · ${count} cameras without a watched share open, tile and return individually`, async t => {
+    const { c, ids, frames, giveBack, area } = await reopenCall(t, { shares: [], cameras: three.slice(0, count) });
+    // Somebody is sharing, but the user has not chosen to watch.
+    c.states.set("14", null);
+    c.change();
+    for (const [i, id] of ids.entries()) {
+        c.click("Pop out", c.card(id));
+        await c.advance(1200);
+        assert.equal(c.windows.size, i + 1, "Only the chosen camera opens");
+    }
+    c.click("Tile windows");
+    await c.advance(6400);
+    c.click("Pin", c.card(ids[1]));
+    await c.advance(700);
+    let expected = count === 3 ? threeEdges(ids, area)
+        : { [ids[0]]: edges(0, 0, 1280, 1392), [ids[1]]: edges(1280, 0, 2560, 1392) };
+    expected[ids[1]].pinned = true;
+    assert.deepEqual(frames(), expected);
+    for (const id of ids) {
+        await giveBack(id);
+        expected = without(expected, id);
+        await c.advance(3000);
+        assert.deepEqual(frames(), expected, "Returned " + id);
+        counts(c, { streams: 0, cameras: count, windows: Object.keys(expected).length });
+        assert.ok(c.card(id));
+    }
+    assert.deepEqual(c.engine.writes, []);
+});
+
+for (const closes of [true, false]) test("simulated call · a camera turned off and on leaves the other popouts alone, Discord closes it=" + closes, async t => {
+    const { c, ids, frames, area } = await reopenCall(t);
+    c.click("Pop out all");
+    await c.advance(1800);
+    c.click("Tile windows");
+    await c.advance(6400);
+    const [, off, other] = ids;
+    c.click("Pin", c.card(other));
+    await c.advance(700);
+    const expected = threeEdges(ids, area);
+    expected[other].pinned = true;
+    assert.deepEqual(frames(), expected);
+    const windows = new Map(c.windows), win = c.pop(off);
+    c.state.cameras = [other];
+    if (closes) {
+        win.w.closed = true;
+        win.emit("closed");
+        c.windows.delete(windowKey(off));
+        c.popped.delete(off);
+    }
+    c.change();
+    await c.advance(6200);
+    assert.throws(() => c.card(off), /Missing card/);
+    const remaining = closes ? without(expected, off) : expected;
+    assert.deepEqual(frames(), remaining, "Camera off");
+    counts(c, { streams: 1, cameras: 1 });
+    c.state.cameras = [off, other];
+    c.change();
+    await c.advance(6200);
+    assert.deepEqual(frames(), remaining, "Camera on");
+    for (const [key, live] of c.windows) assert.equal(live, windows.get(key), "No replacement window");
+    counts(c, { opening: 0, cameras: 2, windows: closes ? 2 : 3, popoutButtons: closes ? 2 : 3 });
+    if (closes) {
+        assert.ok(launcher(c.inline(off)));
+        c.click("Pop out", c.card(off));
+        await c.advance(1800);
+        assert.equal(c.windows.size, 3);
+        assert.deepEqual(without(frames(), off), remaining);
+    }
+});
+
+for (const pinned of [camera, screen]) for (const first of [camera, screen])
+    test(`simulated call · opposite default pins survive individual reopens, ${pinned === camera ? "camera" : "share"} pinned, ${first === camera ? "camera" : "share"} first`, async t => {
+        const { c, ids, frames, giveBack } = await reopenCall(t, { cameras: [camera] });
+        c.click("Pop out all");
+        await c.advance(1800);
+        c.pop(screen).setBounds({ x: 201, y: 120, width: 900, height: 600 });
+        c.pop(camera).setBounds({ x: 1301, y: 240, width: 640, height: 360 });
+        await c.advance(1800);
+        c.click("Pin", c.card(pinned));
+        await c.advance(700);
+        for (const id of ids) c.click("Set default", c.card(id));
+        const expected = { [screen]: edges(200, 120, 1102, 721, pinned === screen), [camera]: edges(1300, 240, 1942, 601, pinned === camera) };
+        assert.deepEqual(frames(), expected);
+        for (const id of [first, first === camera ? screen : camera, first]) {
+            await giveBack(id);
+            assert.deepEqual(frames(), without(expected, id), "Returned " + id);
+            c.click("Pop out", c.card(id));
+            await c.advance(6400);
+            assert.deepEqual(frames(), expected, "Reopened " + id);
+        }
+    });
+
+for (const again of ["shortcut", "cancel"]) test("simulated call · a second reopen while the camera is still opening, " + again, async t => {
+    const { c, ids, frames, giveBack, area } = await reopenCall(t);
+    c.click("Pop out all");
+    await c.advance(1800);
+    c.click("Tile windows");
+    await c.advance(6400);
+    const expected = threeEdges(ids, area), id = ids[1];
+    for (let cycle = 1; cycle <= 2; cycle++) {
+        await giveBack(id);
+        const opened = c.desk.opened.length, requests = t.mock.method(c.popped, "add");
+        c.state.openDelay = 900;
+        c.click("Pop out", c.card(id));
+        await c.advance(400);
+        counts(c, { opening: 1 });
+        if (again === "cancel") {
+            c.click("Cancel", c.card(id));
+            c.click("Pop out", c.card(id));
+        } else {
+            c.close();
+            assert.ok(c.key("KeyP"));
+            assert.ok(c.key("KeyM"));
+        }
+        counts(c, { opening: 1 });
+        await c.advance(7200);
+        c.state.openDelay = 0;
+        assert.equal(c.desk.opened.length, opened + 1, "One new window");
+        assert.equal(requests.mock.callCount(), again === "cancel" ? 2 : 1, "No duplicate request to Discord");
+        requests.mock.restore();
+        counts(c, { opening: 0, windows: 3 });
+        assert.deepEqual(frames(), expected, "Reopened in cycle " + cycle);
+    }
+});
