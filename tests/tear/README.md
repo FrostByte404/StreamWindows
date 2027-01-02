@@ -4,14 +4,28 @@ These small [Tear](https://raw.githubusercontent.com/anomalyco/tear/dev/skills/t
 
 ## Run on Windows x64
 
-From this directory, with Node 24 and npm available, install the pinned test dependencies once and run the eight models. The npm script puts the local Bun binary on PATH for Tear.
+From this directory, with Node 24 and npm available, install the pinned test dependencies once and run the ten models. The npm script puts the local Bun binary on PATH for Tear.
 
 ```powershell
 npm ci --ignore-scripts
 npm run test:tear -- --runs 200 --seed 42
 ```
 
-All eight models should pass. For a longer search, run `npm run test:tear -- --runs 1000 --max-steps 20 --seed 2137`. The two additional regressions reproduced on `329d168`. The original unpatched revisions `03ae537` and `f41aa22` failed three models with seed 42. The cases below describe the original failures. The earlier replays for the original seven models should exit 0, including the five-step case found while testing the fix.
+All ten models should pass. For a longer search, run `npm run test:tear -- --runs 1000 --max-steps 20 --seed 2137`. The two additional regressions reproduced on `329d168`. The original unpatched revisions `03ae537` and `f41aa22` failed three models with seed 42. The cases below describe the original failures. The earlier replays for the original seven models should exit 0, including the five-step case found while testing the fix.
+
+## Tiling and unassigned windows
+
+[split-reopen.tear.ts](split-reopen.tear.ts) reopens individual cards with **Remember each call** off and a third camera outside a remembered split with it on. Both shifted eight pixels per reopen on `4e193f2`. The model varies the delay before creation and before Chromium publishes a position. It also checks that a manual eight-pixel drag survives. After a manual drag the extra camera must retain its size and position through both a reused origin and a centered default opening.
+
+[playback.tear.ts](playback.tear.ts) switches among Tile, Side by side, Settings and store updates. It checks that all three fictional video elements stay mounted, placement writes stop and visible previews continue sampling within their frame budgets. Settings must suspend preview draws. The last replay below also caught a deliberately blocked third preview. Use the Windows simulator for Chromium output and a live call for actual playback timing.
+
+```powershell
+npm run test:tear -- split-reopen.tear.ts --replay tpbt1_VFBCVAEBsxiADk5zZUMDAAECAAAAAAAAAQAAAAAAAAMAAAAAF5x7mg --twice
+npm run test:tear -- split-reopen.tear.ts --replay tpbt1_VFBCVAEBsxiADk5zZUMDAAACAAAAAAAAAQAAAAAAAAMAAAAAIN-MJw --twice
+npm run test:tear -- split-reopen.tear.ts --replay tpbt1_VFBCVAEBF5wjsGWDy3sDAAACAAAAAAAAAQAAAAAAAwUAAAAAFjt3mg --twice
+npm run test:tear -- split-reopen.tear.ts --replay tpbt1_VFBCVAEBKF0RD4F5daIDAAECAAAAAAAAAQAAAAAAAgYAAAAA5ykmbA --twice
+npm run test:tear -- playback.tear.ts --replay tpbt1_VFBCVAEBKF0RD4F5daIBAAAEAAAAAJPlWsg --twice
+```
 
 ## Remembered split on reopening
 
@@ -37,7 +51,7 @@ npm run test:remember -- --test remember-split --replay tpbt1_VFBCVAEDAAAAAAAAAC
 
 ## Live event replays for b4a6cb5
 
-The standard suite above runs eight default models. Also run the following command when changing Solo or window placement. It selects two additional scenarios in the same hosts. Both reproduced on `b4a6cb5`. The capture suite and all four individual replays below should now pass.
+The standard suite above runs ten default models. Also run the following command when changing Solo or window placement. It selects two additional scenarios in the same hosts. Both reproduced on `b4a6cb5`. The capture suite and all four individual replays below should now pass.
 
 ```powershell
 npm run test:captures -- --runs 20 --seed 42

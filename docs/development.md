@@ -148,6 +148,10 @@ Each client runs twice with fresh profiles. The [report checks](../tests/hosted/
 
 The `controls` check sends synthetic pointer events from both bottom corners and checks Chromium hit targets on the share and camera. The `fresh-split` and `restore-split` checks return and reopen a pair with **Remember each call** off and on. Six seconds after each reopen, the Windows compositor must report two exact halves before any corrective Tile command. With Remember off, the automatic grid may choose rows on a narrow display.
 
+The `card-reopen` check reuses the previous Chromium origin and native size. It opens each card separately twice with **Remember each call** off. The painted halves must stay in place without another Tile command.
+
+The `layout-playback` check samples a changing color patch in the fictional main call and in each Chromium popout after Tile, Side by side and a split reopen. It also verifies that one share and two cameras cover the work area without overlap and all three keep moving. This catches a stalled test feed. Live Discord frame pacing, physical display output and network quality require separate checks.
+
 The Electron mix scenario starts three shares at 44%, 100% and 137%. It checks each level before Solo, during Solo and after **Restore mix**. The Electron camera check stops before the next move of the share. Run [the simulated calls](#simulated-discord-calls) to check that a detached camera stays put when the share moves again.
 
 Treat this as source-level integration. The built client bundles are verified separately. Keep the [live checklist](../native/TESTING.md) for Discord API changes, actual subscriptions, codec and device behavior, physical drags and mixed-DPI displays.
@@ -271,6 +275,7 @@ The bare command skips tests when optional inputs are absent. For manual runs, p
 | `STREAMWINDOWS_TEST133B` | `b4a6cb5` | Second v1.3.3 Windows candidate (`1.3.3-rc2`), before the fixes for repeated Solo volume changes and delayed popout rendering |
 | `STREAMWINDOWS_TEST133C` | `d0c3bd0` | Third v1.3.3 Windows candidate (`1.3.3-rc3`), before the fix for restoring remembered splits |
 | `STREAMWINDOWS_TEST133D` | `da8deba` | Fourth v1.3.3 Windows candidate (`1.3.3-rc4`), before the fix for drift on repeated split restores |
+| `STREAMWINDOWS_TEST133E` | `4e193f2` | Fifth v1.3.3 Windows candidate (`1.3.3-rc5`), before the fixes for individual popout positions and scaled window borders |
 | `STREAMWINDOWS_PREVIEW` | `eb6b2df` | Original v1.1.1 test build |
 
 Tests simulate Discord stores, windows, React hooks, button presses and portals. They cannot verify compatibility with a live call.

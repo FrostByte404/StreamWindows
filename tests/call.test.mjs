@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { call, share, windowKey } from "./call.mjs";
 import { display } from "./desktop.mjs";
+import { splitCall } from "./tear/split-host.mjs";
 
 const screen = share("11"), camera = "11";
 const three = ["11", "12", "13"];
@@ -216,9 +217,12 @@ test("simulated call · popout readings track the video, not window size, and fo
     await c.advance(1000);
     assert.match(c.card(screen).textContent, /Screen share · Window \d+ × \d+/);
     assert.match(c.card(screen).textContent, /Video 1600 × 1200 · 24 FPS/);
+    const statsTitle = () => c.card(screen).querySelector(".vc-sw-stats").title;
+    assert.match(statsTitle(), /24 FPS.*average.*brief stalls/i);
     total = 3;
     await c.advance(1000);
     assert.doesNotMatch(c.card(screen).textContent, /24 FPS|-[0-9]+ FPS/);
+    assert.doesNotMatch(statsTitle(), /average/i);
     video.getVideoPlaybackQuality = () => { throw Error("No counter"); };
     await c.advance(1000);
     assert.match(c.card(screen).textContent, /1600 × 1200 · — FPS/);
@@ -1188,6 +1192,103 @@ async function startMove(t, width = 600, height = 400) {
     set(initial);
     await c.advance(900);
     return { c, win, set, initial };
+}
+
+for (const action of ["valid", "detach", "resubscribe", "navigate", "will-move", "will-resize", "move back", "minimize"])
+    test("Electron 44 · one opening correction per live popout · " + action, async t => {
+        const c = await call(t);
+        const { helper, parent } = c.desk;
+        const key = windowKey(screen);
+        const win = c.desk.open(key, c.displays[0]);
+        win.getContentBounds = win.getBounds;
+        const read = async () => (await helper.snapshot([key])).windows[0];
+        const { openingToken, display } = await read();
+        assert.ok(Number.isSafeInteger(openingToken));
+        const before = win.getBounds();
+        if (action === "detach" || action === "resubscribe") await helper.detach();
+        if (action === "resubscribe") await read();
+        if (action === "navigate") parent.emit("did-navigate");
+        if (action.startsWith("will-")) win.emit(action, {}, before);
+        if (action === "move back") {
+            win.setBounds({ ...before, x: before.x + 8 });
+            win.setBounds(before);
+        }
+        if (action === "minimize") win.minimized = true;
+        const writes = t.mock.method(win, "setBounds");
+        const correct = (margin, token = openingToken, target = display) =>
+            helper.restoreStreamWindowOrigin(key, win.id, target, token, margin);
+        if (action === "valid") {
+            await assert.rejects(helper.restoreStreamWindowOrigin(key, win.id + 1, display, openingToken, 8));
+            for (const margin of [-1, 0, 1.5, 17, "8", NaN]) assert.equal(await correct(margin), false);
+            assert.equal(await correct(8, openingToken + 1), false);
+            assert.equal(await correct(8, openingToken, display + 1), false);
+            assert.equal(await correct(8), true);
+            assert.deepEqual(win.getBounds(), { ...before, x: before.x + 8 });
+        }
+        assert.equal(await correct(8), false);
+        assert.equal(writes.mock.callCount(), Number(action === "valid"));
+    });
+
+for (const size of ["oversized", "ordinary"]) test("simulated call · frameless Move at 200% · " + size, async t => {
+    const c = await call(t);
+    const home = display(70, 0, 0, [2560, 1392], 1), right = display(71, 2560, 0, [2560, 1344], 2);
+    c.displays.splice(0, c.displays.length, home, right);
+    c.state.destination = home;
+    c.settings({ autoTile: false, snap: false, aspect: false });
+    await popAll(c);
+    const win = c.pop(screen);
+    framelessWindow(win, "electron44");
+    win.getContentBounds = win.getBounds;
+    const large = size === "oversized";
+    win.setBounds({ x: 28, y: 38, width: large ? 2280 : 820, height: large ? 1310 : 510 });
+    await c.advance(1600);
+    const writes = t.mock.method(win, "setBounds");
+    move(c, screen, 1);
+    await c.advance(6400);
+    assert.deepEqual(c.desk.moves, [{ destination: right.id, verified: true }]);
+    assert.equal(writes.mock.callCount(), 1);
+    // The visible resize border extends three DIP on the sides and bottom.
+    assert.deepEqual(win.getBounds(), large ? { x: 2563, y: 0, width: 1274, height: 669 }
+        : { x: 2790, y: 81, width: 820, height: 510 });
+});
+
+for (const change of ["disconnected", "unowned", "stale id", "rejected", "missing helper"]) {
+    test("simulated call · Move renderer fallback when " + change, async t => {
+        const { c, win, initial } = await startMove(t);
+        const renderer = t.mock.method(win.w, "moveTo");
+        if (change === "disconnected") c.displays.splice(1, 1);
+        if (change === "unowned") win.webContents.session = {};
+        if (change === "stale id") win.id++;
+        if (change === "rejected") c.desk.helper.move = async () => { throw Error("Rejected"); };
+        if (change === "missing helper") delete c.desk.helper.move;
+        move(c, screen, 1);
+        await c.advance(700);
+        if (change === "missing helper") {
+            assert.equal(renderer.mock.callCount(), 1);
+            assert.equal(win.w.screen.availLeft, -1463);
+        } else {
+            assert.equal(renderer.mock.callCount(), 0);
+            assert.deepEqual(win.getBounds(), initial);
+        }
+    });
+}
+
+for (const change of ["unowned", "disconnected", "fullscreen"]) {
+    test("simulated call · Move loses its target during verification · " + change, async t => {
+        const { c, win, initial } = await startMove(t);
+        const renderer = t.mock.method(win.w, "moveTo");
+        // Hold the old bounds so an unsafe renderer retry would be observable.
+        win.setBounds = () => {};
+        move(c, screen, 1);
+        await c.advance(50);
+        if (change === "unowned") win.webContents.session = {};
+        if (change === "disconnected") c.displays.splice(1, 1);
+        if (change === "fullscreen") win.full = true;
+        await c.advance(600);
+        assert.equal(c.desk.moves[0].verified, null);
+        assert.equal(renderer.mock.callCount(), 0);
+        assert.deepEqual(win.getBounds(), initial);
+    });
 }
 
 for (const kind of ["refused", "rounding", "center arrived"]) {
@@ -3582,6 +3683,88 @@ for (const [delay, scan, start] of [[40, 1, "origin"], [250, 1, "origin"], [250,
         assert.deepEqual(reopened, [expected, expected]);
     });
 }
+
+// Reuse the exact outer origin from each prior close, even for windows
+// outside the assigned split. A second reopen must not accumulate the margin.
+for (const remember of [false, true]) for (const drag of [false, true]) {
+    const workflow = remember ? "extra camera outside a remembered split" : "individual cards with Remember off";
+    test(`Electron 44 · split drift on reopen, ${workflow}, ${drag ? "drag" : "stable"}`, async t => {
+        const { frames, returnWindows, reopen } = await splitCall(t, remember);
+        const right = [1280, 0, 1280, 1392];
+        const expected = [[0, 0, 1280, 1392], right];
+        if (remember) expected.push(right);
+        assert.deepEqual(frames(), expected);
+
+        const reopened = [];
+        for (let i = 0; i < (drag ? 1 : 2); i++) {
+            await returnWindows();
+            await reopen(40, drag);
+            reopened.push(frames());
+        }
+        if (drag) assert.deepEqual(reopened[0].at(-1), [1264, 0, 1280, 1392], "Keep the manual eight-pixel move");
+        else assert.deepEqual(reopened, [expected, expected]);
+    });
+}
+
+for (const remember of [false, true]) test("Electron 44 · reuse the last origin with default opening dimensions, remember=" + remember, async t => {
+    const { frames, returnWindows, reopen } = await splitCall(t, remember);
+    const initial = frames();
+    for (let i = 0; i < 2; i++) {
+        await returnWindows();
+        await reopen(40, false, 0, true);
+        assert.deepEqual(frames(), initial);
+    }
+});
+
+for (const gesture of ["will-move", "will-resize", "move", "resize", "drag"])
+    test("Electron 44 · automatic template repair yields to " + gesture, async t => {
+        const { c, frames, returnWindows, reopen } = await splitCall(t, false);
+        await returnWindows();
+        let writes;
+        const api = c.desk.helper;
+        for (const method of ["split", "restoreStreamWindowOrigin"]) {
+            const apply = api[method];
+            api[method] = async (...args) => {
+                if (args[0] === windowKey(camera)) {
+                    // A gesture starts after the final snapshot, before the native write.
+                    const win = c.pop(camera);
+                    if (gesture === "drag") win.dragTo(1193, 0);
+                    else win.emit(gesture, {}, win.getBounds());
+                    writes = t.mock.method(win, "setBounds");
+                }
+                return apply(...args);
+            };
+        }
+        await reopen(40);
+        assert.ok(writes, "Reached automatic repair");
+        assert.equal(writes.mock.callCount(), 0);
+        assert.equal(frames()[1][0], gesture === "drag" ? 1192 : 1272);
+    });
+
+for (const centered of [false, true]) test("Electron 44 · remember the manually shifted extra camera, centered=" + centered, async t => {
+    const { frames, returnWindows, reopen } = await splitCall(t, true);
+    await returnWindows();
+    await reopen(40, true);
+    const moved = frames();
+    assert.equal(moved[2][0], 1264);
+    for (let i = 0; i < 2; i++) {
+        await returnWindows();
+        await reopen(40, false, 0, centered ? "centered" : false);
+        assert.deepEqual(frames(), moved);
+    }
+});
+
+for (const [open, publish] of [[50, 250], [0, 900]]) for (const drag of [false, true])
+    test(`Electron 44 · split callbacks open at ${open} ms, publish at ${publish} ms, drag=${drag}`, async t => {
+        const { frames, returnWindows, reopen } = await splitCall(t, false);
+        const original = frames();
+        for (let i = 0; i < (drag ? 1 : 2); i++) {
+            await returnWindows();
+            await reopen(publish, drag, open);
+            if (drag) assert.deepEqual(frames()[1], [1264, 0, 1280, 1392]);
+            else assert.deepEqual(frames(), original);
+        }
+    });
 
 for (const { remember = false, origin, delay = 250, clamped, priorDrift = 0, mixed = false } of [
     {}, { remember: true }, { remember: true, origin: true }, { remember: true, origin: true, delay: 40 },
@@ -8301,5 +8484,37 @@ test("simulated call · scaled rounding preserves the opaque edge until a real r
         stream.setBounds({ ...b, width: b.width + delta });
         await c.desk.helper.snapshot([key]);
         assert.equal(color, delta === 96 ? "#556677" : "#000000");
+    }
+});
+
+test("simulated call · tiled playback shares each position read with its size check", async t => {
+    const c = await call(t, { cameras: ["11", "12"] });
+    await popAll(c);
+    c.click("Tile windows");
+    c.close();
+    await c.advance(6000);
+    assert.equal(c.windows.size, 3);
+    const scans = t.mock.method(c.rtc, "getStreamParticipants");
+    const snapshots = t.mock.method(c.desk.helper, "snapshot");
+    const reads = [];
+    for (const win of c.windows.values()) {
+        const count = { screenX: 0, screenY: 0 };
+        for (const key of Object.keys(count)) {
+            const value = win.w[key];
+            Object.defineProperty(win.w, key, { configurable: true, get() { count[key]++; return value; } });
+        }
+        reads.push({ count, native: t.mock.method(win, "getBounds"), content: t.mock.method(win, "getContentBounds") });
+    }
+    await c.advance(3000);
+    assert.ok(scans.mock.callCount() >= 3);
+    // One sample for status, one for display tracking and one per desktop reply.
+    const limit = 2 * scans.mock.callCount() + snapshots.mock.callCount();
+    for (const { count, native, content } of reads) {
+        // The Electron fixture reads renderer properties to simulate both native rectangles.
+        count.screenY -= content.mock.callCount();
+        for (const axis of Object.keys(count)) {
+            const renderer = count[axis] - native.mock.callCount();
+            assert.ok(renderer <= limit, renderer + " " + axis + " reads, expected at most " + limit);
+        }
     }
 });

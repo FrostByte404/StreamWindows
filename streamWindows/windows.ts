@@ -45,19 +45,41 @@ function publishedFrame(state: WindowMeasurement, now: Area) {
 
 // Discord may reopen a frameless split at its old Chromium outer origin,
 // with the native size. Its painted border extends one DIP on three sides.
-function reusedSplit(state: WindowMeasurement, saved: Area) {
+function reusedSplit(state: WindowMeasurement) {
     const { area, observed } = state;
-    if (!area || state.splitBorder || !publishedFrame(state, observed)) return false;
+    if (!area || state.splitBorder || !publishedFrame(state, observed)) return;
     const side = area.left - observed.left;
-    return area.top === saved.top && area.width + 2 === saved.width && area.height + 1 === saved.height
-        && area.left === saved.left + 1 - side;
+    return { left: area.left + side - 1, top: area.top, width: area.width + 2, height: area.height + 1 };
+}
+
+// Require two native samples to agree on the exact one-margin offset.
+// A manual position needs a matching history entry. Without history only
+// the painted edges of a known template can establish the original slot.
+function shiftedOpening(w: Window, requested: Area, saved?: Area) {
+    const first = firstBounds.get(w)?.native, state = nativeWindows.get(w);
+    if (!first?.area || !state?.area || !state.screen || first === state || first.id !== state.id || first.screen !== state.screen
+        || !sameArea(first.area, state.area) || !sameArea(state.observed, rendererBounds(w))) return;
+    if (!openingPlaceholder(first.observed) && !sameArea(first.observed, state.observed)) return;
+    const { area, screen } = state;
+    const cell = reusedSplit(state);
+    if (!cell) return;
+    // At the primary origin, a clamped renderer can report window.open's
+    // default size while both native samples already show the restored size.
+    if (requested.top !== 0 && requested.top !== area.top) return;
+    if (saved && !sameArea(saved, { ...area, left: cell.left + 1 })) return;
+    // A gesture can retire the opening even before its bounds change.
+    if (state.openingToken == null || state.openingToken !== first.openingToken) return;
+    const target = templateSplit(screen, cell, !!desktop()?.dockCamera) ? cell : saved;
+    if (target && titleVisible(target, [screen]))
+        return { screen, state, target, margin: cell.left + 1 - area.left };
 }
 
 function confirmedOpener(w: Window, requested: Area, saved: Area) {
     const first = firstBounds.get(w)?.native, state = nativeWindows.get(w);
     if (!first?.area || !state?.area || first.id !== state.id || !sameArea(first.area, state.area)) return false;
     if (!sameArea(state.observed, rendererBounds(w))) return false;
-    if (first !== state && sameArea(first.observed, state.observed) && reusedSplit(state, saved)) return true;
+    const cell = reusedSplit(state);
+    if (cell && first !== state && sameArea(first.observed, state.observed) && sameArea(cell, saved)) return true;
     // Two matching native samples across publication also confirm a restored,
     // off-center frame. A covered renderer may stay provisional until placement.
     if (first !== state && openingPlaceholder(first.observed)) {
@@ -100,7 +122,7 @@ function centeredOpening(w: Window) {
         && (centered(frame.height) || centered(w.innerHeight));
 }
 
-type MeasurementMode = "layout" | "display" | "history" | "opener";
+type MeasurementMode = "layout" | "display" | "history" | "opener" | "reuse";
 
 // Chromium can publish its real frame after the first native snapshot.
 // Pair it with a fresh sample before deriving the invisible resize margins.
@@ -112,11 +134,24 @@ function refreshingFrame(w: Window, mode?: MeasurementMode) {
     if (mode === "layout" && !provisional(state.observed)) return false;
     const now = rendererBounds(w);
     const placeholder = openingPlaceholder(now) && !sameArea(now, state.area);
-    // For an opening frame, wait for a second sample instead of counting
-    // polls of the same in-flight request as separate measurements.
-    if (sameArea(now, state.observed) && (mode === "opener" ? firstBounds.get(w)?.native !== state : !placeholder)) return false;
+    // A covered popout can take longer to publish than the layout grace
+    // period. Wait within the opening deadline without repeating native IPC
+    // while the renderer still shows the same provisional rectangle.
+    if (mode === "reuse" && placeholder && sameArea(now, state.observed)) return true;
+    // Require two distinct samples, even if a native request spans several polls.
+    const sampled = mode === "opener" || mode === "reuse";
+    if (sameArea(now, state.observed) && (!sampled || firstBounds.get(w)?.native !== state)
+        && (mode === "opener" || !placeholder)) return false;
     void scanDesktop(true);
     return true;
+}
+
+// A late store entry may first be seen at mount or by the opening poll.
+function captureOpening(opening: Opening, w: Window) {
+    if (firstBounds.has(w)) return;
+    const { arrival } = opening;
+    if (arrival && (arrival.w !== w || arrival.doc !== liveDocument(w))) return;
+    firstBounds.set(w, { ...rendererBounds(w), repairOrigin: opening.repairOrigin });
 }
 
 function watchWindow(tile: Tile, w: Window) {
@@ -177,13 +212,43 @@ function watchWindow(tile: Tile, w: Window) {
         }, deviceStore()).catch(() => { written = false; trace("Window history save failed"); });
     };
     const closing = () => save(true);
+    const canRestore = () => alive && !tracked.get(tile.key)?.historyCancelled && !settings.store.autoTile;
+    const repairOpening = (saved?: Area) => {
+        if (!firstBounds.get(w)?.repairOrigin || !first || custom || friend || directed || !canRestore()
+            || !desktop()?.split || !openingPlaceholder(original) || sameArea(original, rendererBounds(window))) return;
+        restoringSplit = true;
+        const finish = () => { restoringSplit = false; };
+        afterFirstMeasurement([tile], ready => {
+            finish();
+            if (!canRestore() || !ready.length || focusView || displaced.has(w) || placements.has(w) || moves.has(w)) return;
+            // A centered default can replace a clamped placeholder before
+            // history resolves. Confirm both native samples before resizing.
+            const token = nativeWindows.get(w)?.openingToken;
+            if (saved && token != null && token === firstBounds.get(w)?.native?.openingToken
+                && centeredOpening(w) && confirmedOpener(w, original, saved)) {
+                const screen = monitors().find(s => titleVisible(saved, [s]));
+                if (screen) return void placeTile(w, saved, screen);
+            }
+            const opening = shiftedOpening(w, original, saved);
+            if (!opening) return;
+            const destination = currentDisplay(opening.screen);
+            if (!destination || !movable(w)) return;
+            const { state, margin } = opening;
+            const restore = desktop()?.restoreStreamWindowOrigin;
+            if (!restore || state.display == null || state.openingToken == null) return;
+            // A stale or rejected native correction must never fall through
+            // to moveTo, which would forward the invisible margins again.
+            placements.set(w, opening.target);
+            void restore(state.key, state.id, state.display, state.openingToken, margin).catch(() => trace("Opening correction declined"));
+        }, finish, "reuse");
+    };
     if (remember) {
-        const canRestore = () => alive && !tracked.get(tile.key)?.historyCancelled && !settings.store.autoTile;
         const restore = (layout?: Layout) => {
             if (!canRestore() || w.closed || fullScreen(w)) return;
             if (custom || !first || focusView?.originals.has(w)) return;
             const area = layout?.[tile.key];
-            if (!valid(area) || displaced.has(w) || placements.has(w) || moves.has(w)) return;
+            if (displaced.has(w) || placements.has(w) || moves.has(w)) return;
+            if (!valid(area)) return repairOpening();
             const unchanged = unchangedOpening(w, original);
             // A saved template is a painted rectangle. Restoring it through
             // resizeTo/moveTo would add Chromium's invisible margins twice.
@@ -207,10 +272,19 @@ function watchWindow(tile: Tile, w: Window) {
                 }, finish, confirmOpening ? "opener" : "history");
                 return;
             }
-            if (!unchanged) return;
+            const native = nativeWindows.get(w)?.area;
+            // A late Chromium publication can leave the clamped request
+            // unchanged even after Electron has exposed the shifted frame.
+            if (!unchanged || (native && openingPlaceholder(original) && native.width === area.width
+                && native.height === area.height && native.top === area.top && area.left > native.left
+                && area.left - native.left <= 16)) return repairOpening(area);
             if (activeDisplayList() && !titleVisible(area, monitors()))
                 moveToDisplay(w, workArea(window.screen));
-            else place(w, area);
+            else {
+                const target = api?.split && monitors().find(s => titleVisible(area, [s]));
+                if (target) placeTile(w, area, target);
+                else place(w, area);
+            }
         };
         readDevice<Layout>(db).then(layout => {
             initialLayout = layout;
@@ -226,7 +300,7 @@ function watchWindow(tile: Tile, w: Window) {
             resetPulse();
             w.addEventListener("beforeunload", closing);
         }).catch(() => trace("Window history read failed"));
-    }
+    } else repairOpening();
     const exitNative = (event: KeyboardEvent) => {
         if (event.key !== "Escape" || !nativeWindows.get(w)?.full || doc.fullscreenElement || !desktop()?.fullscreen) return;
         event.preventDefault();
@@ -403,7 +477,10 @@ export function trackWindows(tiles: Tile[]) {
         if (!doc) continue;
         // The previous window can still be closing under this same key.
         const opening = pending.get(t.key);
-        if (opening) opening.arrival ??= { w, doc };
+        if (opening) {
+            opening.arrival ??= { w, doc };
+            captureOpening(opening, w);
+        }
         if (!doc.getElementById("app-mount")) {
             recordArrival(t, w, doc);
             continue;
@@ -491,6 +568,13 @@ function observeCancellations() {
     }
 }
 export function onWindowChange() {
+    // The store can publish a new popout and its real origin within a
+    // single reconciliation interval. Capture the provisional frame now.
+    for (const opening of pending.values()) {
+        if (!opening.repairOrigin || opening.arrival) continue;
+        const w = getWindow(opening.tile);
+        if (w) captureOpening(opening, w);
+    }
     observeCancellations();
     scheduleSync();
 }
@@ -548,18 +632,18 @@ export function createOpener(pin = false, opened?: (tile: Tile, w: Window) => vo
         if (existing) return;
         cancelledOpens.delete(tile.key);
         stalePopouts.delete(tile.key);
-        const opening = { tile, hasPlan: !!slot };
+        const opening = { tile, hasPlan: !!slot, repairOrigin: !settings.store.autoTile && (!opened || settings.store.remember) };
         pending.set(tile.key, opening);
         try {
             dispatch("CHANNEL_RTC_POPOUT_PARTICIPANT", participant(tile));
             dispatch("CALL_TILE_POPOUT_WINDOW_OPEN", participant(tile));
-            if (opened || settings.store.remember) {
+            if (opened || !settings.store.autoTile) {
                 // Discord may populate the store on the next turn. Capture
                 // the opening frame before a drag can precede reconciliation.
                 const capture = () => {
                     if (pending.get(tile.key) !== opening) return;
                     const w = getWindow(tile);
-                    if (w && !firstBounds.has(w)) firstBounds.set(w, rendererBounds(w));
+                    if (w) captureOpening(opening, w);
                     return w;
                 };
                 if (!capture()) later(capture, 0);
@@ -617,6 +701,7 @@ export function createOpener(pin = false, opened?: (tile: Tile, w: Window) => vo
                     else notify("A window did not open. Try the stream's built-in popout.");
                     return;
                 }
+                captureOpening(opening, w);
                 pending.delete(key);
                 scheduleSync();
                 opened?.(tile, w);
@@ -776,7 +861,7 @@ export function afterFirstMeasurement(tiles: Tile[], arrange: (ready: Tile[], pa
                     if (mode === "layout" && !provisional(before)) return sameArea(before, rendererBounds(w));
                     // confirmedOpener validates both native samples and the live
                     // renderer together, even if publication beat the first scan.
-                    if (mode === "opener") return true;
+                    if (mode === "opener" || mode === "reuse") return true;
                     return unchangedOpening(w, before, openingMove);
                 };
                 observed.set(tile, { w, unchanged: () => liveDocument(w) === doc && unchangedFrame()
@@ -787,7 +872,7 @@ export function afterFirstMeasurement(tiles: Tile[], arrange: (ready: Tile[], pa
         }
         if (opening && Date.now() < openDeadline) later(() => check(remaining), 100);
         else if (remaining && (ready.length < observed.size || awaitingFirstMeasurement()
-            || ((mode === "opener" || frameRetries-- > 0) && ready.some(tile => refreshingFrame(observed.get(tile)!.w, mode)))))
+            || ((mode === "opener" || mode === "reuse" || frameRetries-- > 0) && ready.some(tile => refreshingFrame(observed.get(tile)!.w, mode)))))
             later(() => check(remaining - 1), 100);
         // Never move an unmounted document. A single-slot Apply must fail,
         // but a manual grid can still arrange the other ready windows.

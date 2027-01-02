@@ -453,6 +453,15 @@ const candidate133d = new Map(candidate133c)
     .set("native.ts", "429f69239186adf3517db0baa1aa2351992d633e0e1c2a28c829d3c5d3c48f5e")
     .set("windows.ts", "f2db857fa2df74db41f1f928d6005222e5409154b68a2259feed79f0267e0239")
     .set("diagnostics.ts", "43488341095398c95a05a648c61a4052c1765393f4203d1105d7be9bc1f3ebc2");
+// 4e193f2 changed split restoration, event handling and both build markers.
+const candidate133e = new Map(candidate133d)
+    .set("audio.ts", "013c43789e26f4e6ba1ace824b671d4fd4ef1a4f42085d4d44e2979c5343dfad")
+    .set("diagnostics.ts", "db2c5fef5188cefd8ac9de129c7b0e525d98364a4c9227e1779252c0976b8cf0")
+    .set("fullscreen.ts", "929961594285148cbfaad2cb444daca86d0634bd1951596280dfbe43dd3ee74c")
+    .set("native.ts", "2445b68d6050769b43c08e342dd97417c4f76d24e4cb39b29f39634931b355d8")
+    .set("overlays.ts", "55a191c40813bf6ad8ed8d62c286dcb552c410cd415418407b9e865a9e7f412a")
+    .set("shortcuts.ts", "05f4e852c06cfecd36bbc6402b7f000d7938b3c6983b86d9897d00d538129661")
+    .set("windows.ts", "f065e28ae8e082c2b89ba48b9b5e64c18b334ad86d669b2489949921a7bd4a0c");
 const preview112b = new Map([
     ["index.ts", "b5fa602ee0569b3621f904fa2148f9171aca405037f7e5a4ff8ee1745dc0dcf5"],
     ["layout.ts", "a112e736fa86299400c501f1e5fc0bba5dc5a3d49e1d0fba0f04a1e3942e34f9"],
@@ -586,6 +595,7 @@ export function canRestore(plugin) {
 }
 
 const releases = new Map([
+    ["1.3.3-rc5", candidate133e],
     ["1.3.3-rc4", candidate133d],
     ["1.3.3-rc3", candidate133c],
     ["1.3.3-rc2", candidate133b],
@@ -860,7 +870,7 @@ const builds = [
     { label: "1.1.2-rc1", action: "snapshot112rc1", marker: "112_RELEASE", idle: false }
 ];
 // Revisions with the same version and controls need distinct markers on both halves.
-const revisions = new Map([["131", "_2"], ["132", "_2"], ["133rc2", "_2"], ["133rc3", "_3"], ["133rc4", "_4"], ["133", "_5"]]);
+const revisions = new Map([["131", "_2"], ["132", "_2"], ["133rc2", "_2"], ["133rc3", "_3"], ["133rc4", "_4"], ["133rc5", "_5"], ["133", "_6"]]);
 for (const label of [currentVersion, ...releases.keys()]) {
     const [version, suffix] = label.split("-");
     const id = version.replaceAll(".", "");

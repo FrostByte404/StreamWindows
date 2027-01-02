@@ -15,7 +15,7 @@ import { binding, handleShortcut } from "./shortcuts";
 import { Manager, type ManagerDialog } from "./ui";
 import { cameraGapUntil, incompleteCameras, resetVideo, titleFor, voiceChannel, watched } from "./video";
 import { afterFirstMeasurement, applyToWindow, cancelledOpens, cancelOpening, cancelTiling, closedShares, createOpener, historySaves, initialGrid, openOnDisplay, previousWatchClosing, queueTile, refreshWindows, releaseWindows, resetWindows, returnTargets, tileWindows, trackWindows, undoPending, unmountedWindows, untrack, waitForMount, windowActions } from "./windows";
-import { bar, borderlessCSS, bounds, clearReturning, desktop, detached, dispatch, getWindow, grip, type LayoutRequest, liveDocument, measureScreens, nativeWindows, pending, pinned, planned, poppedOut, returning, sameValues, storedWindow, tracked, windowArea } from "./windowState";
+import { bar, borderlessCSS, bounds, clearReturning, desktop, detached, dispatch, getWindow, grip, type LayoutRequest, liveDocument, measureScreens, nativeWindows, pending, pinned, planned, poppedOut, rendererBounds, returning, sameValues, storedWindow, tracked, windowArea } from "./windowState";
 
 function run(command: Command, selected?: Tile) {
     if (!enabled) return;
@@ -598,8 +598,9 @@ function publish(tiles: Tile[], windows: Map<string, Window | undefined>, force 
             ids.add(t.participantId);
             ids.add(t.ownerId);
         }
+        const raw = w && rendererBounds(w);
         next.push(t.key, !!w, outside, w && isPinned(t, w), !!(w && fullScreen(w)),
-            w && movable(w), w?.outerWidth, w?.outerHeight, w?.screenX, w?.screenY);
+            w && movable(w, raw), raw?.width, raw?.height, raw?.left, raw?.top);
     }
     syncInline(ids);
     if (force || !sameValues(signature, next)) {

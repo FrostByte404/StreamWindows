@@ -62,9 +62,19 @@ async function crossBar({ doc, w }) {
     }
 }
 
-export async function start(visible) {
+export async function joinCall() {
     connect(plugin);
     await until(() => document.querySelectorAll(".vc-sw-launch").length === 2, "Expected two launchers");
+    const videos = [...document.querySelectorAll("main video")].filter(video => video.srcObject);
+    if (videos.length !== 2) throw Error("Missing inline video");
+    await Promise.all(videos.map(video => until(() => video.readyState >= 2, "No inline frames")));
+    return videos.map(video => {
+        const { x, y } = video.getBoundingClientRect();
+        return { x: Math.round(x) + 48, y: Math.round(y) + 48 };
+    });
+}
+
+export async function start(visible) {
     document.querySelector(".vc-sw-launch").click();
     await until(() => model?.ready && card() && card("Camera 11"), "Missing pair in manager");
     if (card("Stream 99")) throw Error("Unwatched share in manager");
@@ -110,17 +120,35 @@ export async function applyPair(overlay) {
         "The monitor map did not reflect the camera layout");
 }
 
+export async function tileThree() {
+    state.cameras = ["11", "12"];
+    view();
+    rtc.emit();
+    await until(() => card("Camera 12"), "Second camera missing");
+    model.changeSetting("floating", true);
+    await click("Pop out all");
+    await until(() => windows.size === 3 && [...windows.values()].every(w =>
+        w.doc.querySelector(".vc-sw-controls")), "Third popout or floating controls missing");
+    await click("Tile windows");
+    return windowKey("12");
+}
+
 export async function prepareReopen(remember) {
     model.changeSetting("remember", remember);
     await applyPair(false);
     await wait(1500);
 }
 
-export async function reopenPair() {
+export async function reopenPair(individual = false) {
+    if (individual) model.changeSetting("remember", false);
     await click("Return all");
     await until(() => windows.size === 0 && !call.popped.size, "Return all did not release the split");
     await wait(800);
-    await click("Pop out all");
+    if (individual) {
+        await click("Pop out", true);
+        await until(() => windows.has(stream) && button("Return", card()), "Share did not reopen");
+        await click("Pop out");
+    } else await click("Pop out all");
     await until(() => windows.size === 2 && [...windows.values()].every(w => w.doc.querySelector(".vc-sw-launch")),
         "The pair did not reopen");
 }

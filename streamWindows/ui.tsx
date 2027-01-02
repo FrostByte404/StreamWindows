@@ -251,8 +251,9 @@ function VideoStats({ model, tile, w }: StreamProps & { w?: Window; }) {
         }
         return watchStats(page, sample);
     }, [model, tile.key, tile.participantId, w]);
+    const rateHint = /\d+ FPS$/.test(text) ? ". The average over this sample can hide brief stalls." : "";
     return <small ref={line} className="vc-sw-stats" data-unavailable={text === unavailable || undefined}
-        title={text === unavailable ? "Try grid view or pop out the video to check playback." : "Video resolution and playback rate: " + text}>
+        title={text === unavailable ? "Try grid view or pop out the video to check playback." : "Video resolution and playback rate: " + text + rateHint}>
         <span>Video </span>{text}
     </small>;
 }

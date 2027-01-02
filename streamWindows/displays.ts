@@ -174,11 +174,26 @@ export function setPin(t: Tile, value: boolean, fromDiscord = false) {
 async function desktopMove(w: Window, id: number, current: () => boolean) {
     const api = desktop();
     if (!api?.move) return false;
-    if (!nativeWindows.has(w)) await scanDesktop(true);
+    // A display choice can arrive before the first reconciliation mounts
+    // this popout. Wait one opening poll for an owned native measurement.
+    if (!nativeWindows.has(w)) {
+        if (![...tracked.values()].some(entry => entry.w === w))
+            await new Promise<void>(resolve => later(resolve, 150));
+        if (!current() || !await scanDesktop(true)) return null;
+    }
     const target = nativeWindows.get(w);
-    if (!target || !current() || !movable(w)) return false;
-    try { return await api.move(target.key, target.id, id); }
-    catch { return false; }
+    const destination = desktopAreas?.find(area => displayIds.get(area) === id);
+    if (!target || !destination || !current() || !movable(w)) return null;
+    const frame = !!target.supportsStreamWindowSplit && sameArea(target.observed, rendererBounds(w)) && resizeFrame(target);
+    try {
+        const moved = await api.move(target.key, target.id, id, frame);
+        // Only an explicit miss on the same live target permits moveTo.
+        // A rejected request can mean Electron lost ownership of this popout.
+        const latest = nativeWindows.get(w);
+        if (!current() || !movable(w) || !latest || latest.id !== target.id || latest.key !== target.key
+            || !desktopAreas?.includes(destination)) return null;
+        return typeof moved === "boolean" ? moved : null;
+    } catch { return null; }
 }
 
 type ExtendedWindow = Window & { getScreenDetails?(): Promise<{ screens: Screen[]; }>; };
@@ -224,16 +239,16 @@ export async function detectDisplays() {
     invalidate();
     feedback("Only screens currently in use are visible. Drag a popout to another screen or restart Discord after rebuilding.");
 }
-export function minimized(w: Window, doc = liveDocument(w)) {
+export function minimized(w: Window, doc = liveDocument(w), raw?: Area) {
     // Windows can report its offscreen placeholder before visibility changes.
     const state = nativeWindows.get(w);
-    return !!doc && (w.screenX <= -30000 || w.screenY <= -30000 ||
+    return !!doc && ((raw?.left ?? w.screenX) <= -30000 || (raw?.top ?? w.screenY) <= -30000 ||
         !!state?.area && (state.area.left <= -30000 || state.area.top <= -30000) ||
         (state?.minimized ?? doc.hidden));
 }
-export function movable(w: Window) {
+export function movable(w: Window, raw?: Area) {
     const doc = liveDocument(w);
-    return !!doc && !fullScreen(w) && !transitioning.has(w) && !expanded.has(w) && !minimized(w, doc);
+    return !!doc && !fullScreen(w) && !transitioning.has(w) && !expanded.has(w) && !minimized(w, doc, raw);
 }
 // A resize can be asynchronous. The OS may also add a frame or round the
 // request to physical pixels, so the observed bounds need not equal a.
@@ -353,11 +368,11 @@ export function placeTile(w: Window, cell: Area, screen: Area, request?: LayoutR
     // inset from the same native sample, including a work-area size clamp.
     function forwardedMargins(actual: Area) {
         const state = nativeWindows.get(w);
-        if (!state?.area || !sameArea(state.area, actual)) return false;
+        if (!state?.area || !sameArea(state.area, actual)) return;
         const dx = state.observed.width - actual.width, dy = state.observed.height - actual.height;
-        return dx >= 0 && dy >= 0 && (actual.width > cell.width || actual.height > cell.height) &&
+        if (dx >= 0 && dy >= 0 && (actual.width > cell.width || actual.height > cell.height) &&
             actual.width === Math.min(cell.width + dx, screen.width) &&
-            actual.height === Math.min(cell.height + dy, screen.height);
+            actual.height === Math.min(cell.height + dy, screen.height)) return { dx, dy };
     }
     function sourceSized(actual: Area) {
         const scale = (displayScales.get(screen) ?? w.devicePixelRatio) / sourceScale;
@@ -517,7 +532,8 @@ export function placeTile(w: Window, cell: Area, screen: Area, request?: LayoutR
             return void later(() => check(remaining - 1, viewport), correctionPoll);
         }
 
-        const frame = frameGrew(actual, viewport) || (!viewport && !corrected && clamped && forwardedMargins(actual));
+        const margins = !viewport && !corrected && clamped && forwardedMargins(actual);
+        const frame = frameGrew(actual, viewport) || !!margins;
         const unchangedSize = actual.width === before.width && actual.height === before.height;
         const unchangedOrigin = actual.left === before.left && actual.top === before.top;
         if ((unchangedSize && (actual.width !== cell.width || actual.height !== cell.height))
@@ -534,7 +550,10 @@ export function placeTile(w: Window, cell: Area, screen: Area, request?: LayoutR
         // needs a positional offset as well.
         const dx = clamped && frame ? 0 : cell.left - actual.left;
         const dy = clamped && frame ? 0 : cell.top - actual.top;
-        const dw = cell.width - actual.width, dh = cell.height - actual.height;
+        // A work-area clamp can hide most of the forwarded bottom margin.
+        // Use the measured excess only when both edges verify its size.
+        const dw = margins && cell.width < screen.width ? -margins.dx : cell.width - actual.width;
+        const dh = margins && cell.height < screen.height ? -margins.dy : cell.height - actual.height;
         if (corrected || Math.abs(dx) > 24 || Math.abs(dy) > 48 || Math.abs(dw) > 32 || Math.abs(dh) > 64)
             return finish(false);
         corrected = true;
@@ -706,9 +725,11 @@ export function updateDisplays(refresh = false) {
     const changed = topology !== screens;
     topology = screens;
     for (const { w } of tracked.values()) {
-        if (!movable(w)) continue;
+        if (!liveDocument(w)) continue;
+        const raw = rendererBounds(w);
+        if (!movable(w, raw)) continue;
         const last = recent.get(w), missing = displaced.get(w);
-        let current = windowPlacement(w);
+        let current = windowPlacement(w, raw);
         const { area, screen } = current;
         if (!valid(area) || !valid(screen)) continue;
         const changedWhileOpen = last && last.topology !== screens;

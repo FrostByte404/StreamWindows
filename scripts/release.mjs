@@ -12,7 +12,7 @@ const workflow = ".github/workflows/release.yml";
 const pending = "          # Release pins pending";
 const pinPattern = /^          TESTED_SHA: '([0-9a-f]{40})'\n          NATIVE_RUN: '([1-9]\d*)'\n          CLIENT_RUN: '([1-9]\d*)'\n          WINDOWS_SHA256: '([0-9a-f]{64})'$/m;
 const code = version => version.replaceAll(".", "");
-const markerSuffix = { "1.3.1": "_2", "1.3.2": "_2", "1.3.3": "_5" };
+const markerSuffix = { "1.3.1": "_2", "1.3.2": "_2", "1.3.3": "_6" };
 const releaseMarker = version => code(version) + "_RELEASE" + (markerSuffix[version] ?? "");
 const escaped = version => version.replaceAll(".", "\\.");
 const filename = version => "StreamWindows-" + version + "-Windows.exe";

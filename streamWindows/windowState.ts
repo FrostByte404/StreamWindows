@@ -56,8 +56,8 @@ export function bounds(w: Window): Area {
 export function windowArea(w: Window): Area {
     return measurement(w, rendererBounds(w))?.screen ?? workArea(w.screen);
 }
-export function windowPlacement(w: Window) {
-    const raw = rendererBounds(w), state = measurement(w, raw);
+export function windowPlacement(w: Window, raw = rendererBounds(w)) {
+    const state = measurement(w, raw);
     return { area: state?.area ?? raw, screen: state?.screen ?? workArea(w.screen) };
 }
 
@@ -86,14 +86,15 @@ export function workArea(s: Screen): Area {
 // Keep IDs in memory only. Portable layouts contain rectangles, never IDs.
 export type DesktopWindow = {
     key: string; id: number; full: boolean; pinned?: boolean;
-    supportsStreamWindowSplit?: boolean; splitBorder?: number; minimized?: boolean; area?: Area; display?: number; attached?: boolean; overlay?: CameraCorner; overlayHost?: number; detachedFrom?: Area; detachment?: number;
+    openingToken?: number; supportsStreamWindowSplit?: boolean; splitBorder?: number; minimized?: boolean; area?: Area; display?: number; attached?: boolean; overlay?: CameraCorner; overlayHost?: number; detachedFrom?: Area; detachment?: number;
 };
 type Desktop = {
     snapshot(keys: string[], cameras?: string[]): Promise<{ displays: (Area & { id: number; scaleFactor?: number; })[]; windows: DesktopWindow[]; }>;
     // A rollback or manual gesture returns null. Only an ordinary miss can use moveTo.
-    move?(key: string, id: number, display: number): Promise<boolean | null>;
+    move?(key: string, id: number, display: number, resizeFrame?: boolean): Promise<boolean | null>;
     alignStreamWindowEdges?(key: string, id: number, display: number, peers: { key: string; frame: boolean; }[]): Promise<boolean | null>;
     split?(key: string, id: number, display: number, cell: Split, resizeFrame?: boolean): Promise<boolean>;
+    restoreStreamWindowOrigin?(key: string, id: number, display: number, token: number, margin: number): Promise<boolean>;
     rememberBounds?(key: string, id: number): Promise<{ token: number; display: number; area: Area; raw?: Area; } | undefined>;
     restoreBounds?(key: string, id: number, display: number, token: number): Promise<boolean>;
     pin?(key: string, id: number, value: boolean): Promise<boolean>;
@@ -123,6 +124,7 @@ export function titleVisible(area: Area, screens: Area[]) {
 export type Opening = {
     tile: Tile;
     hasPlan: boolean;
+    repairOrigin: boolean;
     cancelled?: boolean;
     deadline?: number;
     arrival?: { w: Window; doc: Document; };
@@ -184,7 +186,7 @@ export function detached(tile: Tile, window: Window | null = getWindow(tile) ?? 
 
 // Keep the first Electron frame alongside Chromium's opening rectangle.
 // Later scans can distinguish a late renderer update from a native move.
-export const firstBounds = new WeakMap<Window, Area & { native?: WindowMeasurement; }>();
+export const firstBounds = new WeakMap<Window, Area & { native?: WindowMeasurement; repairOrigin?: boolean; }>();
 
 export const pinned = new Map<string, boolean>();
 

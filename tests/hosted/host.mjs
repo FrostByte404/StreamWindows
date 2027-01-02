@@ -56,7 +56,7 @@ function source(id) {
     const ctx = canvas.getContext("2d");
     let n = 0;
     const timer = setInterval(() => {
-        ctx.fillStyle = id === "11" ? "#2266bb" : "#22885a";
+        ctx.fillStyle = id === "11" || id === "12" ? "#2266bb" : "#22885a";
         ctx.fillRect(0, 0, 320, 180);
         ctx.fillStyle = "rgb(" + (n++ * 11 % 240) + ",160,130)";
         ctx.fillRect(0, 0, 64, 64);

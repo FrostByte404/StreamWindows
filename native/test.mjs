@@ -55,11 +55,13 @@ const tearCandidate = "1.3.3-rc1";
 const soloCandidate = "1.3.3-rc2";
 const driftCandidate = "1.3.3-rc3";
 const splitCandidate = "1.3.3-rc4";
+const reopenCandidate = "1.3.3-rc5";
 const candidates133 = [
     [tearCandidate, "snapshot133rc1", ""],
     [soloCandidate, "snapshot133rc2", "_2"],
     [driftCandidate, "snapshot133rc3", "_3"],
-    [splitCandidate, "snapshot133rc4", "_4"]
+    [splitCandidate, "snapshot133rc4", "_4"],
+    [reopenCandidate, "snapshot133rc5", "_5"]
 ];
 const upgrades = {
     "0.5.0": legacy, "0.7.0": legacy, "0.8.0": previous, "0.9.0": recent,
@@ -80,11 +82,12 @@ const upgrades = {
     [soloCandidate]: process.env.STREAMWINDOWS_TEST133B,
     [driftCandidate]: process.env.STREAMWINDOWS_TEST133C,
     [splitCandidate]: process.env.STREAMWINDOWS_TEST133D,
+    [reopenCandidate]: process.env.STREAMWINDOWS_TEST133E,
     ...releaseFixtures
 };
 const fixtureFor = version => upgrades[version];
-const rendererMarker = "SW_RENDERER_133_RELEASE_5";
-const nativeMarker = "SW_NATIVE_133_RELEASE_5";
+const rendererMarker = "SW_RENDERER_133_RELEASE_6";
+const nativeMarker = "SW_NATIVE_133_RELEASE_6";
 const baseBundle = "data-sw-idle vc-stream-windows-grip vc-stream-windows-manager StreamWindows 1.3.3 " + rendererMarker;
 const stripFeatures = " alignStreamWindowEdges vc-sw-standby data-layout-sheet vc-sw-layouts data-sw-page vc-sw-settings-dialog vc-sw-tile-hint data-sw-preview-fps vc-sw-control-strip";
 const bundle = baseBundle + stripFeatures;
@@ -848,7 +851,12 @@ for (const name of ["Vencord", "Equicord"]) {
         const marker = "SW_NATIVE_" + version.replaceAll(".", "") + "_RELEASE" + suffix;
         writeFileSync(join(dirname(f.renderer), "patcher.js"), marker + (controls ? " alignStreamWindowEdges" : ""));
         verifyRenderer(name, join(f.root, "dist"), action);
+        const before = inspect(f.root, name).installed;
         f.update();
+        const retired = verifyRetired(f, name);
+        assert.equal(retired.plugin, candidate);
+        assert.deepEqual(retired.installed, before);
+        verifyRenderer(name, retired.dist, action);
         const storage = storedClient(f);
         const snapshot = join(storage, "snapshot.json");
         const original = JSON.parse(readFileSync(snapshot));
@@ -921,24 +929,33 @@ for (const name of ["Vencord", "Equicord"]) {
         assert.ok(!existsSync(renderer));
     });
 
-    test(name + " rollback policy recovers an interrupted upgrade from a retired version",
-        { skip: !fixtureFor("1.2.12-stable") }, t => {
+    for (const [label, action, renderer, helper] of [
+        ["1.2.12-stable", "snapshot1212", releasedBundle("1.2.12"), "SW_NATIVE_1212_RELEASE"],
+        [reopenCandidate, "snapshot133rc5", releasedBundle(reopenCandidate.split("-")[0]) + "_5" + stripFeatures, "SW_NATIVE_133_RELEASE_5 alignStreamWindowEdges"]
+    ])
+    test(name + " rollback policy recovers an interrupted upgrade from " + label,
+        { skip: !fixtureFor(label) }, t => {
         const f = updateFixture(t, name);
-        f.copy("1.2.12-stable");
-        writeFileSync(f.renderer, releasedBundle("1.2.12"));
-        writeFileSync(join(dirname(f.renderer), "patcher.js"), "SW_NATIVE_1212_RELEASE");
+        f.copy(label);
+        writeFileSync(f.renderer, renderer);
+        writeFileSync(join(dirname(f.renderer), "patcher.js"), helper);
+        const before = inspect(f.root, name).installed;
         assert.throws(() => f.update({ move(from, to) {
             if (from.endsWith("candidate")) {
                 const old = join(storedClient(f), "retired");
-                assert.equal(inspect(old, name).plugin, "1.2.12-stable");
+                assert.equal(inspect(old, name).plugin, label);
                 assert.equal(readFileSync(join(old, "src/userplugins/extra.ts"), "utf8"), "custom");
                 throw Error("interrupted switch");
             }
             renameSync(from, to);
         } }), /Previous client restored.*interrupted switch/);
         assert.equal(clientRevision(f.root), f.from);
-        assert.equal(inspect(f.root, name).plugin, "1.2.12-stable");
-        verifyRenderer(name, join(f.root, "dist"), "snapshot1212");
+        const restored = inspect(f.root, name);
+        assert.equal(restored.plugin, label);
+        assert.deepEqual(restored.installed, before);
+        verifyRenderer(name, restored.dist, action);
+        assert.equal(readFileSync(f.renderer, "utf8"), renderer);
+        assert.equal(readFileSync(join(dirname(f.renderer), "patcher.js"), "utf8"), helper);
         assert.equal(readFileSync(f.other, "utf8"), "custom");
     });
 }
@@ -1822,7 +1839,7 @@ for (const name of ["Vencord", "Equicord"]) {
         const version = label.split("-")[0];
         const id = version.replaceAll(".", "");
         // These releases share controls with their respective candidates.
-        const suffix = id === "133" ? "_5" : ["131", "132"].includes(id) ? "_2" : "";
+        const suffix = id === "133" ? "_6" : ["131", "132"].includes(id) ? "_2" : "";
         const previous = releasedBundle(version) + suffix + (suffix ? stripFeatures : "");
         const marker = "SW_NATIVE_" + id + "_RELEASE" + suffix + (suffix ? " alignStreamWindowEdges" : "");
 
@@ -2008,18 +2025,16 @@ for (const name of ["Vencord", "Equicord"]) test(name + " upgrades the intact " 
         const incomplete = inspect(f.root, name).installed;
         incomplete.delete("audio.ts");
         assert.equal(installedVersion(incomplete), "Older or incomplete");
-        copyFileSync(new URL("../streamWindows/native.ts", import.meta.url), source);
-        assert.throws(() => run(assert.fail), /unrecognized edits/i);
-        writeFileSync(source, original);
-    }
-    if (label === driftCandidate || label === splitCandidate) {
-        const changedFiles = label === driftCandidate ? ["windows.ts"]
-            : ["windows.ts", "audio.ts", "fullscreen.ts", "overlays.ts", "shortcuts.ts"];
-        for (const file of changedFiles) {
+        // Each changed module on its own must fail source recognition, even
+        // when both build markers still belong to the previous candidate.
+        for (const file of pluginFiles) {
             const target = join(f.plugin, file);
-            copyFileSync(new URL("../streamWindows/" + file, import.meta.url), target);
-            assert.throws(() => run(assert.fail), /unrecognized edits/i);
-            copyFileSync(join(fixtureFor(label), file), target);
+            const prior = readFileSync(target);
+            const next = readFileSync(new URL("../streamWindows/" + file, import.meta.url));
+            if (prior.equals(next)) continue;
+            writeFileSync(target, next);
+            assert.throws(() => run(assert.fail), /unrecognized edits/i, file);
+            writeFileSync(target, prior);
         }
     }
     writeFileSync(source, "local edit");
@@ -2067,7 +2082,7 @@ for (const name of ["Vencord", "Equicord"]) test(name + " upgrades the intact " 
     const before = f.check();
     assert.equal(before.version, label);
     assert.equal(before.action, "update");
-    if ((label === soloCandidate || label === driftCandidate || label === splitCandidate) && fixtureFor(floor)) {
+    if (candidate133 && fixtureFor(floor)) {
         const rollback = join(f.root, "rollback");
         const fallback = join(rollback, name + "-1760000000000-aBC123");
         cpSync(fixtureFor(floor), fallback, { recursive: true });

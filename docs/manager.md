@@ -36,7 +36,7 @@ Click the name on a card to select it. The highlighted monitor shows where its w
 
 The monitor map shows up to four previews per display and counts any others. Visible previews on **Streams** and **Layouts** target 30 FPS. Slower feeds keep their own pace. The FPS shown on a card measures the video playing in Discord. When a frame is unavailable, a landscape represents a share and a webcam represents a camera. The manager stops sampling hidden previews. It never saves frames to disk or sends them to reports or other services.
 
-Hover over **Screen share** or **Camera** for the window size. The line below shows the video resolution and frames per second (FPS) played on your computer. It updates about once a second and excludes dropped frames. A dash means the frame rate is still being measured or Discord has no counter. **Video stats unavailable** means the manager could not identify a single ready video. Try grid view or pop out the video.
+Hover over **Screen share** or **Camera** for the window size. The line below shows the video resolution and frames per second (FPS) played on your computer. The manager updates the average about once a second and excludes dropped frames. This average can hide brief stalls. A dash means the frame rate is still being measured or Discord has no counter. **Video stats unavailable** means the manager could not identify a single ready video. Try grid view or pop out the video.
 
 Choose **Pop out** on one card or **Pop out all** to open both kinds of video. Stream Manager also recognizes popouts opened by Discord. Cameras use Discord voice chat, so the mixer only adjusts screen shares.
 

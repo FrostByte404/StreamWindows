@@ -25,6 +25,29 @@ function painted(win) {
     const [x, y, width, height] = measure(handle(win)).split(" ").map(Number);
     return screen.screenToDipRect(win, { x, y, width, height });
 }
+// Sample the changing red patch in each fictional Chromium surface. The
+// decoder's frame counter alone can advance while a window stays frozen.
+async function motion(wins, layout, patches) {
+    await Promise.all(wins.map(async (win, i) => {
+        const readPatch = async () => {
+            const point = patches?.[i] ?? { x: 56, y: 56 };
+            const image = await win.webContents.capturePage({ ...point, width: 4, height: 4 });
+            assert.ok(!image.isEmpty(), "Missing video surface");
+            return image.toBitmap()[2]; // BGRA on Windows
+        };
+        // Sample for the full interval. A short burst followed by a stall must fail.
+        let previous = await readPatch(), unchanged = 0, longest = 0;
+        for (let attempt = 0; attempt < 16; attempt++) {
+            await wait(125);
+            const red = await readPatch();
+            unchanged = Math.abs(red - previous) > 4 ? 0 : unchanged + 1;
+            longest = Math.max(longest, unchanged);
+            previous = red;
+        }
+        assert.ok(longest < 6, "Frozen video " + (i + 1) + " in " + layout + " for " + longest + " samples");
+    }));
+}
+
 async function until(ready, message) {
     for (let i = 0; i < 100; i++) {
         if (ready()) return;
@@ -113,13 +136,14 @@ async function exercise() {
         if (info.level === "error") errors.push(info.message);
     });
     wc.on("preload-error", (_event, _path, error) => errors.push(error.message));
+    const origins = new Map();
     wc.setWindowOpenHandler(({ url, frameName }) => {
-        if (url !== "about:blank" || !/^DISCORD_CALL_TILE_POPOUT_7_(guild:1:7:11|11)$/.test(frameName))
+        if (url !== "about:blank" || !/^DISCORD_CALL_TILE_POPOUT_7_(guild:1:7:11|11|12)$/.test(frameName))
             return { action: "deny" };
         return { action: "allow", overrideBrowserWindowOptions: {
             // Keep the native resize frame. Without it Electron on Windows
             // emulates fullscreen by resizing, so the widget never enters it.
-            show: false, frame: false, thickFrame: true, webPreferences: prefs
+            show: false, frame: false, thickFrame: true, ...origins.get(frameName), webPreferences: prefs
         } };
     });
     let testingHover = visible;
@@ -138,6 +162,8 @@ async function exercise() {
     try {
         await wc.insertCSS(read("renderer.css"));
         await wc.executeJavaScript(read("renderer.js"));
+        const patches = await run("joinCall()");
+        if (visible) await motion([host, host], "main call", patches);
         const keys = await run("start(" + visible + ")");
         const [stream, camera] = keys.map(key => children.get(key));
         testingHover = false;
@@ -234,6 +260,7 @@ async function exercise() {
         result.tile = verifyTile(area, [stream, camera].map(painted));
         checkVisibility();
         if (visible) {
+            await motion([stream, camera], "Tile windows");
             await run("applyPair(true)");
             assert.ok(camera.isAlwaysOnTop(), "Camera overlay lost its pin");
             const checkCorner = () => {
@@ -250,6 +277,7 @@ async function exercise() {
             await run("applyPair(false)");
             await until(() => !camera.isAlwaysOnTop(), "Side by side kept the automatic camera pin");
             verifyTile(area, [stream, camera].map(painted), "side by side");
+            await motion([stream, camera], "Side by side");
             await run("click('Undo placement')");
             await until(() => checkCorner() && camera.isAlwaysOnTop(), "Undo did not restore the camera and share");
             assert.deepEqual([stream, camera].map(win => win.getBounds()), resized, "Undo changed the resized overlay");
@@ -286,6 +314,40 @@ async function exercise() {
                 verifyTile(area, pair().map(painted), remember ? "side by side" : "auto");
                 passed(remember ? "restore-split" : "fresh-split");
             }
+            await motion(pair(), "reopened split");
+            // Discord can reuse the previous Chromium x with the native size.
+            // Reopen by card so the automatic group grid cannot repair the drift.
+            const before = host.getBounds();
+            const left = screen.getAllDisplays().find(d => d.workArea.x < area.x);
+            if (left) host.setBounds(left.workArea);
+            for (let cycle = 0; cycle < 2; cycle++) {
+                for (const key of keys) {
+                    const win = children.get(key);
+                    const x = await win.webContents.executeJavaScript("window.screenX");
+                    origins.set(key, { ...win.getBounds(), x });
+                }
+                await run("reopenPair(true)");
+                await wait(5000);
+                verifyTile(area, pair().map(painted), "side by side");
+            }
+            origins.clear();
+            if (left) host.setBounds(before);
+            passed("card-reopen");
+            const third = await run("tileThree()");
+            await wait(2200);
+            const grid = [...pair(), children.get(third)];
+            checkVisibility();
+            const cells = grid.map(painted);
+            for (const [i, a] of cells.entries()) {
+                assert.ok(a.x >= area.x && a.y >= area.y && a.x + a.width <= area.x + area.width &&
+                    a.y + a.height <= area.y + area.height, "Grid extends past the work area");
+                for (const b of cells.slice(i + 1))
+                    assert.ok(a.x + a.width <= b.x || b.x + b.width <= a.x ||
+                        a.y + a.height <= b.y || b.y + b.height <= a.y, "Overlapping grid cells");
+            }
+            assert.equal(cells.reduce((sum, a) => sum + a.width * a.height, 0), area.width * area.height, "Incomplete grid");
+            await motion(grid, "three-window grid");
+            passed("layout-playback");
         }
 
         // Stop is different from Return all. Discord owns the new pair.
@@ -297,7 +359,7 @@ async function exercise() {
         await run("stop()");
         await until(() => wc.listenerCount("did-create-window") === listeners &&
             nextCamera.listenerCount("will-move") === 0, "Native listeners survived stop");
-        assert.ok(!nextStream.isDestroyed() && !nextCamera.isDestroyed(), "Stop closed Discord windows");
+        assert.ok([...children.values()].every(win => !win.isDestroyed()), "Stop closed Discord windows");
         checkVisibility();
         passed("cleanup");
         assert.deepEqual(errors, []);
