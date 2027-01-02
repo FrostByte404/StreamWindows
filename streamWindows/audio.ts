@@ -59,7 +59,10 @@ function configuredLimit() {
 type VolumeUnits = "auto" | "percent" | "gain";
 type SliderWrite = { stale: Set<number>; level: number; until: number; amplitudes: number[]; lastRead: number; };
 
-type EngineWrites = { raw: number; scale: number; amplitudes: number[]; until: number; };
+type EngineWrites = {
+    raw: number; scale: number; amplitudes: number[]; until: number;
+    confirmed?: { amplitude: number; consumed?: boolean; };
+};
 type TemporaryMute = { raw: number; restore: number; amplitude?: number; acknowledged: boolean; };
 
 // The connection may round a double-precision setting to a float.
@@ -84,6 +87,7 @@ function queueEngineWrite(c: Connection, raw: number, value: number | undefined,
         engineWrites.set(c, writes);
     }
     if (writes.amplitudes.length >= 128) writes.amplitudes.shift();
+    writes.confirmed = undefined;
     writes.amplitudes.push(target);
     writes.until = Date.now() + 3000;
 }
@@ -98,9 +102,31 @@ function confirmedRaw(c: Connection, value?: number) {
     return Math.min(200, last) / writes.scale;
 }
 
-function observeEngine(c: Connection, raw: number, muted = false) {
+// A confirmed slider setting can be published again at float precision.
+// The two halves can straddle Solo or Restore mix. Only a matching gain
+// consumes the repeat, and neither action extends the original deadline.
+function observeRepeat(writes: EngineWrites, raw: number, value?: number, muted = false) {
+    const repeat = writes.confirmed;
+    if (!repeat || Date.now() >= writes.until) return false;
+    if (value !== repeat.amplitude && value !== Math.fround(repeat.amplitude)) return false;
+    const changed = raw !== writes.raw;
+    if (changed && raw !== Math.fround(writes.raw) && raw !== Math.fround(repeat.amplitude) / writes.scale) return false;
+    if (muted || changed) {
+        if (repeat.consumed) return false;
+        repeat.consumed = true;
+        writes.raw = raw;
+    }
+    repeat.amplitude = value;
+    return true;
+}
+
+function observeEngine(c: Connection, raw: number, value?: number, muted = false) {
     const writes = engineWrites.get(c);
     if (!writes) return false;
+    if (writes.confirmed) {
+        if (!observeRepeat(writes, raw, value)) engineWrites.delete(c);
+        return false;
+    }
     if (Date.now() >= writes.until) {
         engineWrites.delete(c);
         return false;
@@ -109,12 +135,25 @@ function observeEngine(c: Connection, raw: number, muted = false) {
     // change (including our temporary zero) proves that value arrived.
     if (!muted && raw === writes.raw) return false;
     const index = writes.amplitudes.findIndex(n => matchesEngine(raw, n, writes.scale));
-    if (index < 0 || index === writes.amplitudes.length - 1) engineWrites.delete(c);
-    else {
-        writes.amplitudes.splice(0, index + 1);
-        writes.raw = raw;
+    if (index < 0) {
+        engineWrites.delete(c);
+        return false;
     }
-    return index >= 0;
+    const target = writes.amplitudes[index];
+    // If the gain arrives first, retain only the final step until the store
+    // confirms it. Earlier steps cannot be used again, even during Solo.
+    if (!muted && index === writes.amplitudes.length - 1 && value !== target &&
+        sliderWrites.get(c)?.amplitudes.at(-1) === target && sameVolume(raw, target / writes.scale)) {
+        writes.amplitudes.splice(0, index);
+        return false;
+    }
+    writes.amplitudes.splice(0, index + 1);
+    writes.raw = raw;
+    if (!writes.amplitudes.length) {
+        if (!muted && value === target && sameVolume(raw, target / writes.scale)) writes.confirmed = { amplitude: target };
+        else engineWrites.delete(c);
+    }
+    return true;
 }
 
 // The stream store may acknowledge several steps of one drag in order, or
@@ -127,7 +166,11 @@ function acknowledge(write: SliderWrite, value: number) {
 }
 
 function matchesMute(c: Connection, mute: TemporaryMute, raw: number, value?: number) {
-    if (value !== mute.amplitude) {
+    const writes = engineWrites.get(c);
+    if (writes?.confirmed && value !== mute.amplitude) {
+        if (!observeRepeat(writes, mute.raw, value)) return false;
+        mute.amplitude = value;
+    } else if (value !== mute.amplitude) {
         // The engine can apply a slider change before the stream store reports it.
         const pending = sliderWrites.get(c);
         if (!pending || mute.amplitude == null || value == null || value <= 0 || !acknowledge(pending, value)) return false;
@@ -141,9 +184,14 @@ function matchesMute(c: Connection, mute: TemporaryMute, raw: number, value?: nu
     else if (mute.acknowledged || raw !== mute.raw) {
         // A delayed step may overwrite our zero. Consume it once, only while
         // Discord still confirms the final slider setting on this connection.
-        const restore = confirmedRaw(c, value);
-        if (restore == null || !observeEngine(c, raw, true)) return false;
-        mute.restore = engineWrites.has(c) ? restore : raw;
+        if (writes?.confirmed) {
+            if (!observeRepeat(writes, raw, value, true)) return false;
+            mute.restore = raw;
+        } else {
+            const restore = confirmedRaw(c, value);
+            if (restore == null || !observeEngine(c, raw, value, true)) return false;
+            mute.restore = engineWrites.has(c) ? restore : raw;
+        }
         mute.raw = raw;
         mute.acknowledged = false;
         return "late";
@@ -225,7 +273,7 @@ function createTarget(t: Tile, c: Connection | null | undefined): AudioTarget | 
             silent.delete(c);
             sliderWrites.delete(c);
             engineWrites.delete(c);
-        } else observeEngine(c, raw);
+        } else observeEngine(c, raw, value);
         const pending = sliderWrites.get(c);
         if (pending) {
             // Rounded intermediate amplitudes can decode to a percentage

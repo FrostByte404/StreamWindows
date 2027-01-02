@@ -752,6 +752,39 @@ function scheduleGrid(arrange: () => void, mounted = () => true) {
     layoutTimer = later(() => check(20), 500);
 }
 
+// Chromium can publish the restored bounds before the first snapshot.
+// Each reopen can reuse the previous outer origin with the native size.
+// Require the entire grid to be shifted by the same whole frame margins.
+function restoredGrid(windows: Window[]) {
+    if (windows.length < 2 || workArea(window.screen).left >= 0) return false;
+    const reference = nativeWindows.get(windows[0]);
+    if (!reference?.screen || !currentDisplay(reference.screen)) return false;
+    const { screen, display } = reference;
+    const cells = tileCells(screen, windows.length);
+    if (!cells.length) return false;
+    let shift: number | undefined;
+    return windows.every((w, i) => {
+        const before = firstBounds.get(w), first = before?.native;
+        const state = nativeWindows.get(w);
+        if (!before || before.left !== -before.width || !first?.area || !first.screen || !state?.area) return false;
+        if (state.id !== first.id || state.display !== display || first.display !== display ||
+            !sameArea(first.screen, screen) || !sameArea(first.area, state.area)) return false;
+
+        const { area, observed } = state;
+        if (state.splitBorder || !resizeFrame(state) || !sameArea(observed, rendererBounds(w))) return false;
+        if (!openingPlaceholder(first.observed) && !sameArea(first.observed, observed)) return false;
+        const side = area.left - observed.left;
+        const cell = cells[i];
+        // A frameless split paints one DIP outside each side and the bottom.
+        const offset = cell.left - (area.left - 1);
+        shift ??= offset;
+        return before.top === area.top && before.width === area.width && before.height === area.height &&
+            observed.top === area.top && observed.height === area.height + side &&
+            offset === shift && offset > 0 && offset % side === 0 && area.top === cell.top &&
+            area.width + 2 === cell.width && area.height + 1 === cell.height;
+    });
+}
+
 // Only a fresh batch gets an initial grid. Existing windows, personal
 // defaults, restored positions and explicit layout actions take precedence.
 export function initialGrid(tiles: Tile[]) {
@@ -761,12 +794,14 @@ export function initialGrid(tiles: Tile[]) {
     function arrange() {
         if (session !== generation || settings.store.autoTile || settings.store.remember || focusView) return;
         if (profile.options.profiles && tiles.some(t => profile.friends.some(s => s.owner === slotOwner(t)))) return;
+        let changed = false;
         for (const [tile, w] of opened) {
-            if (getWindow(tile) !== w || placements.has(w)) return;
+            if (getWindow(tile) !== w || placements.has(w) || moves.has(w)) return;
             // Opening size corrections alone are not a manual move.
             const original = firstBounds.get(w);
-            if (original && !unchangedOpening(w, original)) return;
+            if (original && !unchangedOpening(w, original)) changed = true;
         }
+        if (changed && !restoredGrid(tiles.map(t => opened.get(t)!))) return;
         tileWindows(tiles, true);
     }
     return (tile: Tile, w: Window) => {

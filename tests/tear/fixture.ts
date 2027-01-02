@@ -19,7 +19,7 @@ type Plugin = {
     audio: typeof import("../../streamWindows/audio");
     video: typeof import("../../streamWindows/video");
 };
-export function discord() {
+export function discord(now = () => 10000) {
     const call = fictionalCall({ shares: ["11", "12"], cameras: [], audio: "discord", windows: new Map() });
     const { engine, db } = call;
     let store: Record<string, boolean> | undefined;
@@ -42,7 +42,7 @@ export function discord() {
         api.UserStore.getCurrentUser = () => ({ id });
         const module = { exports: {} as Plugin };
         script.runInNewContext({
-            module, structuredClone, Date: class extends Date { static now() { return 10000; } },
+            module, structuredClone, Date: class extends Date { static now() { return now(); } },
             require(name: string) {
                 if (["@webpack/common", "@webpack", "@api/Settings", "@api/DataStore", "@api/Notifications",
                     "@utils/types", "@components/ErrorBoundary", "react/jsx-runtime"].includes(name)) return api;

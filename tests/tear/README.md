@@ -11,7 +11,33 @@ npm ci --ignore-scripts
 npm run test:tear -- --runs 200 --seed 42
 ```
 
-All seven models should pass. For a longer search, run `npm run test:tear -- --runs 1000 --max-steps 20 --seed 2137`. The two additional regressions reproduced on `329d168`. The original unpatched revisions `03ae537` and `f41aa22` failed three models with seed 42. The cases below describe the original failures. Each replay should now exit 0, including the five-step case found while testing the fix.
+All seven models should pass. For a longer search, run `npm run test:tear -- --runs 1000 --max-steps 20 --seed 2137`. The two additional regressions reproduced on `329d168`. The original unpatched revisions `03ae537` and `f41aa22` failed three models with seed 42. The cases below describe the original failures. Each historical replay should now exit 0, including the five-step case found while testing the fix.
+
+## Live event replays for b4a6cb5
+
+The standard suite above preserves the original seven models and their replay tokens. Also run the following command when changing Solo or window placement. It selects two additional scenarios in the same hosts. Both reproduced on `b4a6cb5`. The capture suite and all four individual replays below should now pass.
+
+```powershell
+npm run test:captures -- --runs 20 --seed 42
+```
+
+- **Solo** · Both 70% and 44% reach the store and connection before Solo. The peer reports zero. Then the store reports the 44% amplitude at float precision and the connection reports nonzero gain again. On `b4a6cb5`, `solo-persists-after-own-slider` failed at step 6. The peer must stay silent and keep its saved 44% setting. The control delivers that repeat update before Solo. The host advances a virtual clock between observations. It makes no claim about which Discord component issued the update.
+- **Reopen** · Both windows initially report x = −1278 with width 1278. In the early case, Chromium publishes the restored frame before the first native scan. On `b4a6cb5`, `reopened-pair-flush` failed at step 3 with left edges −8 and 1272. Both orders must produce edges at 0 and 1280. The control delays publication until after that scan. The fixture uses 40 and 250 ms to select the order. These delays are specific to the simulator.
+
+Run the captured sequences and their controls individually from this directory. Keep `SW_CAPTURE` set only for these replays.
+
+```powershell
+$env:SW_CAPTURE = "1"
+# Solo, then the repeat update
+npm run test:tear -- solo-live.tear.ts --test solo-after-confirmation --replay tpbt1_VFBCVAEBF5wjsGWDy3sGAAABAAAAAAAAAQAAAAAAAAEAAAAAAAABAAAAAAAAAgAAAAAAAAEAAAAABIJjwQ --twice
+# Repeat update, then Solo
+npm run test:tear -- solo-live.tear.ts --test solo-after-confirmation --replay tpbt1_VFBCVAEDAAAAAAAAACoGAAABAAAAAAAAAQAAAAAAAAEAAAAAAAABAAAAAAABAgAAAAAAAAEAAAAA2-UXtA --twice
+# Publication before the first native scan
+npm run test:tear -- restore-origin.tear.ts --test clamped-reopen --replay tpbt1_VFBCVAEBKF0RD4F5daIDAAABAAAAAAABAgAAAAAAAAIAAAAARkIoTw --twice
+# Publication after the first native scan
+npm run test:tear -- restore-origin.tear.ts --test clamped-reopen --replay tpbt1_VFBCVAEDAAAAAAAAAAEDAAABAAAAAAABAgAAAAAAAQIAAAAA7BMt7w --twice
+Remove-Item Env:SW_CAPTURE
+```
 
 ## Delayed volume reading
 

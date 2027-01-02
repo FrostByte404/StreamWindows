@@ -52,6 +52,7 @@ const previewsCandidate = "1.3.1-rc9";
 const stripCandidate = "1.3.1-rc10";
 const undoCandidate = "1.3.2-rc1";
 const tearCandidate = "1.3.3-rc1";
+const soloCandidate = "1.3.3-rc2";
 const upgrades = {
     "0.5.0": legacy, "0.7.0": legacy, "0.8.0": previous, "0.9.0": recent,
     "1.0.0": stable, "1.1.0": currentRelease, "1.1.1-test": preview, "1.1.1": process.env.STREAMWINDOWS_RELEASE111,
@@ -68,11 +69,12 @@ const upgrades = {
     [settingsCandidate]: process.env.STREAMWINDOWS_TEST131G,
     [undoCandidate]: process.env.STREAMWINDOWS_TEST132,
     [tearCandidate]: process.env.STREAMWINDOWS_TEST133,
+    [soloCandidate]: process.env.STREAMWINDOWS_TEST133B,
     ...releaseFixtures
 };
 const fixtureFor = version => upgrades[version];
-const rendererMarker = "SW_RENDERER_133_RELEASE_2";
-const nativeMarker = "SW_NATIVE_133_RELEASE_2";
+const rendererMarker = "SW_RENDERER_133_RELEASE_3";
+const nativeMarker = "SW_NATIVE_133_RELEASE_3";
 const baseBundle = "data-sw-idle vc-stream-windows-grip vc-stream-windows-manager StreamWindows 1.3.3 " + rendererMarker;
 const stripFeatures = " alignStreamWindowEdges vc-sw-standby data-layout-sheet vc-sw-layouts data-sw-page vc-sw-settings-dialog vc-sw-tile-hint data-sw-preview-fps vc-sw-control-strip";
 const bundle = baseBundle + stripFeatures;
@@ -736,14 +738,15 @@ for (const name of ["Vencord", "Equicord"]) {
         assert.equal(readFileSync(rendererPath(name, old.dist), "utf8"), "StreamWindows " + version);
     });
 
-    for (const candidate of [firstCandidate, undoCandidate, tearCandidate])
+    for (const candidate of [firstCandidate, undoCandidate, tearCandidate, soloCandidate])
     test(name + " rollback policy refuses a retired snapshot with a current-looking version for " + candidate, { skip: !fixtureFor(candidate) }, t => {
         const f = updateFixture(t, name);
         f.copy(candidate);
         const version = candidate.split("-")[0];
         const controls = candidate !== firstCandidate;
-        writeFileSync(f.renderer, releasedBundle(version) + (controls ? stripFeatures : ""));
-        const marker = "SW_NATIVE_" + version.replaceAll(".", "") + "_RELEASE";
+        const suffix = candidate === soloCandidate ? "_2" : "";
+        writeFileSync(f.renderer, releasedBundle(version) + suffix + (controls ? stripFeatures : ""));
+        const marker = "SW_NATIVE_" + version.replaceAll(".", "") + "_RELEASE" + suffix;
         writeFileSync(join(dirname(f.renderer), "patcher.js"), marker + (controls ? " alignStreamWindowEdges" : ""));
         f.update();
         const storage = storedClient(f);
@@ -1659,9 +1662,9 @@ for (const name of ["Vencord", "Equicord"]) {
         const version = label.split("-")[0];
         const id = version.replaceAll(".", "");
         // These releases share controls with their respective candidates.
-        const revised = ["131", "132", "133"].includes(id);
-        const previous = revised ? releasedBundle(version) + "_2" + stripFeatures : releasedBundle(version);
-        const marker = "SW_NATIVE_" + id + "_RELEASE" + (revised ? "_2 alignStreamWindowEdges" : "");
+        const suffix = id === "133" ? "_3" : ["131", "132"].includes(id) ? "_2" : "";
+        const previous = releasedBundle(version) + suffix + (suffix ? stripFeatures : "");
+        const marker = "SW_NATIVE_" + id + "_RELEASE" + suffix + (suffix ? " alignStreamWindowEdges" : "");
 
         test(name + " upgrades and checks restore policy for published v" + version, { skip: !fixture }, t => {
             const f = updateFixture(t, name);
@@ -1788,8 +1791,30 @@ for (const name of ["Vencord", "Equicord"]) test(name + " updates only an intact
     assert.equal(verifyRetired(f, name).plugin, firstCandidate);
 });
 
-// Each pair of builds shares version text and controls. Only their marker
-// pairs distinguish their desktop builds.
+for (const name of ["Vencord", "Equicord"]) test(name + " requires exact renderer and native markers for 1.3.3-rc2 and the current build", t => {
+    const { project: { dist } } = fixture(t, name);
+    const version = soloCandidate.split("-")[0];
+    const renderer = rendererPath(name, dist);
+    const helper = join(dirname(renderer), "patcher.js");
+    for (const [action, desktop, native] of [
+        ["snapshot133rc2", releasedBundle(version) + "_2" + stripFeatures, "SW_NATIVE_133_RELEASE_2 alignStreamWindowEdges"],
+        ["install", bundle, patcher]
+    ]) {
+        writeFileSync(renderer, desktop);
+        writeFileSync(helper, native);
+        verifyRenderer(name, dist, action);
+        for (const replacement of ["$&0", "$&x", "$&$", "x$&"]) {
+            writeFileSync(renderer, desktop.replace(/SW_RENDERER_[A-Z0-9_]+/, replacement));
+            assert.throws(() => verifyRenderer(name, dist, action), /Unexpected StreamWindows version/);
+            writeFileSync(renderer, desktop);
+            writeFileSync(helper, native.replace(/SW_NATIVE_[A-Z0-9_]+/, replacement));
+            assert.throws(() => verifyRenderer(name, dist, action), /Unexpected StreamWindows version/);
+            writeFileSync(helper, native);
+        }
+    }
+});
+
+// Same-version builds share controls and require matching renderer and native markers.
 const release131 = "1.3.1-stable";
 const release132 = "1.3.2-stable";
 for (const [label, action, suffix] of [
@@ -1797,7 +1822,8 @@ for (const [label, action, suffix] of [
     [release131, "snapshot131", "_2"],
     [undoCandidate, "snapshot132rc1", ""],
     [release132, "snapshot132", "_2"],
-    [tearCandidate, "snapshot133rc1", ""]
+    [tearCandidate, "snapshot133rc1", ""],
+    [soloCandidate, "snapshot133rc2", "_2"]
 ])
 for (const name of ["Vencord", "Equicord"]) test(name + " upgrades the intact " + label + " source and recovers a mixed rebuild",
     { skip: !fixtureFor(label) }, t => {
@@ -1814,7 +1840,7 @@ for (const name of ["Vencord", "Equicord"]) test(name + " upgrades the intact " 
     const run = build => replaceAndBuild(inspect(f.root, name), build, backups);
     const source = join(f.plugin, "native.ts");
     const original = readFileSync(source);
-    if (label === tearCandidate) {
+    if (label === tearCandidate || label === soloCandidate) {
         const incomplete = inspect(f.root, name).installed;
         incomplete.delete("audio.ts");
         assert.equal(installedVersion(incomplete), "Older or incomplete");
@@ -1826,9 +1852,9 @@ for (const name of ["Vencord", "Equicord"]) test(name + " upgrades the intact " 
     assert.equal(readFileSync(source, "utf8"), "local edit");
     writeFileSync(source, original);
 
-    const checks = ["install", "snapshot131rc10", "snapshot131", "snapshot132rc1", "snapshot132", "snapshot133rc1"];
+    const checks = ["install", "snapshot131rc10", "snapshot131", "snapshot132rc1", "snapshot132", "snapshot133rc1", "snapshot133rc2"];
     const mixed = [[oldRenderer, patcher], [bundle, oldPatcher]];
-    if (label === release131 || label === release132) mixed.push(
+    if (suffix) mixed.push(
         [oldRenderer, oldPatcher.replace("_RELEASE_2", "_RELEASE")],
         [releasedBundle(version) + stripFeatures, oldPatcher]
     );
@@ -1836,10 +1862,15 @@ for (const name of ["Vencord", "Equicord"]) test(name + " upgrades the intact " 
         [oldRenderer + " SW_RENDERER_132_RELEASE", oldPatcher],
         [oldRenderer, oldPatcher + " SW_NATIVE_132_RELEASE"]
     );
-    if (label === undoCandidate || label === tearCandidate) mixed.push(
+    if (label === undoCandidate || label === tearCandidate || label === soloCandidate) mixed.push(
         [oldRenderer + " " + rendererMarker, oldPatcher],
         [oldRenderer, oldPatcher + " " + nativeMarker],
         [releasedBundle(version) + " alignStreamWindowEdges", oldPatcher]
+    );
+    if (label === soloCandidate) mixed.push(
+        [oldRenderer + " SW_RENDERER_133_RELEASE", oldPatcher],
+        [oldRenderer, oldPatcher + " SW_NATIVE_133_RELEASE"],
+        [oldRenderer.replace(stripFeatures, " alignStreamWindowEdges"), oldPatcher]
     );
     for (const [renderer, native] of mixed) {
         writeFileSync(f.renderer, renderer);
@@ -1853,6 +1884,13 @@ for (const name of ["Vencord", "Equicord"]) test(name + " upgrades the intact " 
     const before = f.check();
     assert.equal(before.version, label);
     assert.equal(before.action, "update");
+    if (label === soloCandidate && fixtureFor(floor)) {
+        const rollback = join(f.root, "rollback");
+        const fallback = join(rollback, name + "-1760000000000-aBC123");
+        cpSync(fixtureFor(floor), fallback, { recursive: true });
+        assert.equal(stableSource(name, rollback), join(fallback, "index.ts"));
+        assert.throws(() => replaceAndBuild(inspect(f.root, name), assert.fail, rollback, true), /Rollback requires/);
+    }
     verifyRenderer(name, dist, action);
     for (const other of checks)
         if (other !== action) assert.throws(() => verifyRenderer(name, dist, other), /Unexpected StreamWindows version/);
@@ -1863,6 +1901,9 @@ for (const name of ["Vencord", "Equicord"]) test(name + " upgrades the intact " 
     assert.deepEqual(f.check(), before);
     verifyRenderer(name, dist, action);
     assert.deepEqual(readFileSync(source), original);
+    assert.equal(inspect(f.root, name).plugin, label);
+    assert.equal(readFileSync(f.renderer, "utf8"), oldRenderer);
+    assert.equal(readFileSync(helper, "utf8"), oldPatcher);
     run(f.build);
     assert.equal(inspect(f.root, name).plugin, "1.3.3");
     assert.equal(f.check().action, "ready");

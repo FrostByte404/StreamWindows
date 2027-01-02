@@ -210,7 +210,7 @@ test("release check detects drift in the real installer, manager, workflow and d
         ["release.json", /"LEGACY": "[a-f0-9]{7}[a-f0-9]{33}"/]
     ]) assert.throws(() => check(file => file === path ? read(path).replace(value, "wrong") : read(file)), Error, path);
     for (const path of ["streamWindows/native.ts", "streamWindows/diagnostics.ts"])
-        assert.throws(() => check(file => file === path ? read(path).replace(/_RELEASE(_2)?"/, '_RELEASE_20"') : read(file)), /missing "SW_/);
+        assert.throws(() => check(file => file === path ? read(path).replace(/_RELEASE(?:_\d+)?(?=")/, "$&0") : read(file)), /missing "SW_/);
     if (!workflow.includes("Release pins pending"))
         assert.throws(() => check(file => file === "docs/compatibility.md" ? read(file).replace(/runs\/\d+/g, "$&0") : read(file)), /compatibility/);
 });
@@ -279,12 +279,26 @@ test("prepare and pin use a tagged fixture, preserve upgrade hashes and reject u
     assert.equal(installer.snapshotAction("1.3.2-rc1"), "snapshot132rc1");
     assert.equal(installer.snapshotAction("1.3.2-stable"), "snapshot132");
     assert.equal(installer.snapshotAction("1.3.3-rc1"), "snapshot133rc1");
+    assert.equal(installer.snapshotAction("1.3.3-rc2"), "snapshot133rc2");
     assert.equal(JSON.parse(at("release.json")).fixtures.RELEASE132, "03ae53715cd2af9accc41d4ae0de8a278da7acee");
     assert.equal(JSON.parse(at("release.json")).fixtures.TEST132, "e19d6e0fbe5b970c23f330083f41bc13099dcc46");
     assert.equal(JSON.parse(at("release.json")).fixtures.TEST133, "329d1685b31179018fd8c3c9fe1b6a41005d9c7e");
+    assert.equal(JSON.parse(at("release.json")).fixtures.TEST133B, "b4a6cb5299b07eb3ee5c216edb4bc5f37a9c6a74");
     const nextMarker = next.replaceAll(".", "") + "_RELEASE";
     assert.ok(at("streamWindows/native.ts").includes('"SW_NATIVE_' + nextMarker + '"'));
     assert.ok(at("streamWindows/diagnostics.ts").includes('"SW_RENDERER_' + nextMarker + '"'));
+    // Preparing a later version must preserve all three 1.3.3 desktop builds.
+    const dist = join(dir, "dist");
+    mkdirSync(dist);
+    const controls = "data-sw-idle vc-stream-windows-grip vc-stream-windows-manager alignStreamWindowEdges " +
+        "vc-sw-standby data-layout-sheet vc-sw-layouts data-sw-page vc-sw-settings-dialog vc-sw-tile-hint data-sw-preview-fps vc-sw-control-strip";
+    for (const [suffix, action] of [["", "snapshot133rc1"], ["_2", "snapshot133rc2"], ["_3", "snapshot133"]]) {
+        const marker = "133_RELEASE" + suffix;
+        writeFileSync(join(dist, "renderer.js"), "StreamWindows 1.3.3 SW_RENDERER_" + marker + " " + controls);
+        writeFileSync(join(dist, "patcher.js"), "SW_NATIVE_" + marker + " alignStreamWindowEdges");
+        installer.verifyRenderer("Vencord", dist, action);
+        assert.throws(() => installer.verifyRenderer("Vencord", dist), /Unexpected StreamWindows version/);
+    }
     assert.equal(installer.snapshotAction(next), "install");
     assert.equal(installer.snapshotAction("unknown"), undefined);
     assert.ok(at("native/test.mjs").includes('"' + v + '-stable": process.env.STREAMWINDOWS_RELEASE' + key + ','));

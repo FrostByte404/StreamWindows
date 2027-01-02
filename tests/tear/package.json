@@ -2,7 +2,8 @@
   "name": "streamwindows-tear",
   "private": true,
   "scripts": {
-    "test:tear": "set \"PATH=%CD%\\node_modules\\@oven\\bun-windows-x64\\bin;%PATH%\" && tear test"
+    "test:tear": "set \"PATH=%CD%\\node_modules\\@oven\\bun-windows-x64\\bin;%PATH%\" && tear test",
+    "test:captures": "set \"SW_CAPTURE=1\" && npm run test:tear -- solo-live.tear.ts restore-origin.tear.ts"
   },
   "devDependencies": {
     "@anomaly/tear": "0.4.0",

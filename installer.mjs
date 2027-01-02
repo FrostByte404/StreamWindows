@@ -434,6 +434,14 @@ const candidate133 = new Map([
     ["diagnostics.ts","351c220c48754a2b49e3817ccc5f1dbfe207680a49f68e0a9124f23dd0162598"],
     ["controller.ts","14c3706201b4962d61af264d20502523fb14e1eac3c511a4e2d282e4fc195c0f"]
 ]);
+// b4a6cb5 used the second v1.3.3 marker pair. The other files match 329d168.
+const candidate133b = new Map(candidate133)
+    .set("native.ts", "ff0f1236a3726ca0673716d569fb73f3b62be767f695371893009abe324d94a3")
+    .set("audio.ts", "4be5e5d893e0f6b37041c301dd09161e506433ee8145618a4dfe648c1964a86a")
+    .set("windows.ts", "cac84361b5af379d8d10b36976d798245859e6137dec27211611330edf0cd9fb")
+    .set("windowState.ts", "932756c8168eba69a9f5c4984c3642ad60cc1d678f63f5be14534751c7db6db7")
+    .set("displays.ts", "a5ca1324fe9304b0e3681f0cccef412bbbfc439100f73130adc846b46ad4baca")
+    .set("diagnostics.ts", "55f40bd772a1c34ee73a17d938e7ac611ac7e2411994ec5a108db65a31524079");
 const preview112b = new Map([
     ["index.ts", "b5fa602ee0569b3621f904fa2148f9171aca405037f7e5a4ff8ee1745dc0dcf5"],
     ["layout.ts", "a112e736fa86299400c501f1e5fc0bba5dc5a3d49e1d0fba0f04a1e3942e34f9"],
@@ -567,6 +575,7 @@ export function canRestore(plugin) {
 }
 
 const releases = new Map([
+    ["1.3.3-rc2", candidate133b],
     ["1.3.3-rc1", candidate133],
     ["1.3.2-stable", shipped132],
     ["1.3.2-rc1", candidate132],
@@ -837,14 +846,14 @@ const builds = [
     { label: "1.1.2-test2", action: "snapshot112b", marker: "112_TEST2" },
     { label: "1.1.2-rc1", action: "snapshot112rc1", marker: "112_RELEASE", idle: false }
 ];
+// Revisions with the same version and controls need distinct markers on both halves.
+const revisions = new Map([["131", "_2"], ["132", "_2"], ["133rc2", "_2"], ["133", "_3"]]);
 for (const label of [currentVersion, ...releases.keys()]) {
     const [version, suffix] = label.split("-");
     const id = version.replaceAll(".", "");
-    const candidate = suffix?.startsWith("rc");
-    const action = label === currentVersion ? "install" : "snapshot" + id + (candidate ? suffix : "");
-    // Revisions with the same version and controls need distinct markers on both halves.
-    const revised = !candidate && ["131", "132", "133"].includes(id);
-    const marker = id + "_RELEASE" + (revised ? "_2" : "");
+    const key = id + (suffix?.startsWith("rc") ? suffix : "");
+    const action = label === currentVersion ? "install" : "snapshot" + key;
+    const marker = id + "_RELEASE" + (revisions.get(key) ?? "");
     builds.push({ label, action, marker, idle: true });
 }
 
@@ -865,8 +874,8 @@ export function verifyRenderer(name, dist, action = "install") {
     const grip = bundle.includes("vc-stream-windows-grip");
     const manager = bundle.includes("vc-stream-windows-manager");
     const markers = (source, pattern) => new Set(source.match(pattern) ?? []);
-    const natives = markers(helper, /SW_NATIVE_[A-Z0-9_]+/g);
-    const renderers = markers(bundle, /SW_RENDERER_[A-Z0-9_]+/g);
+    const natives = markers(helper, /(?<![\w$])SW_NATIVE_[\w$]+/g);
+    const renderers = markers(bundle, /(?<![\w$])SW_RENDERER_[\w$]+/g);
     const unexpected = () => new ChangedBuild("Unexpected StreamWindows version in " + renderer + " or " + patcher);
     if (action === "remove") {
         if (grip || manager || natives.size || renderers.size) throw unexpected();
@@ -882,7 +891,7 @@ export function verifyRenderer(name, dist, action = "install") {
         bundle.includes("vc-sw-layouts"), bundle.includes("data-sw-page"), bundle.includes("vc-sw-settings-dialog"),
         bundle.includes("vc-sw-tile-hint"), bundle.includes("data-sw-preview-fps"), bundle.includes("vc-sw-control-strip")];
     const candidate = /^snapshot131rc(\d+)$/.exec(action);
-    const full = ["install", "snapshot131", "snapshot132rc1", "snapshot132", "snapshot133rc1", "snapshot133"].includes(action);
+    const full = ["install", "snapshot131", "snapshot132rc1", "snapshot132", "snapshot133rc1", "snapshot133rc2", "snapshot133"].includes(action);
     const stage = candidate ? Number(candidate[1]) - 1 : full ? features.length : -1;
     if (!grip || !manager || !new RegExp("StreamWindows " + version + "(?![.\\d])").test(bundle)
         || natives.size !== 1 || !natives.has("SW_NATIVE_" + build.marker)

@@ -4,7 +4,8 @@ import { display } from "../desktop.mjs";
 
 // Exercise the real shortcuts and desktop helper. This host reuses the prior
 // Chromium origin with the native size, as in the Electron 44 frame probe.
-type Action = { op: "open" | "late" | "return" | "tile" };
+const capture = process.env.SW_CAPTURE === "1";
+type Action = { op: "open" | "early" | "late" | "return" | "tile" };
 const ids = ["11", "12"];
 async function open() {
     let cleanup: () => Promise<void>;
@@ -12,7 +13,9 @@ async function open() {
     const primary = display(70, 0, 0, [2560, 1392], 1);
     c.displays.splice(0, c.displays.length, primary,
         display(41, -2560, 0, [2560, 1392], 1), display(93, 2560, 0, [2560, 1392], 1));
-    Object.assign(c.desk.main, { screenX: -2300, screenY: 100, outerWidth: 1900, outerHeight: 1100 });
+    Object.assign(c.desk.main, capture
+        ? { screenX: -2560, screenY: 0, outerWidth: 2560, outerHeight: 1392 }
+        : { screenX: -2300, screenY: 100, outerWidth: 1900, outerHeight: 1100 });
     Object.defineProperty(c.desk.main.screen, "availLeft", { configurable: true, value: -2560 });
     c.state.destination = primary;
     c.settings({ floating: false, autoTile: false, remember: false, aspect: false, snap: false });
@@ -20,7 +23,7 @@ async function open() {
     await c.advance(200);
 
     const origins = new Map<string, number>();
-    const publication = { late: false };
+    const publication = { delay: 0 };
     const create = c.desk.open;
     c.desk.open = (key, destination) => {
         const win = create(key, destination);
@@ -39,9 +42,13 @@ async function open() {
         const index = Number(key.endsWith(share("12")));
         const x = origins.get(ids[index]) ?? index * 1280 + 1;
         win.setBounds({ x, y: 0, width: 1278, height: 1391 });
-        if (publication.late) {
-            Object.assign(win.w, { screenX: 0, screenY: 0, outerWidth: 520, outerHeight: 340 });
-            win.w.setTimeout(() => win.setBounds(rect), 250);
+        if (publication.delay) {
+            // The left-hand opener initially clamps both windows against x=0.
+            // Vary which renderer bounds the first native scan observes.
+            Object.assign(win.w, capture
+                ? { screenX: -1278, screenY: 0, outerWidth: 1278, outerHeight: 1391 }
+                : { screenX: 0, screenY: 0, outerWidth: 520, outerHeight: 340 });
+            win.w.setTimeout(() => win.setBounds(rect), publication.delay);
         }
         return win;
     };
@@ -51,7 +58,7 @@ type App = Awaited<ReturnType<typeof open>>;
 const desktop = host({
     open,
     async act({ c, publication, origins }: App, { op }: Action) {
-        publication.late = op === "late";
+        publication.delay = op === "early" ? 40 : op === "late" ? 250 : 0;
         if (op === "return") for (const id of ids) origins.set(id, c.pop(share(id))!.w.screenX);
         const code = op === "tile" ? "KeyG" : op === "return" ? "KeyR" : "KeyP";
         if (!c.key(code)) throw Error("Shortcut ignored: " + code);
@@ -72,10 +79,11 @@ const desktop = host({
 });
 
 export default test<Action, undefined, { desktop: typeof desktop }>({
-    id: "restore-origin", maxSteps: 4, hosts: { desktop },
+    id: capture ? "clamped-reopen" : "restore-origin", maxSteps: 4, hosts: { desktop },
     choices(w) {
         const { painted, reopening } = w.snapshots.desktop;
-        const ops: Action["op"][] = painted.length ? ["tile", "return"] : reopening ? ["open", "late"] : ["open"];
+        const ops: Action["op"][] = painted.length ? ["tile", "return"] :
+            reopening ? [capture ? "early" : "open", "late"] : ["open"];
         return ops.map(op => choice<Action>({ op }));
     },
     act(w, action) { w.hosts.desktop.send(action); },

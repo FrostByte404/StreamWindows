@@ -3421,13 +3421,22 @@ test("Open on · delayed clamped frame beside a negative-origin display", async 
     assert.ok(c.pop(screen).getBounds().x >= 1921, "Selected display should win");
 });
 
-for (const remember of [false, true]) for (const dragAt of [0, 40, 200, 365])
-    test("Electron 44 · delayed renderer on reopen, Remember=" + remember + (dragAt === 365 ? ", bottom resize" : dragAt ? ", drag at " + dragAt + " ms" : ", stable"), async t => {
+for (const { remember = false, delay = 250, clamped, priorDrift = 0, mixed = false } of [
+    {}, { remember: true }, { clamped: true }, { clamped: true, delay: 40 },
+    { clamped: true, delay: 40, priorDrift: 8 }, { clamped: true, delay: 40, priorDrift: 16 },
+    { clamped: true, delay: 40, mixed: true }
+]) for (const dragAt of priorDrift || mixed ? [0] : [0, 40, 200, 365]) {
+    const opening = clamped ? "clamped at " + delay + " ms" : "Remember=" + remember;
+    const action = mixed ? "early and late pair" : priorDrift ? "prior drift of " + priorDrift + " px"
+        : dragAt === 365 ? "bottom resize" : dragAt ? "drag at " + dragAt + " ms" : "stable";
+    test("Electron 44 · delayed renderer on reopen, " + opening + ", " + action, async t => {
         const group = await groupCall(t, 2);
         const { c, frames } = group;
         c.settings({ remember });
         c.displays.push(display(71, -2560, 0, [2560, 1392], 1));
-        const opener = { screenX: -680, screenY: 80, outerWidth: 680, outerHeight: 400 };
+        const opener = clamped
+            ? { screenX: -2560, screenY: 0, outerWidth: 2560, outerHeight: 1392 }
+            : { screenX: -680, screenY: 80, outerWidth: 680, outerHeight: 400 };
         Object.assign(c.desk.main, opener);
         Object.defineProperty(c.desk.main.screen, "availLeft", { configurable: true, value: -2560 });
         c.close();
@@ -3442,20 +3451,26 @@ for (const remember of [false, true]) for (const dragAt of [0, 40, 200, 365])
         assert.ok(c.key("KeyR"));
         await c.advance(800);
         const open = c.desk.open;
-        // Chromium initially reports either the opener on the left display or (0,0).
-        const placeholder = remember ? opener : { screenX: 0, screenY: 0, outerWidth: 520, outerHeight: 340 };
+        // The left display can clamp the opening frame against x=0. Publish
+        // the restored frame either before or after the first native scan.
+        let placeholder = { screenX: 0, screenY: 0, outerWidth: 520, outerHeight: 340 };
+        if (remember) placeholder = opener;
+        if (clamped) placeholder = { screenX: -1278, screenY: 0, outerWidth: 1278, outerHeight: 1391 };
         c.desk.open = (key, destination) => {
             const win = open(key, destination);
-            win.setBounds({ x: origins.get(key), y: 0, width: 1278, height: 1391 });
+            win.setBounds({ x: origins.get(key) - priorDrift, y: 0, width: 1278, height: 1391 });
             Object.assign(win.w, placeholder);
-            win.w.setTimeout(() => win.setBounds(win.getBounds()), 250);
+            const publish = mixed && key !== windowKey(screen) ? 250 : delay;
+            win.w.setTimeout(() => win.setBounds(win.getBounds()), publish);
             return win;
         };
         assert.ok(c.key("KeyP"));
-        await c.advance(Math.min(dragAt || 200, 200));
+        const elapsed = Math.min(dragAt || 200, 200);
+        await c.advance(elapsed);
         const first = group.windows[0];
-        assert.equal(first.w.screenX, placeholder.screenX);
-        assert.equal(painted(first.getBounds()).x, -8);
+        assert.equal(first.w.screenX, delay <= elapsed ? first.getBounds().x - 8 : placeholder.screenX);
+        if (mixed) assert.equal(group.windows[1].w.screenX, placeholder.screenX);
+        assert.equal(painted(first.getBounds()).x, -8 - priorDrift);
         if (dragAt === 365) {
             await c.advance(165);
             first.setBounds({ ...first.getBounds(), height: 900 });
@@ -3465,6 +3480,7 @@ for (const remember of [false, true]) for (const dragAt of [0, 40, 200, 365])
         else if (dragAt) assert.deepEqual(frames()[0], [429, 90, 1280, 1392]);
         else assert.deepEqual(frames(), halves);
     });
+}
 
 test("regression131 · applying a single slot leaves another pending restore alone", async t => {
     const { c, frames } = await groupCall(t, 2);
@@ -5266,6 +5282,108 @@ for (const delivery of ["latest", "ordered", "repeat", "restore", "stop", "manua
         counts(c, { temporaryMix: false });
         assert.equal(target.raw, manual);
         assert.equal(writes.length, before);
+    });
+
+for (const repeat of [
+    "together", "store first", "engine first", "before Solo", "expired", "external edit", "second gain",
+    "store before Solo", "engine before Solo", "restore and reselect", "gain acknowledged first"
+])
+    test("Solo · repeated confirmed slider setting · " + repeat, async t => {
+        const c = await call(t, { shares: ["11", "12"], audio: "discord" });
+        const first = c.engine.live.get("11"), peer = c.engine.live.get("12");
+        first.amplitude = Math.fround(100 * 10 ** 0.3);
+        first.raw = first.amplitude / 100;
+        peer.amplitude = Math.fround(100 * 10 ** (0.3 * 0.48));
+        peer.raw = peer.amplitude / 100;
+        c.settings({ audio: true });
+        await c.advance();
+        const level = () => c.card(share("12")).querySelector('input[type="range"]');
+        const refresh = async ms => {
+            c.streaming.emit();
+            await c.advance(ms);
+        };
+        // Both slider writes have reached the store and engine before Solo.
+        for (const [value, delay, interval] of [[70, 123, 483], [44, 136, 599]]) {
+            const gainFirst = value === 44 && repeat === "gain acknowledged first";
+            peer.stale = gainFirst;
+            drag(c, level(), value);
+            peer.stale = false;
+            await c.advance(delay);
+            const target = c.engine.writes.at(-1).volume;
+            peer.raw = target / 100;
+            if (gainFirst) {
+                assert.notEqual(peer.amplitude, target);
+                await refresh(250);
+                peer.amplitude = target;
+            }
+            assert.equal(peer.amplitude, target);
+            await refresh(interval - delay - (gainFirst ? 250 : 0));
+            assert.equal(level().valueAsNumber, value);
+        }
+        const rounded = Math.fround(peer.amplitude);
+        assert.notEqual(rounded, peer.amplitude);
+        const solo = async ms => {
+            c.click("Solo", c.card(screen));
+            await refresh(ms);
+            assert.equal(peer.raw, 0);
+            counts(c, { temporaryMix: true });
+        };
+        if (repeat === "before Solo") await c.advance(1686);
+        else if (repeat === "store before Solo" || repeat === "engine before Solo") {
+            if (repeat === "store before Solo") peer.amplitude = rounded;
+            else peer.raw = rounded / 100;
+            await refresh(350);
+            await solo(1336);
+        } else if (repeat === "restore and reselect") {
+            await solo(350);
+            c.click("Restore mix");
+            assert.equal(peer.raw, peer.amplitude / 100);
+            await refresh(350);
+            await solo(986);
+        } else await solo(repeat === "expired" ? 2500 : 1686);
+        // Neither the original gain after three seconds nor an unrelated
+        // setting inside the window belongs to the completed drag.
+        if (repeat === "expired" || repeat === "external edit") {
+            if (repeat === "external edit") peer.amplitude = 37;
+            const manual = peer.amplitude / 100;
+            peer.raw = manual;
+            await refresh(350);
+            counts(c, { temporaryMix: false });
+            c.stop();
+            assert.equal(peer.raw, manual);
+            return;
+        }
+        // The host republishes the same 44% at float precision. Either
+        // source can change first, with a separate reconciliation in between.
+        if (repeat === "store first" || repeat === "engine first") {
+            if (repeat === "store first") peer.amplitude = rounded;
+            else peer.raw = peer.amplitude / 100;
+            await refresh(250);
+            counts(c, { temporaryMix: true });
+            assert.equal(peer.raw, 0);
+        }
+        if (repeat !== "engine first" && repeat !== "engine before Solo") peer.raw = rounded / 100;
+        peer.amplitude = rounded;
+        await refresh(350);
+        if (repeat === "before Solo") await solo(1686);
+        assert.deepEqual([slider(c, "card").valueAsNumber, level().valueAsNumber], [200, 0]);
+        assert.deepEqual([first.raw, peer.raw, peer.amplitude], [first.amplitude / 100, 0, rounded]);
+        counts(c, { temporaryMix: true });
+        if (repeat === "together" || repeat === "second gain") {
+            // Observe the reapplied zero before the next gain change.
+            if (repeat === "second gain") await refresh(180);
+            // A second nonzero gain must win even within the original three seconds.
+            const manual = repeat === "second gain" ? rounded / 100 : 0.62;
+            peer.raw = manual;
+            await refresh(350);
+            counts(c, { temporaryMix: false });
+            c.stop();
+            assert.equal(peer.raw, manual);
+        } else {
+            c.click("Restore mix");
+            assert.equal(level().valueAsNumber, 44);
+            assert.ok(Math.abs(peer.raw - rounded / 100) < 1e-7);
+        }
     });
 
 for (const capped of [true, false]) test("Solo · delayed boosted stream, capped=" + capped, async t => {
