@@ -134,7 +134,7 @@ Use **Edit / rename** to change an existing layout, **Duplicate** to create a ne
 
 Use the display menu and **More → Set default** on a popped-out stream to remember a person's display, size, position and pin. On a resolution or scaling change, StreamWindows fits the saved placement to the new work area. It identifies displays by their desktop positions, so rearranging monitors may require editing the layout.
 
-With the desktop helper or a successful **Find displays** scan, StreamWindows checks for changes while windows are open. If you unplug a monitor, its windows move to Discord’s display. When the monitor returns, the windows move back unless you repositioned them. Fullscreen and minimized windows wait until they are movable. If Discord cannot report connected displays, use **Bring here** to recover missing windows and reapply the layout after reconnecting.
+With the desktop helper or a successful **Find displays** scan, StreamWindows checks for changes while windows are open. If you unplug a monitor, its windows move to Discord’s display. When the monitor returns, the windows move back unless you repositioned them. If you moved one within a few seconds of disconnecting the monitor, it may still go back. Fullscreen and minimized windows wait until they are movable. If Discord cannot report connected displays, use **Bring here** to recover missing windows and reapply the layout after reconnecting.
 
 ## Customize behavior
 
