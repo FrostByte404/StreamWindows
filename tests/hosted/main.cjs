@@ -5,7 +5,7 @@ const { execFileSync } = require("node:child_process");
 const { readFileSync, writeFileSync } = require("node:fs");
 const { join } = require("node:path");
 const { setTimeout: wait } = require("node:timers/promises");
-const { checkOrder, checkSeam, verifyTile, waitForSample } = require("./contract.mjs");
+const { checkOrder, checkPlayback, checkSeam, stallLimit, verifyGrid, verifyTile, waitForSample } = require("./contract.mjs");
 
 const visible = process.argv.includes("--visible-fixture");
 const result = { desktop: visible ? "unavailable" : "hidden", checks: [], electron: process.versions.electron };
@@ -16,6 +16,12 @@ app.setPath("sessionData", profile);
 app.disableHardwareAcceleration();
 app.commandLine.appendSwitch("mute-audio");
 app.commandLine.appendSwitch("disable-background-networking");
+// The installed Discord client passes these to Chromium on Windows.
+app.commandLine.appendSwitch("disable-background-timer-throttling");
+app.commandLine.appendSwitch("disable-renderer-backgrounding");
+app.commandLine.appendSwitch("disable-features", ["WinRetrieveSuggestionsOnlyOnDemand", "HardwareMediaKeyHandling",
+    "MediaSessionService", "UseEcoQoSForBackgroundProcess", "IntensiveWakeUpThrottling",
+    "AllowAggressiveThrottlingWithWebSocket"].join(","));
 const read = file => readFileSync(join(__dirname, file), "utf8");
 const handle = win => win.getNativeWindowHandle().readBigUInt64LE().toString();
 const measure = (...args) => execFileSync(join(__dirname, "FrameBounds.exe"), args.map(String),
@@ -113,7 +119,10 @@ async function exercise() {
         <main></main><div id="modal"></div>`, {
         headers: { "Content-Type": "text/html", "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'; media-src blob:" }
     }));
-    const prefs = { session: local, backgroundThrottling: false, sandbox: true, contextIsolation: true, nodeIntegration: false };
+    // Discord leaves background throttling on for the call and its popouts, so
+    // Chromium can pause a fully covered window. Only hidden runs turn it off.
+    const prefs = { session: local, sandbox: true, contextIsolation: true, nodeIntegration: false,
+        ...(!visible && { backgroundThrottling: false }) };
     const home = screen.getPrimaryDisplay(), area = home.workArea;
     result.display = { width: area.width, height: area.height, scale: home.scaleFactor };
     const errors = [];
@@ -138,7 +147,7 @@ async function exercise() {
     wc.on("preload-error", (_event, _path, error) => errors.push(error.message));
     const origins = new Map();
     wc.setWindowOpenHandler(({ url, frameName }) => {
-        if (url !== "about:blank" || !/^DISCORD_CALL_TILE_POPOUT_7_(guild:1:7:11|11|12)$/.test(frameName))
+        if (url !== "about:blank" || !/^DISCORD_CALL_TILE_POPOUT_7_(guild:1:7:11|11|12|13)$/.test(frameName))
             return { action: "deny" };
         return { action: "allow", overrideBrowserWindowOptions: {
             // Keep the native resize frame. Without it Electron on Windows
@@ -149,6 +158,9 @@ async function exercise() {
     let testingHover = visible;
     wc.on("did-create-window", (win, details) => {
         children.set(details.frameName, win);
+        win.once("closed", () => {
+            if (children.get(details.frameName) === win) children.delete(details.frameName);
+        });
         win.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
         // A stationary desktop pointer can enter when the opening grid moves
         // beneath it. Keep it separate from the two scripted pointer paths.
@@ -159,6 +171,35 @@ async function exercise() {
     if (visible) await preflight(host, area);
     const listeners = wc.listenerCount("did-create-window");
     const run = script => wc.executeJavaScript("fixture." + script);
+    const call = (name, ...args) => run(name + "(" + args.map(arg => JSON.stringify(arg)).join() + ")");
+    // Hidden windows have no compositor output to time.
+    const stalls = result.stalls = {};
+    async function plays(stage, action, ms = 1500, watch = [...children.keys()]) {
+        if (!visible) return action?.();
+        const [samples] = await Promise.all([call("playback", ms, watch, !!action), action?.()]);
+        stalls[stage] = Math.max(stalls[stage] ?? 0, ...samples.map(s => s.stall));
+        checkPlayback(samples, stage);
+    }
+    // Chromium ignores a change of window order until a window moves or gains
+    // focus. Nudge the manager so it notices whether its page is covered.
+    function nudge() {
+        const bounds = host.getBounds();
+        host.setBounds({ ...bounds, x: bounds.x + 1 });
+        host.setBounds(bounds);
+    }
+    async function manager() {
+        if (!visible) return;
+        for (let i = 0; i < 100; i++) {
+            if (i % 10 === 0) {
+                host.moveTop();
+                nudge();
+            }
+            await wait(40);
+            if (await wc.executeJavaScript("!document.hidden")) return;
+        }
+        throw Error("The manager stayed hidden after coming forward");
+    }
+    const applyPair = async overlay => { await manager(); await call("applyPair", overlay); };
     try {
         await wc.insertCSS(read("renderer.css"));
         await wc.executeJavaScript(read("renderer.js"));
@@ -255,13 +296,14 @@ async function exercise() {
         }
         await run("click('Unpin', true)");
         await until(() => !stream.isAlwaysOnTop() && !camera.isAlwaysOnTop() && !host.isAlwaysOnTop(), "Priority leaked after Unpin");
-        await run("click('Tile windows')");
-        await wait(5200);
+        await plays("Tile", () => run("click('Tile windows')"), 2500);
+        await wait(2700);
         result.tile = verifyTile(area, [stream, camera].map(painted));
         checkVisibility();
         if (visible) {
+            await plays("tiled pair");
             await motion([stream, camera], "Tile windows");
-            await run("applyPair(true)");
+            await applyPair(true);
             assert.ok(camera.isAlwaysOnTop(), "Camera overlay lost its pin");
             const checkCorner = () => {
                 const a = stream.getBounds(), b = camera.getBounds();
@@ -274,15 +316,16 @@ async function exercise() {
             await until(checkCorner, "Camera did not follow the resized share");
             above(camera, stream);
             const resized = [stream, camera].map(win => win.getBounds());
-            await run("applyPair(false)");
+            await applyPair(false);
             await until(() => !camera.isAlwaysOnTop(), "Side by side kept the automatic camera pin");
             verifyTile(area, [stream, camera].map(painted), "side by side");
+            await plays("Side by side");
             await motion([stream, camera], "Side by side");
             await run("click('Undo placement')");
             await until(() => checkCorner() && camera.isAlwaysOnTop(), "Undo did not restore the camera and share");
             assert.deepEqual([stream, camera].map(win => win.getBounds()), resized, "Undo changed the resized overlay");
             above(camera, stream);
-            await run("applyPair(false)");
+            await applyPair(false);
             await until(() => !camera.isAlwaysOnTop(), "Undo changed an automatic pin into a manual pin");
         }
         passed("tile");
@@ -303,6 +346,7 @@ async function exercise() {
         if (visible) {
             const pair = () => keys.map(key => children.get(key));
             for (const remember of [false, true]) {
+                await manager();
                 await run("prepareReopen(" + remember + ")");
                 const old = pair();
                 verifyTile(area, old.map(painted), "side by side");
@@ -333,21 +377,114 @@ async function exercise() {
             origins.clear();
             if (left) host.setBounds(before);
             passed("card-reopen");
+            await manager();
             const third = await run("tileThree()");
             await wait(2200);
-            const grid = [...pair(), children.get(third)];
+            const all = [...keys, third], grid = () => all.map(key => children.get(key));
             checkVisibility();
-            const cells = grid.map(painted);
-            for (const [i, a] of cells.entries()) {
-                assert.ok(a.x >= area.x && a.y >= area.y && a.x + a.width <= area.x + area.width &&
-                    a.y + a.height <= area.y + area.height, "Grid extends past the work area");
-                for (const b of cells.slice(i + 1))
-                    assert.ok(a.x + a.width <= b.x || b.x + b.width <= a.x ||
-                        a.y + a.height <= b.y || b.y + b.height <= a.y, "Overlapping grid cells");
+            verifyGrid(area, grid().map(painted));
+            // Stop one feed briefly. Trust a clean result only if the monitor
+            // reports that window and no other.
+            const [control] = await Promise.all([call("playback", 1800), call("freeze", third, 600)]);
+            assert.deepEqual(control.filter(s => s.stall > stallLimit).map(s => s.name), ["Camera 12"],
+                "Freeze control: " + JSON.stringify(control));
+            assert.throws(() => checkPlayback(control, "control"), /Camera 12 froze/);
+            passed("freeze-control");
+            // Cover the call completely. Discord keeps sending video while any
+            // popout is visible, whatever Chromium reports for the main window.
+            if (visible) {
+                for (const win of grid()) win.moveTop();
+                nudge();
             }
-            assert.equal(cells.reduce((sum, a) => sum + a.width * a.height, 0), area.width * area.height, "Incomplete grid");
-            await motion(grid, "three-window grid");
+            await wait(1500);
+            result.coveredCall = await wc.executeJavaScript("document.visibilityState");
+            await plays("three-window grid", undefined, 3000);
+            await motion(grid(), "three-window grid");
             passed("layout-playback");
+
+            // Return and reopen one window at a time without another Tile.
+            // Every other window must keep its painted edges and keep playing.
+            const frames = names => names.map(key => [key, painted(children.get(key))]);
+            async function unmoved(expected, label) {
+                const names = expected.map(([key]) => key);
+                try { await until(() => JSON.stringify(frames(names)) === JSON.stringify(expected), label); }
+                catch (error) { throw Error(error.message + ": " + JSON.stringify({ expected, actual: frames(names) })); }
+            }
+            async function reopenOne(key, names) {
+                const before = frames(names), others = before.filter(([name]) => name !== key), win = children.get(key);
+                origins.set(key, { ...win.getBounds(), x: await win.webContents.executeJavaScript("window.screenX") });
+                await plays("single return", () => call("returnCard", key), 700, others.map(([name]) => name));
+                assert.ok(win.isDestroyed(), "Returned window survived");
+                assert.deepEqual(frames(others.map(([name]) => name)), others, "A return moved another window");
+                await call("openCard", key);
+                await unmoved(before, "A single reopen moved a window");
+                checkVisibility();
+                await plays("single reopen", undefined, 700);
+            }
+            for (const [remember, order] of [[false, all], [true, [...all].reverse()]]) {
+                await call("remember", remember);
+                const before = frames(all);
+                for (const key of order) await reopenOne(key, all);
+                // A late correction can arrive after the window looks settled.
+                await wait(5000);
+                assert.deepEqual(frames(all), before, "Windows drifted after single reopens, Remember=" + remember);
+            }
+            await call("remember", false);
+            origins.clear();
+            passed("reopen-each");
+
+            await manager();
+            const cameras = await run("cameraCall()"), pairOfCameras = cameras.slice(0, 2);
+            assert.equal(children.size, 0, "A window survived the switch to cameras");
+            for (const key of pairOfCameras) await call("openCard", key);
+            await call("pinCard", cameras[0]);
+            await until(() => children.get(cameras[0]).isAlwaysOnTop(), "Camera pin did not reach Electron");
+            assert.ok(!children.get(cameras[1]).isAlwaysOnTop(), "Pinning one camera pinned the other");
+            await plays("camera Tile", () => run("click('Tile windows')"), 2500);
+            await wait(1500);
+            verifyTile(area, pairOfCameras.map(key => painted(children.get(key))));
+            const halves = frames(pairOfCameras);
+            await call("openCard", cameras[2]);
+            await wait(1500);
+            assert.deepEqual(frames(pairOfCameras), halves, "A third camera moved the tiled pair");
+            await run("click('Tile windows')");
+            await wait(2200);
+            verifyGrid(area, cameras.map(key => painted(children.get(key))));
+            await plays("camera grid");
+            await motion(cameras.map(key => children.get(key)), "camera grid");
+            await reopenOne(cameras[1], cameras);
+            origins.clear();
+            // The owner can switch a camera off while its popout is open.
+            const rest = [cameras[0], cameras[2]], kept = frames(rest);
+            await plays("camera off", () => call("cameraOff", cameras[1]), 700, rest);
+            await wait(800);
+            assert.deepEqual(frames(rest), kept, "A camera switching off moved another window");
+            await call("cameraOn", cameras[1]);
+            await call("openCard", cameras[1]);
+            assert.equal(children.size, 3);
+            checkVisibility();
+            if (visible) {
+                // Pin a fully covered camera. It comes forward without focus, and
+                // Chromium can leave its video paused on screen. Record the known
+                // problem until the plugin handles it, then make this a failure.
+                const [, under, over] = cameras, rect = { x: area.x + 40, y: area.y + 40, width: 360, height: 240 };
+                children.get(under).setBounds(rect);
+                children.get(over).setBounds({ x: area.x, y: area.y, width: 460, height: 340 });
+                children.get(over).moveTop();
+                await wait(1500);
+                const hidden = () => children.get(under).webContents.executeJavaScript("document.hidden");
+                const covered = await hidden();
+                await call("pinCard", under);
+                await until(() => children.get(under).isAlwaysOnTop(), "Covered camera did not pin");
+                await wait(1500);
+                above(children.get(under), children.get(over));
+                const [sample] = await call("playback", 1000, [under]);
+                result.pinCovered = { covered, hidden: await hidden(), frames: sample.frames, stall: sample.stall };
+                await call("unpinCard", under);
+            }
+            await manager();
+            await call("restorePair");
+            passed("camera-call");
         }
 
         // Stop is different from Return all. Discord owns the new pair.
@@ -355,11 +492,12 @@ async function exercise() {
         await until(() => !nextCamera.isDestroyed() && nextCamera.listenerCount("will-move") > 0,
             "Missing snap observer before shutdown");
         assert.ok(!nextStream.isDestroyed());
+        assert.equal(children.size, 2);
         checkVisibility();
         await run("stop()");
         await until(() => wc.listenerCount("did-create-window") === listeners &&
             nextCamera.listenerCount("will-move") === 0, "Native listeners survived stop");
-        assert.ok([...children.values()].every(win => !win.isDestroyed()), "Stop closed Discord windows");
+        assert.ok(children.size === 2 && !nextStream.isDestroyed() && !nextCamera.isDestroyed(), "Stop closed Discord windows");
         checkVisibility();
         passed("cleanup");
         assert.deepEqual(errors, []);

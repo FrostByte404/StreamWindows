@@ -55,8 +55,11 @@ function source(id) {
     canvas.height = 180;
     const ctx = canvas.getContext("2d");
     let n = 0;
+    const ticks = [];
     const timer = setInterval(() => {
-        ctx.fillStyle = id === "11" || id === "12" ? "#2266bb" : "#22885a";
+        ticks.push(performance.now());
+        if (ticks.length > 1200) ticks.shift();
+        ctx.fillStyle = id.startsWith("guild:") ? "#22885a" : "#2266bb";
         ctx.fillRect(0, 0, 320, 180);
         ctx.fillStyle = "rgb(" + (n++ * 11 % 240) + ",160,130)";
         ctx.fillRect(0, 0, 64, 64);
@@ -64,10 +67,11 @@ function source(id) {
         ctx.font = "24px monospace";
         ctx.fillText(id + "  " + n, 72, 100);
     }, 60);
-    const item = { timer, stream: canvas.captureStream(20) };
+    const item = { timer, ticks, stream: canvas.captureStream(20) };
     sources.set(id, item);
     return item;
 }
+export const feedTicks = id => source(id).ticks;
 export function stopVideo() {
     for (const { stream, timer } of sources.values()) {
         clearInterval(timer);

@@ -5,7 +5,7 @@ import { mkdtempSync, readFileSync, rmSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { dispatcher, fictionalCall } from "../fictional.mjs";
-import { verifyInputs, verifyRuns, checkSeam, checkOrder, checkShare, suiteCount } from "./contract.mjs";
+import { verifyInputs, verifyRuns, checkSeam, checkOrder, checkShare, suiteCount, checkPlayback, longestStall, stallLimit } from "./contract.mjs";
 
 test("hosted · both Electron entry points parse before launching the simulator", () => {
     for (const file of ["tests/hosted/main.cjs", "tests/electron/main.cjs"]) {
@@ -47,15 +47,53 @@ test("hosted · a visible strip, covered manager and lost watched share fail ind
     assert.throws(() => checkShare(true, false), /share/);
 });
 
+test("hosted · a short freeze fails at any point in the sample", () => {
+    const feed = Array.from({ length: 50 }, (_, i) => 1000 + i * 60);
+    const measure = (presented, produced = feed) => [{ name: "Camera 12", hidden: false, ...longestStall(990, 4000, presented, produced) }];
+    checkPlayback(measure(feed), "steady playback");
+    // The start, middle and end must all count, including a video that never recovers.
+    for (const [from, to] of [[990, 1400], [2200, 2600], [3550, 4000]]) {
+        const samples = measure(feed.filter(t => t < from || t > to));
+        assert.ok(samples[0].stall > stallLimit && samples[0].stall < 560 && samples[0].missed >= 5, JSON.stringify(samples));
+        assert.throws(() => checkPlayback(samples, "Tile"), /Camera 12 froze for \d+ ms during Tile/);
+    }
+    // The average still looks healthy when a pause is followed by a burst.
+    const burst = feed.map(t => t > 2200 && t < 2700 ? 2700 : t);
+    assert.equal(measure(burst)[0].frames, feed.length);
+    assert.throws(() => checkPlayback(measure(burst), "Tile"), /froze/);
+    assert.throws(() => checkPlayback(measure([]), "Tile"), /froze/);
+});
+
+test("hosted · a blocked call page is not blamed on one window, and missing samples fail", () => {
+    const feed = Array.from({ length: 50 }, (_, i) => 1000 + i * 60).filter(t => t < 2000 || t > 2500);
+    const sample = { name: "Stream 11", hidden: false, ...longestStall(990, 4000, feed, feed) };
+    assert.throws(() => checkPlayback([sample], "Tile"), /Call page stalled/);
+    assert.throws(() => checkPlayback([], "Tile"), /No videos/);
+    const healthy = { ...sample, stall: 60, feedStall: 60 };
+    checkPlayback([healthy], "Tile");
+    for (const change of [{ stall: NaN }, { missed: undefined }, { hidden: undefined }])
+        assert.throws(() => checkPlayback([{ ...healthy, ...change }], "Tile"), /Invalid/);
+    assert.throws(() => checkPlayback([{ ...healthy, hidden: true }], "Tile"), /Stream 11 was reported hidden/);
+});
+
+test("hosted · the summary names the known covered-pin freeze only when it was measured", async () => {
+    const { finishReport } = await import("./contract.mjs");
+    const summary = pinCovered => finishReport({ client: "Vencord", status: "passed", integration: "Test",
+        runs: [{ attempt: 1, desktop: "passed", pinCovered }] }, () => {});
+    assert.match(summary({ covered: true, frames: 0 }), /Known issue: a covered popout stays frozen/);
+    for (const clear of [undefined, { covered: true, frames: 17 }, { covered: false, frames: 0 }])
+        assert.doesNotMatch(summary(clear), /Known issue/);
+});
+
 test("hosted · incomplete, divergent and unavailable desktop runs cannot pass", () => {
-    const run = { checks: ["preflight", "video", "controls", "snapping", "priority", "tile", "fullscreen", "fresh-split", "restore-split", "card-reopen", "layout-playback", "cleanup"],
+    const run = { checks: ["preflight", "video", "controls", "snapping", "priority", "tile", "fullscreen", "fresh-split", "restore-split", "card-reopen", "freeze-control", "layout-playback", "reopen-each", "camera-call", "cleanup"],
         calls: 763, windows: 4, desktop: "passed", attempt: 1 };
     const pair = [run, { ...run, attempt: 2 }];
     verifyRuns(pair);
     assert.throws(() => verifyRuns([run]), /Two fresh runs/);
     assert.throws(() => verifyRuns([run, structuredClone(run)]), /Missing desktop/);
     assert.throws(() => verifyRuns([run, { ...pair[1], calls: 764 }]), /disagree/);
-    for (const name of ["controls", "fresh-split", "restore-split", "card-reopen", "layout-playback"])
+    for (const name of ["controls", "fresh-split", "restore-split", "card-reopen", "freeze-control", "layout-playback", "reopen-each", "camera-call"])
         assert.throws(() => verifyRuns(pair.map(r => ({ ...r, checks: r.checks.filter(x => x !== name) }))), /Missing desktop/);
     for (const missing of [{ calls: 762 }, { checks: [] }, { checks: ["video"] }, { desktop: "unavailable" }, { windows: 3 }])
         assert.throws(() => verifyRuns(pair.map(r => ({ ...r, ...missing }))), /Missing desktop/);
@@ -160,6 +198,17 @@ test("hosted · Tile fills the 1024 × 720 runner in rows and wide displays in c
         assert.throws(() => verifyTile(wide, [columns[0], { ...columns[1], width: 1280 + delta }]), /Tile/);
     }
     assert.throws(() => verifyTile(area, [rows[0], rows[0]]), /Tile/);
+});
+
+test("hosted · a grid with a gap, an overlap or a window off screen fails", async () => {
+    const { verifyGrid } = await import("./contract.mjs");
+    const area = { x: -1024, y: 0, width: 1024, height: 720 };
+    const cells = [{ x: -1024, y: 0, width: 512, height: 360 }, { x: -512, y: 0, width: 512, height: 360 },
+        { x: -1024, y: 360, width: 1024, height: 360 }];
+    verifyGrid(area, cells);
+    for (const change of [{ x: -1032 }, { x: -1016 }, { width: 511 }, { width: 513 }, { y: 1 }])
+        assert.throws(() => verifyGrid(area, [{ ...cells[0], ...change }, ...cells.slice(1)]), /grid/i, JSON.stringify(change));
+    assert.throws(() => verifyGrid(area, []), /Incomplete/);
 });
 
 if (process.platform === "win32") test("hosted · missing local checkout reports the setting before starting Electron", () => {
